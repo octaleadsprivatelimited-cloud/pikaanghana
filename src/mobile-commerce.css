@@ -224,11 +224,13 @@
     z-index: 41;
     top: calc(27px + var(--mobile-safe-top));
     height: 62px;
+    grid-template-columns: minmax(0, 1fr) auto;
     padding: 0 12px;
     background: rgba(251, 247, 236, 0.96);
   }
 
   .store-header .brand {
+    justify-self: start;
     gap: 8px;
     letter-spacing: 0.13em;
   }
