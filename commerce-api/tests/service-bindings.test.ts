@@ -21,6 +21,12 @@ it("preserves the separate local API server for standalone Vite development", ()
   expect(commerceServiceUrl("api/v1/products")).toBe("http://127.0.0.1:4101/api/v1/products");
 });
 
+it("keeps the frontend listening port separate from the backend address", () => {
+  vi.stubEnv("VERCEL", ""); vi.stubEnv("COMMERCE_API_URL", "");
+  vi.stubEnv("COMMERCE_API_PORT", ""); vi.stubEnv("PORT", "5190");
+  expect(commerceServiceUrl("api/v1/products")).toBe("http://127.0.0.1:4020/api/v1/products");
+});
+
 it("selects storefront settings using the configured public origin", () => {
   vi.stubEnv("APP_URL", "https://pikaanghana.com/shop");
   expect(commerceServiceHeaders()).toEqual({ Origin: "https://pikaanghana.com" });

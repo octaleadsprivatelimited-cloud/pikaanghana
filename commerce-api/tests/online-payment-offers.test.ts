@@ -101,6 +101,6 @@ it("rejects invalid discount settings and unauthenticated admin changes", async 
   expect(onlinePaymentDiscount({ ...defaultStorefrontConfig, onlinePaymentDiscountEnabled: true, onlinePaymentDiscountValue: 10 }, false, 500, 0)).toBe(0);
 });
 it("includes the confirmed online discount in customer email charges", () => {
-  const email = renderEmailNotification("order.confirmed", { storeName: "pikaanghana", orderNumber: "RU-OFFER", paymentLabel: "Paid online", charges: { subtotal: 500, couponDiscount: 50, onlinePaymentDiscount: 45, discount: 95, tax: 25, shipping: 59, total: 489 } });
+  const email = renderEmailNotification("order.confirmed", { storeName: "pikaanghana", orderNumber: "PG-OFFER", paymentLabel: "Paid online", charges: { subtotal: 500, couponDiscount: 50, onlinePaymentDiscount: 45, discount: 95, tax: 25, shipping: 59, total: 489 } });
   expect(email.text).toContain("Online-payment discount: -INR 45.00"); expect(email.text).toContain("Coupon discount: -INR 50.00"); expect(email.text).toContain("Grand total: INR 489.00");
 });

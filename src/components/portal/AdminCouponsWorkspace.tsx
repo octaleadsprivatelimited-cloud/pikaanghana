@@ -98,7 +98,7 @@ export function AdminCouponsWorkspace() {
           <label className="coupon-scope-field">Applies to<select value={form.appliesTo} onChange={event => field("appliesTo", event.target.value as ProductScope)}><option value="ALL_PRODUCTS">All products</option><option value="SELECTED_PRODUCTS">Selected products</option></select></label>
           {form.appliesTo === "SELECTED_PRODUCTS" && <fieldset className="coupon-product-picker">
             <legend>Choose eligible products</legend>
-            <p>All pack sizes of the selected products qualify. Minimum spend is calculated from these items only.</p>
+            <p>All sizes and colours of the selected garments qualify. Minimum spend is calculated from these items only.</p>
             <label>Search products<input type="search" value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Search by product name" /></label>
             <div className="coupon-selection-count"><span>{form.productIds.length} selected</span><button type="button" disabled={!form.productIds.length} onClick={() => field("productIds", [])}>Clear selection</button></div>
             {productsLoading ? <p role="status">Loading products…</p> : productsError ? <p role="alert">{productsError}</p> : <div className="coupon-product-options">

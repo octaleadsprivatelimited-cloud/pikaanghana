@@ -1,6 +1,6 @@
 # pikaanghana analytics setup and checks
 
-Use **admin@pikaanghana.example** as the owner of the Google Analytics, Microsoft Clarity and Meta business assets. Do not configure assets owned by another signed-in account. Tracking IDs are public identifiers; no API secret or personal account password belongs in these settings.
+Use the client’s chosen Google account as the owner of the Google Analytics, Microsoft Clarity and Meta business assets. Do not configure assets owned by another signed-in account. Tracking IDs are public identifiers; no API secret or personal account password belongs in these settings.
 
 ## Connect providers
 

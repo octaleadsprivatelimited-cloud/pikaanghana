@@ -1,6 +1,6 @@
 # pikaanghana: search and Merchant Center
 
-Account owner: **admin@pikaanghana.example**. Use this account for Google Analytics, Search Console and Merchant Center; do not create properties in another signed-in Google account.
+Account owner: the client’s chosen Google account. Use that account for Google Analytics, Search Console and Merchant Center; do not create properties in another signed-in Google account.
 
 ## What the website publishes
 
@@ -16,11 +16,11 @@ The live catalog was empty when this work was prepared. Publish genuine products
 
 ## Product data to complete
 
-For each actual product, enter an accurate name, description, category, brand, image, pack sizes, price, tax rate and stock. Images must be publicly crawlable, show the actual product and satisfy Google's image quality requirements; URL validation cannot establish image quality or ownership. The feed checks URL syntax/public hosts but cannot guarantee a remote server will allow Google to fetch every image.
+For each actual product, enter an accurate name, description, category, brand, image, garment sizes, colours, fabric, price, tax rate and stock. Images must be publicly crawlable, show the actual product and satisfy Google's image quality requirements; URL validation cannot establish image quality or ownership. The feed checks URL syntax/public hosts but cannot guarantee a remote server will allow Google to fetch every image.
 
 Use manufacturer-assigned identifiers if present. A shop SKU is not automatically an MPN. Single-option products can use `GTIN` / `MPN` specifications; for several options use specifications keyed as `GTIN:<option SKU>` / `MPN:<option SKU>`. Only enter `Identifier exists = no` when the manufacturer has not assigned identifiers, never merely because they are unknown. Feed warnings explain missing information without inventing it.
 
-In Merchant Center, verify/claim `pikaanghana.com`, provide the real business address and contact information, configure India/INR, delivery charges and transit times that match checkout, and link the published return/refund policy. The policy permits no change-of-mind returns or refunds while retaining required consumer remedies. Complete Google's business checks and review product diagnostics. Do not enter a fabricated address, GST number, customer service number or delivery promise. Free listings and Shopping ads are separate; creating this feed does not start paid ads.
+In Merchant Center, verify/claim `pikaanghana.com`, provide the real business address and contact information, configure India/INR, delivery charges and transit times that match checkout, and link the published return/refund policy. Confirm that the published clothing return policy matches the client’s approved terms. Complete Google's business checks and review product diagnostics. Do not enter a fabricated address, GST number, customer service number or delivery promise. Free listings and Shopping ads are separate; creating this feed does not start paid ads.
 
 Submit the sitemap in Search Console using the same owner account. Inspect the homepage and an actual product URL after publication, then check Product/Merchant listings reports and crawling errors. Search indexing and product visibility are decided by Google and are not guaranteed by metadata or a sitemap.
 
@@ -30,23 +30,11 @@ These are specific content targets, **not measured search volumes, ranking promi
 
 | Page or actual product | Primary intent | Distinct supporting phrases |
 | --- | --- | --- |
-| Homepage | buy Indian spices online | pikaanghana; whole spices and masala blends |
-| Shop | shop spice powders and masalas | spice pack sizes; Indian cooking spices online |
-| Turmeric powder | buy turmeric powder online | haldi powder 100 g; turmeric powder for cooking |
-| Kashmiri chilli powder | Kashmiri chilli powder online | Kashmiri mirch powder pack sizes; chilli powder for Indian recipes |
-| Coriander powder | coriander powder online | dhania powder 100 g; ground coriander for cooking |
-| Whole cumin | buy whole cumin seeds | jeera seeds 100 g; whole cumin for tempering |
-| Black pepper | whole black pepper online | black peppercorns pack sizes; kali mirch for cooking |
-| Garam masala | garam masala powder online | garam masala blend for curries; garam masala 100 g |
-| Chaat masala | chaat masala online | chaat masala for snacks; chaat masala pack sizes |
-| Sambar masala | sambar masala powder online | South Indian sambar powder; sambar masala pack sizes |
+| Homepage | women’s clothing online | pikaanghana; everyday clothing for women |
+| Shop | shop women’s clothing | kurtas and sets; sarees; dresses; co-ords |
+| Kurta or set | cotton kurta sets for women | garment fit; available sizes and colours |
+| Saree | sarees online | verified fabric; drape; dimensions |
+| Dress | women’s dresses online | midi dresses; wrap dresses; garment measurements |
+| Co-ord set | women’s co-ord sets | two-piece outfits; linen-blend sets when verified |
 
-Use each main phrase naturally in that page's title and visible product description. Describe the real ingredients, net quantity, taste/use, allergen information, storage and manufacturer/expiry information where verified. Link related actual products from useful recipe or storage articles. Do not publish near-duplicate location pages or a page for every keyword. Do not use unsupported “organic”, “chemical-free”, “cures”, “highest curcumin”, origin or purity claims. “Lakadong” and “Malabar” require real provenance; do not apply them to generic turmeric or pepper. Metadata keyword tags do not replace useful content.
-
-The implemented default product title is `<Product name> | Buy Online | pikaanghana`; per-product SEO fields can override it with an accurate, distinctive title and description. Category filter/search query URLs use the shop canonical instead of creating duplicate index pages. Dedicated category landing pages should be added only when their real inventory and explanatory content justify separate pages.
-
-## Primary references
-
-- [Google product data specification](https://support.google.com/merchants/answer/7052112?hl=en): required attributes, tax-inclusive India pricing, identifiers, image and inventory consistency.
-- [Google product variant structured data](https://developers.google.com/search/docs/appearance/structured-data/product-variants): one parent canonical, distinct directly selectable variant URLs and initial HTML markup.
-- [Google sitemap guidance](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap): canonical public URLs, accurate last-modified dates and file limits.
+Use relevant phrases naturally in the title and description of actual garments. Describe verified fabric composition, fit, size measurements, colours, care instructions and included pieces. Publish supplied product photographs and accurate stock. Sample garments remain excluded from discovery feeds until replaced with actual retail products.

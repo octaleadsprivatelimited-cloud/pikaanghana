@@ -2,11 +2,7 @@
 
 ## Local verification
 
-1. Copy `.env.example` to `.env` and replace every placeholder secret.
-2. Start MySQL 8.4 with `docker compose up -d mysql`.
-3. Apply checked-in migrations with `pnpm db:deploy`, then `pnpm seed`.
-4. Start the API with `pnpm dev`; the health check is `GET /health`.
-5. Run `pnpm test` and `pnpm build` before deployment.
+From the repository root, run `pnpm install --frozen-lockfile` and `pnpm setup:backend`. Setup generates private local secrets if needed, starts the dedicated MySQL/Redis containers, builds the API, applies MySQL migrations, seeds missing sample garments and checks the database connection. Run `pnpm dev:api` to start the API on port 4020 and `pnpm dev` for the storefront on port 5190. Check `GET /health` and `GET /ready` on the API; readiness must report `mysql`.
 
 Seed data contains the catalog and role permissions without default login accounts. The sole administrator, the account configured in `STORE_ADMIN_EMAIL`, receives ADMIN access only after Google identity verification. No bootstrap password or local account credential is created.
 
@@ -14,7 +10,7 @@ Seed data contains the catalog and role permissions without default login accoun
 
 1. In Firebase Console, register a Web app and enable **Authentication → Sign-in method → Google**. Keep Email/Password and Phone providers disabled.
 2. In **Authentication → Settings → Authorized domains**, add the production storefront hostname and `localhost` for local use. Use hostnames without paths or ports.
-3. The pikaanghana project defaults are in `src/firebase-web-config.ts`. For another project, supply `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, and `FIREBASE_APP_ID` together. Any explicit Firebase field disables every checked-in default, preventing mixed-project settings.
+3. No Firebase project is hard-coded. Supply the client’s `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, and `FIREBASE_APP_ID` together. Configure all four fields together; incomplete configuration keeps sign-in disabled.
 4. Confirm `/api/v1/auth/providers` returns `firebase.enabled: true` and the intended project ID. Sign in at `/login` with the Google popup. The browser sends its Firebase ID token to `/api/v1/auth/google`; a raw Google OAuth token is not accepted.
 
 Google is the sole provider. The server verifies Firebase signatures, issuer, audience, verified email and the `google.com` provider with the Admin SDK. The browser configuration is public. This verification-only flow uses public signing certificates and an explicit project ID; no OAuth client secret or service-account private key is required. Firebase emulator tokens are rejected. Application session revocation and disabled accounts are checked against MySQL; this flow does not query Firebase user revocation status on each request.
@@ -27,9 +23,9 @@ See [Firebase Google sign-in](https://firebase.google.com/docs/auth/web/google-s
 
 ## Production release
 
-GitHub Actions checks production dependencies for high/critical advisories, runs lint, the API build and tests against MySQL 8.4, the Hostinger build, and smoke checks of the compiled storefront and delayed database startup. Successful runs on `codex/hostinger-deployment` promote that exact commit to `codex/production-release`. Promotion skips an outdated source head and never force-pushes. Pull requests have read-only permissions and cannot publish.
+GitHub Actions verifies this repository on `main` and `codex/**`, with MySQL 8.4 and MariaDB 11.4. It checks dependency advisories, migrations, lint, TypeScript, API tests, both build targets and compiled smoke checks. It does not promote branches or deploy automatically.
 
-In Hostinger, connect `octaleadsprivatelimited-cloud/demo-E-commerce-2026`, choose **codex/production-release**, and enable automatic deployments. Keep the Node.js version at 24, the project root at `/`, the build command at `pnpm build:hostinger`, and the entry file at `hostinger.mjs`. Do not enable automatic deployment from the source branch: that would bypass CI. The deployment branch appears after the first successful CI run. Confirm Hostinger's completed deployment commit matches that branch, then check `/ready`, the storefront, login, sitemap, and the email provider delivery record. A passing CI run or promoted branch alone is not proof of a successful Hostinger release.
+Connect only `octaleadsprivatelimited-cloud/pikaanghana`, branch `codex/pikaanghana`, to a dedicated hosting project. The default target is Vercel Services; use [../VERCEL.md](../VERCEL.md) for routing, environment, hosted MySQL, durable media and the notification worker. [../HOSTINGER.md](../HOSTINGER.md) describes the optional single-process deployment. Keep all production secrets in the selected hosting project's private environment settings.
 
 - Inject database, JWT, encryption and provider secrets from the hosting secret manager. Never commit `.env`.
 - Use MySQL 8.4 TLS, a least-privilege application role, connection pooling, encrypted backups and point-in-time recovery.
@@ -47,12 +43,7 @@ Application rollback must remain compatible with the deployed database migration
 
 The Hostinger entry point opens its HTTP port before migration checks to meet the host's three-second startup deadline. Health and readiness return an uncached `503 SERVICE_STARTING` with `Retry-After: 1` until MySQL and the application are ready. Customer requests wait up to ten seconds for initialization, avoiding a cold-start error page during normal worker startup; they return the same temporary response if initialization still has not completed. Migration failures still terminate startup; the storefront never falls back to temporary data. CI tests the compiled entry point against an unresponsive database to verify this behavior.
 
-The active Prisma migration history targets a new MySQL 8.4 database. The original
-PostgreSQL migrations are preserved in `prisma/postgresql-migrations` for recovery.
-Do not apply the MySQL baseline to an existing PostgreSQL database. Existing
-PostgreSQL production data requires a separate export/import with row-count,
-foreign-key, money-total and inventory reconciliation before switching traffic.
-The local setup uses a new Docker volume and does not delete the previous database.
+The active Prisma schema and committed migrations target MySQL. Local containers use the dedicated `pikaanghana` database and volumes.
 
 Use the root `.env` for local development, migration and catalog initialization:
 
@@ -87,7 +78,7 @@ email delivery require their respective provider configuration.
 
 Configure **Integrations → Communication → Resend** with a valid API key and a sender on a verified domain. Choose the Live workspace for production. Populate the legal name, business postal address, support contacts and optional GSTIN in **Store identity & branding**; confirmations use the business details captured when the order was created.
 
-Use a sending-only API key restricted to the verified transactional subdomain, such as `updates.pikaanghana.com`. Keep the existing Zoho MX and root SPF records; add only the exact sender records generated by Resend. The sender can be `orders@updates.pikaanghana.com`, with the display name `PIKAANGHANA · pikaanghana`. Save the key through the encrypted integration form; never commit it. The admin connection probe cannot list domains with a sending-only key and reports that limitation instead of rejecting the key. Confirm actual delivery using a controlled order confirmation to the owner's inbox and the corresponding Resend delivery event.
+Use a sending-only API key restricted to the verified transactional subdomain, such as `updates.pikaanghana.com`. Use the client’s own transactional sender domain and the exact DNS records supplied by the selected email provider. The sender can be `orders@updates.pikaanghana.com`, with the display name `pikaanghana`. Save the key through the encrypted integration form; never commit it. The admin connection probe cannot list domains with a sending-only key and reports that limitation instead of rejecting the key. Confirm actual delivery using a controlled order confirmation to the owner's inbox and the corresponding Resend delivery event.
 
 Order acceptance and its confirmation are persisted transactionally. Accepted COD orders queue immediately; online orders queue only after payment verification. Each order has one deterministic notification ID, so duplicate callbacks and payment retries cannot add duplicate confirmations. Messages include line items, quantities and prices, discounts, tax, shipping, total, payment status, customer contact, delivery address and business contact details.
 

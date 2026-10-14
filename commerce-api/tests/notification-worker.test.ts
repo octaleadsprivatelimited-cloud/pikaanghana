@@ -5,7 +5,7 @@ import { SecretVault } from "../src/security.js";
 import { processNotificationBatch } from "../src/notification-worker.js";
 const config = { NODE_ENV: "test", INTEGRATION_ENCRYPTION_KEY: "x".repeat(32) } as AppConfig;
 function fixture(configured = true, firstAttemptAt?: Date) {
-  const notification = { id: "notification-1", template: "order.confirmed", channel: "EMAIL", destination: "buyer@example.com", payload: { orderNumber: "RU-1" }, attempts: 0, firstAttemptAt };
+  const notification = { id: "notification-1", template: "order.confirmed", channel: "EMAIL", destination: "buyer@example.com", payload: { orderNumber: "PG-1" }, attempts: 0, firstAttemptAt };
   const update = vi.fn(async () => ({}));
   const query = vi.fn(async (_sql: TemplateStringsArray) => [{ id: notification.id }]);
   const tx = { $queryRaw: query, notification: { updateMany: vi.fn(async () => ({ count: 1 })), findMany: vi.fn(async () => [notification]) } };
@@ -21,7 +21,7 @@ describe("notification delivery", () => {
     const call = request.mock.calls[0] as unknown as [string, RequestInit];
     expect(call[0]).toBe("https://api.resend.com/emails");
     expect(call[1].headers).toMatchObject({ "idempotency-key": "notification-1" });
-    expect(JSON.parse(String(call[1].body))).toMatchObject({ to: "buyer@example.com", subject: expect.stringContaining("RU-1") });
+    expect(JSON.parse(String(call[1].body))).toMatchObject({ to: "buyer@example.com", subject: expect.stringContaining("PG-1") });
     expect(f.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SENT", providerMessageId: "resend-id" }) }));
   });
   it("defers missing credentials without exhausting attempts or pretending mail was sent", async () => {

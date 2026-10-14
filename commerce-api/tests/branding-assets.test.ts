@@ -47,10 +47,9 @@ beforeAll(async () => {
 afterAll(async () => { if (server) await new Promise<void>(resolve => server.close(() => resolve())); await rm(directory, { recursive: true, force: true }); });
 
 it("upgrades saved settings with the analytics popup hidden and configurable footer identity", async () => {
-  const { analyticsPromptEnabled: _prompt, footerLogoUrl: _footer, fssaiLicense: _license, ...legacy } = defaultStorefrontConfig;
+  const { analyticsPromptEnabled: _prompt, footerLogoUrl: _footer, ...legacy } = defaultStorefrontConfig;
   const upgraded = storefrontConfigSchema.parse(legacy);
   expect(upgraded.analyticsPromptEnabled).toBe(false); expect(upgraded.footerLogoUrl).toBe("");
-  expect(upgraded.fssaiLicense).toBe("");
   expect((await save({ ...upgraded, analyticsPromptEnabled: true })).status).toBe(200);
   expect((await read()).analyticsPromptEnabled).toBe(true);
   expect((await save(upgraded)).status).toBe(200);

@@ -1,6 +1,6 @@
 export type VariantOption={name:string;values:string[]};
 export type Variant={id:string;sku:string;title?:string;options:Record<string,string>;price:number;mrp:number;stock:number;image?:string;imageAlt?:string};
-export type ProductType="standard"|"apparel"|"footwear"|"grocery"|"pack"|"custom";
+export type ProductType="standard"|"apparel"|"custom";
 export type Product = { id:string; slug?:string; name:string; category:string; taxRate?:number; price:number; mrp:number; badge?:string; tone:string; glyph:string;image?:string;imageAlt?:string;images?:Array<{url:string;alt:string}>;description?:string;brand?:string;specifications?:Record<string,string>;seoTitle?:string;seoDescription?:string;productType?:ProductType;options?:VariantOption[];variants?:Variant[] };
 export const products: Product[] = [
   {
@@ -1026,10 +1026,7 @@ export const products: Product[] = [
 export const categories = [["Kurtas & Sets","Easy silhouettes, rooted in everyday comfort","✧","#d6b7b0"],["Sarees","Graceful drapes for memorable moments","◇","#eadbc8"],["Dresses","Modern shapes with an effortless feel","◒","#c2c9b8"],["Co-ords","Considered pairings, ready to wear","⬡","#b99aa9"]] as const;
 export const money=(value:number)=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(value);
 export const productTypeTemplates:Record<ProductType,{label:string;description:string;options:VariantOption[]}>= {
- standard:{label:"Standard item",description:"One SKU without selectable variants",options:[]},
+ standard:{label:"One-size garment",description:"One SKU without selectable sizes or colours",options:[]},
  apparel:{label:"Apparel / Dress",description:"Letter sizing with optional colours",options:[{name:"Size",values:["XS","S","M","L","XL","XXL"]},{name:"Color",values:["Black","White","Navy"]}]},
- footwear:{label:"Footwear",description:"Numbered UK/India shoe sizes",options:[{name:"Size",values:["5","6","7","8","9","10","11"]},{name:"Color",values:["Black","Tan","White"]}]},
- grocery:{label:"Weight / Volume",description:"Flexible measurements for specialty items",options:[{name:"Weight",values:["100 g","250 g","500 g","1 kg"]}]},
- pack:{label:"Pack / Quantity",description:"Sell in packs or counted units",options:[{name:"Pack",values:["1 unit","Pack of 2","Pack of 4","Pack of 6","Pack of 12"]}]},
- custom:{label:"Custom product",description:"Create your own option groups and values",options:[{name:"Option",values:["Value 1","Value 2"]}]},
+ custom:{label:"Custom clothing options",description:"Create garment option groups and values",options:[{name:"Option",values:["Value 1","Value 2"]}]},
 };

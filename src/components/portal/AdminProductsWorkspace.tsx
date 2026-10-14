@@ -136,15 +136,12 @@ function inferType(product?: ProductDetail): ProductType {
   if (!product || !product.options.length) return "standard";
   const names = product.options.map((option) => option.name.toLowerCase());
   const values = product.options.flatMap((option) => option.values).map((value) => value.toLowerCase());
-  if (names.some((name) => name.includes("weight")) || values.some((value) => /\b(?:g|kg|ml|l)\b/.test(value))) return "grocery";
-  if (names.some((name) => name.includes("pack") || name.includes("quantity"))) return "pack";
   if (names.some((name) => name.includes("size")) && values.some((value) => /^(?:xs|s|m|l|xl|xxl|xxxl)$/.test(value))) return "apparel";
-  if (names.some((name) => name.includes("size")) && values.some((value) => /^\d+(?:\.5)?$/.test(value))) return "footwear";
   return "custom";
 }
 
 function makeSku(type: ProductType, index: number) {
-  return `SKU-${type.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}-${String(index + 1).padStart(3, "0")}`;
+  return `PG-${type.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}-${String(index + 1).padStart(3, "0")}`;
 }
 
 function freshDraft(): ProductDraft {
@@ -357,7 +354,7 @@ function ProductEditor({ productId, categories, onClose }: { productId: string |
         if (existing) return { ...existing, active: true, attributes, title: Object.values(attributes).join(" / ") || "Default" };
         return {
           localKey: crypto.randomUUID(), sku: makeSku(selectedType, index), title: Object.values(attributes).join(" / ") || "Default",
-          price: base?.price || 0, mrp: base?.mrp || 0, active: true, attributes, weightGrams: base?.weightGrams || (selectedType === "grocery" ? 1000 : 500),
+          price: base?.price || 0, mrp: base?.mrp || 0, active: true, attributes, weightGrams: base?.weightGrams || 500,
           inventory: { ...defaultInventory }, originalOnHand: 0,
         };
       });
@@ -508,7 +505,7 @@ function ProductEditor({ productId, categories, onClose }: { productId: string |
             <div className="product-form-grid"><label>Item type / category<input list="admin-product-categories" value={draft.category} onChange={(event) => updateDraft("category", event.target.value)} placeholder="e.g. Dresses or Pulses" /><datalist id="admin-product-categories">{categories.map((item) => <option value={item} key={item} />)}</datalist></label><label>Brand / vendor<input value={draft.brand || ""} onChange={(event) => updateDraft("brand", event.target.value)} placeholder="Store brand" /></label></div>
           </section>
           <ProductMediaEditor draft={draft} files={files} linkedImages={linkedImages} onLinkedImages={setLinkedImages} saving={saving} uploadMessage={uploadMessage} fileInput={fileInput} onFiles={setFiles} onDraft={setDraft} onReorder={reorderMedia} onUpdate={updateMedia} onRemove={removeMedia} />
-          <section className="panel product-admin-card"><header><div><h3>Selling model</h3><p>Start with a template, then customize the option names and values.</p></div></header><div className="product-type-grid">{(Object.keys(productTypeTemplates) as ProductType[]).map((item) => <button type="button" key={item} className={type === item ? "active" : ""} onClick={() => chooseType(item)}><b>{item === "apparel" ? "L · XL" : item === "footwear" ? "7 · 8" : item === "grocery" ? "1 kg" : item === "pack" ? "× 6" : item === "custom" ? "+" : "1"}</b><span>{productTypeTemplates[item].label}</span><small>{productTypeTemplates[item].description}</small></button>)}</div></section>
+          <section className="panel product-admin-card"><header><div><h3>Selling model</h3><p>Start with a template, then customize the option names and values.</p></div></header><div className="product-type-grid">{(Object.keys(productTypeTemplates) as ProductType[]).map((item) => <button type="button" key={item} className={type === item ? "active" : ""} onClick={() => chooseType(item)}><b>{item === "apparel" ? "L · XL" : item === "custom" ? "+" : "1"}</b><span>{productTypeTemplates[item].label}</span><small>{productTypeTemplates[item].description}</small></button>)}</div></section>
           <section className="panel product-admin-card"><header><div><h3>Options</h3><p>Every combination becomes a controlled sellable variant.</p></div><button type="button" className="secondary" onClick={addOption} disabled={draft.options.length >= 3}><Plus /> Add option</button></header>{draft.options.length ? <div className="product-options">{draft.options.map((option, index) => <div key={`${option.name}-${index}`}><label>Option name<input value={option.name} onChange={(event) => changeOption(index, { name: event.target.value })} /></label><label>Values<input value={option.values.join(", ")} onChange={(event) => changeOption(index, { values: event.target.value.split(",") })} aria-label={`${option.name} values`} /></label><button type="button" aria-label={`Remove ${option.name}`} onClick={() => applyOptions(draft.options.filter((_, itemIndex) => itemIndex !== index), type)}><X /></button></div>)}</div> : <p className="product-empty-inline">One standard variant; no customer selection required.</p>}</section>
           <VariantTable variants={draft.variants} onUpdate={updateVariant} />
           <section className="panel product-admin-card"><header><div><h3>Specifications & search</h3><p>Structured details and optional search preview content.</p></div></header><label>Specifications, one “Label: Value” per line<textarea value={specifications} onChange={(event) => setSpecifications(event.target.value)} placeholder="Material: Linen&#10;Country of origin: India" /></label><div className="product-form-grid"><label>SEO title<input maxLength={70} value={draft.seoTitle || ""} onChange={(event) => updateDraft("seoTitle", event.target.value)} placeholder={draft.name || "Product title"} /></label><label>URL handle<input value={draft.slug} onChange={(event) => { setSlugTouched(true); updateDraft("slug", slugify(event.target.value)); }} placeholder="product-url-handle" /><small>Public URL: /product/{draft.slug || "your-product-name"}</small><small>Generated from the title for new products. Edit this handle to customize the URL.</small></label></div><label>SEO description<textarea maxLength={170} value={draft.seoDescription || ""} onChange={(event) => updateDraft("seoDescription", event.target.value)} /></label></section>

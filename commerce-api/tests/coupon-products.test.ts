@@ -8,7 +8,7 @@ import { defaultStorefrontConfig } from "../src/storefront-config.js";
 import type { CommerceStore } from "../src/store.js";
 
 let server: Server, base: string, store: CommerceStore, adminToken: string;
-let selectedId: string, selectedVariant: string, secondPack: string, otherVariant: string;
+let selectedId: string, selectedVariant: string, secondSize: string, otherVariant: string;
 const config = loadConfig({ NODE_ENV: "test", DATABASE_URL: "mysql://unused:unused@localhost/test", USE_DATABASE: "false", JWT_SECRET: "coupon-access-secret-at-least-32-characters", JWT_REFRESH_SECRET: "coupon-refresh-secret-at-least-32-characters", INTEGRATION_ENCRYPTION_KEY: "coupon-encryption-secret-at-least-32-characters" });
 async function call(path: string, method = "GET", body?: unknown, admin = false) {
   const response = await fetch(base + path, { method, headers: { "content-type": "application/json", ...(admin ? { authorization: `Bearer ${adminToken}` } : {}), ...(path === "/api/v1/checkout" ? { "idempotency-key": crypto.randomUUID() } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -26,7 +26,7 @@ beforeEach(async () => {
   const [selected, other] = store.listProducts(); selectedId = selected!.id;
   const variant = selected!.variants[0]!; selectedVariant = variant.id;
   variant.price = 100; variant.stock = 100; variant.reserved = 0; variant.active = true; selected!.taxRate = 5; selected!.status = "ACTIVE";
-  const pack = { ...variant, id: crypto.randomUUID(), sku: `COUPON-${crypto.randomUUID()}`, price: 150 }; selected!.variants.push(pack); secondPack = pack.id;
+  const pack = { ...variant, id: crypto.randomUUID(), sku: `COUPON-${crypto.randomUUID()}`, price: 150 }; selected!.variants.push(pack); secondSize = pack.id;
   const otherPack = other!.variants[0]!; otherVariant = otherPack.id;
   otherPack.price = 500; otherPack.stock = 100; otherPack.reserved = 0; otherPack.active = true; other!.taxRate = 5; other!.status = "ACTIVE";
   server = result.app.listen(0, "127.0.0.1"); await new Promise<void>(resolve => server.once("listening", resolve));
@@ -52,11 +52,11 @@ it("defaults legacy coupons to all products and clears selected ids when changed
 });
 it("discounts every variant of a selected product while excluding other merchandise", async () => {
   await save();
-  const result = await validate([{ variantId: selectedVariant, quantity: 2 }, { variantId: secondPack, quantity: 1 }, { variantId: otherVariant, quantity: 1 }], " select20 ");
+  const result = await validate([{ variantId: selectedVariant, quantity: 2 }, { variantId: secondSize, quantity: 1 }, { variantId: otherVariant, quantity: 1 }], " select20 ");
   expect(result.status).toBe(200);
   expect(result.body.data).toMatchObject({ code: "SELECT20", discount: 70, eligibleSubtotal: 350, appliesTo: "SELECTED_PRODUCTS", freeShipping: false });
   expect((await validate([{ variantId: otherVariant, quantity: 1 }])).body.error.code).toBe("COUPON_NOT_APPLICABLE");
-  expect((await validate([{ variantId: secondPack, quantity: 1 }])).body.data.discount).toBe(30);
+  expect((await validate([{ variantId: secondSize, quantity: 1 }])).body.data.discount).toBe(30);
 });
 it("bases minimum spend on eligible items, caps percentages and fixed discounts", async () => {
   await save({ minimumSpend: 200 });

@@ -15,7 +15,6 @@ export const storefrontConfigSchema = z.object({
   logoUrl: optionalUrl.default(""),
   footerLogoUrl: optionalUrl.default(""),
   faviconUrl: optionalUrl.default(""),
-  fssaiLicense: z.union([z.string().regex(/^\d{14}$/), z.literal("")]).default(""),
   analyticsPromptEnabled: z.boolean().default(false),
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -44,7 +43,7 @@ export const storefrontConfigSchema = z.object({
 export type StorefrontConfig = z.infer<typeof storefrontConfigSchema>;
 
 export const defaultStorefrontConfig: StorefrontConfig = {
-  storeName: "pikaanghana", legalName: "", businessGstin:"", businessAddress:"", logoUrl: "/favicon.svg", footerLogoUrl: "", faviconUrl: "/favicon.svg", fssaiLicense: "", analyticsPromptEnabled: false,
+  storeName: "pikaanghana", legalName: "", businessGstin:"", businessAddress:"", logoUrl: "/favicon.svg", footerLogoUrl: "", faviconUrl: "/favicon.svg", analyticsPromptEnabled: false,
   primaryColor: "#4b263d", accentColor: "#a86c7b", backgroundColor: "#faf6f2",
   currency: "INR", locale: "en-IN", supportEmail: "support@pikaanghana.com",
   supportPhone: "", freeShippingThreshold: 999, manualDeliveryEnabled: false, deliveryCharge: 59, deliveryMinDays: 3, deliveryMaxDays: 6, announcement: "",

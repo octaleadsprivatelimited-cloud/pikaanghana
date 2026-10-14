@@ -16,12 +16,6 @@ export default defineConfig(({ command }) => ({
   server: {
     port: Number(process.env.PORT && process.env.VERCEL ? process.env.PORT : process.env.FRONTEND_PORT || 5190),
     strictPort: true,
-    ...(process.env.VERCEL ? {} : {
-      proxy: Object.fromEntries(["/api", "/webhooks", "/uploads"].map(path => [path, {
-        target: `http://127.0.0.1:${process.env.COMMERCE_API_PORT || 4020}`,
-        changeOrigin: true,
-      }])),
-    }),
   },
   plugins: [
     {
@@ -41,7 +35,19 @@ export default defineConfig(({ command }) => ({
     tailwindcss(),
     tsConfigPaths({ projects: ["./tsconfig.json"] }),
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
-    nitro({ preset: process.env.NITRO_PRESET || (command === "serve" ? "node-server" : "vercel") }),
+    nitro({
+      preset: process.env.NITRO_PRESET || (command === "serve" ? "node-server" : "vercel"),
+      // Nitro handles document requests before Vite's proxy middleware.
+      // Route backend requests through Nitro's own development proxy.
+      ...(command === "serve" && !process.env.VERCEL ? {
+        devProxy: Object.fromEntries([
+          "/api/**", "/webhooks/**", "/uploads/**", "/robots.txt", "/sitemap.xml", "/sitemap-*.xml", "/merchant-feed.xml",
+        ].map(path => [path, {
+          target: `http://127.0.0.1:${process.env.COMMERCE_API_PORT || 4020}`,
+          changeOrigin: true,
+        }])),
+      } : {}),
+    }),
     viteReact(),
   ],
   resolve: {

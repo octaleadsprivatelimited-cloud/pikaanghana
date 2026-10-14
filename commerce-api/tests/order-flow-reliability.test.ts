@@ -213,7 +213,7 @@ describe("persisted payment client events", () => {
       paymentTransaction: { upsert: vi.fn(async () => ({})) },
     };
     const persistence = new PrismaPersistence({ $transaction: async (fn: (db: typeof tx) => unknown) => fn(tx) } as never);
-    const input = { orderNumber: "RU-TEST", providerOrderId: "cashfree-order", type: "FAILED" as const, gatewayPaymentId: "late-event" };
+    const input = { orderNumber: "PG-TEST", providerOrderId: "cashfree-order", type: "FAILED" as const, gatewayPaymentId: "late-event" };
     const result = await persistence.recordPaymentClientEvent(input);
     expect(result).toMatchObject({ status: terminalStatus, gatewayTransactionId: "verified-capture" });
     await persistence.recordPaymentClientEvent(input);

@@ -4,7 +4,7 @@ import { commerceApi } from "./commerce-api";
 
 export type StorefrontConfig = {
   storeName: string; legalName: string; businessGstin: string; businessAddress: string;
-  logoUrl: string; footerLogoUrl: string; faviconUrl: string; fssaiLicense: string;
+  logoUrl: string; footerLogoUrl: string; faviconUrl: string;
   analyticsPromptEnabled: boolean; assetCleanupPending?: boolean;
   primaryColor: string; accentColor: string; backgroundColor: string;
   currency: string; locale: string; supportEmail: string; supportPhone: string;
@@ -15,7 +15,7 @@ export type StorefrontConfig = {
 };
 export const defaultStorefrontConfig: StorefrontConfig = {
   storeName: "pikaanghana", legalName: "", businessGstin: "", businessAddress: "",
-  logoUrl: "/favicon.svg", footerLogoUrl: "", faviconUrl: "/favicon.svg", fssaiLicense: "",
+  logoUrl: "/favicon.svg", footerLogoUrl: "", faviconUrl: "/favicon.svg",
   analyticsPromptEnabled: false, primaryColor: "#4b263d", accentColor: "#a86c7b", backgroundColor: "#faf6f2",
   currency: "INR", locale: "en-IN", supportEmail: "support@pikaanghana.com", supportPhone: "",
   freeShippingThreshold: 999, manualDeliveryEnabled: false, deliveryCharge: 59, deliveryMinDays: 3, deliveryMaxDays: 6, announcement: "",

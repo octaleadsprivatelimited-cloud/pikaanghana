@@ -54,7 +54,7 @@ try {
   const afterHero = home.body.slice(heroEnd + '</section>'.length).match(/<section\b([^>]*)>/)?.[1];
   assert.ok(afterHero?.includes('id="new"'), 'home favourites must immediately follow the hero');
   assert.ok(!home.body.includes('pikaanghana favourites') && !home.body.includes('Pure, aromatic and full of flavour.'), 'removed product headings must not remain in rendered markup');
-  assert.ok(home.body.includes('story story-compact'), 'render the compact spice promise');
+  assert.ok(home.body.includes('story story-compact'), 'render the clothing brand story');
   assert.ok(home.body.includes('₹62 delivery') && home.body.includes('₹800'), 'SSR must use saved delivery prices before hydration');
   storefrontSettings = { ...storefrontSettings, deliveryCharge: 89, freeShippingThreshold: 799 };
   const updatedShop = await request('/shop');
@@ -67,29 +67,29 @@ try {
   assert.equal(unknown.status, 404);
   assert.ok(unknown.body.includes('Explore the shop'));
   assert.ok(unknown.body.includes('Page not found | pikaanghana'));
-  const transaction = await request('/transaction/FW-smoke');
+  const transaction = await request('/transaction/PG-smoke');
   assert.equal(transaction.status, 200);
   assert.ok(transaction.body.includes('noindex, nofollow'));
   assert.equal(transaction.headers['x-robots-tag'], 'noindex, nofollow');
   assert.equal(transaction.headers['cache-control'], 'private, no-store');
   catalog = [{
-    id: 'smoke-pepper', name: 'Smoke test pepper', category: 'Kurtas & sets', description: 'A local smoke-test fixture only.', status: 'ACTIVE', taxRate: 5,
-    media: [{ type: 'IMAGE', url: '/uploads/pepper.jpg', alt: 'Pepper', position: 0 }],
+    id: 'smoke-kurta', name: 'Smoke test kurta', category: 'Kurtas & sets', description: 'A local smoke-test fixture only.', status: 'ACTIVE', taxRate: 5,
+    media: [{ type: 'IMAGE', url: '/uploads/kurta.jpg', alt: 'Kurta', position: 0 }],
     variants: [
-      { id: 'pepper-100', sku: 'P100', title: '100 g', price: 129, mrp: 149, stock: 5, reserved: 0, attributes: { Weight: '100 g' } },
-      { id: 'pepper-250', sku: 'P250', title: '250 g', price: 279.5, mrp: 299, stock: 3, reserved: 0, attributes: { Weight: '250 g' } },
+      { id: 'kurta-s', sku: 'PG-KUR-S', title: 'S', price: 129, mrp: 149, stock: 5, reserved: 0, attributes: { Size: 'S' } },
+      { id: 'kurta-m', sku: 'PG-KUR-M', title: 'M', price: 279.5, mrp: 299, stock: 3, reserved: 0, attributes: { Size: 'M' } },
     ],
   }];
-  const product = await request('/product/smoke-pepper?variant=pepper-250');
+  const product = await request('/product/smoke-kurta?variant=kurta-m');
   assert.equal(product.status, 200);
   assert.match(product.body, /detail-price[^>]*>₹293\.48/);
   assert.ok(product.body.includes('"price":"293.48"'));
-  assert.ok(product.body.includes('variant=pepper-250'));
+  assert.ok(product.body.includes('variant=kurta-m'));
   const retiredEndpoint = await request('/_server/removed?payload=%3Cscript%3Ewindow.xss%3D1%3C%2Fscript%3E');
   assert.equal(retiredEndpoint.status, 404, 'retired Start server-function URLs must never execute');
   assert.ok(!retiredEndpoint.body.includes('<script>window.xss=1</script>'));
   catalog[0].name = '</script><script>window.xss=1</script>';
-  const hostileData = await request('/product/smoke-pepper');
+  const hostileData = await request('/product/smoke-kurta');
   assert.equal(hostileData.status, 200);
   assert.ok(!hostileData.body.includes('<script>window.xss=1</script>'), 'HTML and hydration data must escape script delimiters');
   console.log(`Built SSR smoke passed: ${pages.length} storefront/account/admin pages render with security headers and distinct bootstrap nonces; real 404s, private transaction caching and variant prices verified.`);

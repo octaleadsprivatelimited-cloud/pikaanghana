@@ -107,7 +107,7 @@ describe("commerce API", () => {
     const originalSlug = product.slug;
     const originalStatus = product.status;
     try {
-      product.slug = "custom-spice-url-from-admin";
+      product.slug = "custom-kurta-url-from-admin";
       for (const key of [product.id, product.slug]) {
         const response = await request(`/api/v1/products/${key}`);
         expect(response.status).toBe(200);
@@ -303,7 +303,7 @@ describe("commerce API", () => {
       hsnCode: "6204",
       variants: [
         {
-          sku: "FW-DRS-M",
+          sku: "PG-DRS-M",
           title: "M / Navy",
           price: 4990,
           mrp: 5990,

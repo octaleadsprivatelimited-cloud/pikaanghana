@@ -7,7 +7,6 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   {
     ignores: [
-      "apps/**",
       "commerce-api/**",
       "hostinger.mjs",
       "dist/**",

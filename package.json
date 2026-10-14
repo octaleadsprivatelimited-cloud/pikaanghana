@@ -8,7 +8,8 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "PORT=5190 vite dev",
+    "setup:backend": "node scripts/setup-backend.mjs",
+    "dev": "PORT=5190 node --env-file-if-exists=.env node_modules/vite/bin/vite.js dev",
     "dev:api": "pnpm --dir commerce-api dev",
     "dev:services": "node --env-file-if-exists=.env scripts/dev-services.mjs",
     "build": "pnpm build:vercel",
@@ -21,6 +22,7 @@
     "format": "prettier --write .",
     "build:api": "pnpm --dir commerce-api build",
     "test:api": "pnpm --dir commerce-api test",
+    "test:dev": "node --env-file-if-exists=.env scripts/smoke-dev-storefront.mjs",
     "build:hostinger": "pnpm --dir commerce-api install --frozen-lockfile && pnpm --dir commerce-api build && NODE_ENV=production VITE_COMMERCE_API_URL= NITRO_PRESET=node-middleware vite build",
     "start": "node hostinger.mjs"
   },

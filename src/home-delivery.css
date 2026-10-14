@@ -46,7 +46,7 @@
   .store-shell .home-hero .btn.dark { min-height: 48px; }
 }
 
-/* Oil photography sits beside the copy so the full bottle composition stays visible. */
+/* Fashion photography sits beside the copy so the full outfit stays visible. */
 .store-shell .home-hero { display: grid; grid-template-columns: 44% 56%; background: #f5ece7; min-height: clamp(440px, 60vh, 680px); }
 .store-shell .home-hero .hero-copy { width: 100%; min-height: clamp(440px, 60vh, 680px); padding: 42px clamp(26px, 4vw, 64px); background: #f5ece7; justify-content: center; }
 .store-shell .home-hero .hero-art { position: relative; inset: auto; width: 100%; min-height: 0; height: 100%; }

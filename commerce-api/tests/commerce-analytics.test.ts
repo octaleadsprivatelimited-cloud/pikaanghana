@@ -6,18 +6,18 @@ const { products: previewProducts } = await import(catalogSource);
 const { analyticsItemsForCart, analyticsItemsForProducts, analyticsPurchase, commerceAmount, discountedCommerceItems, productAnalyticsItem, purchaseIsConfirmed } = await import(analyticsSource);
 
 const product = {
-  id: "spice-turmeric", name: "Turmeric Powder", category: "Sarees",
+  id: "cotton-kurta", name: "Cotton Kurta", category: "Kurtas & Sets",
   price: 129, mrp: 149, rating: 0, reviews: 0, glyph: "", tone: "",
   variants: [
-    { id: "turmeric-100g", sku: "T100", title: "100 g", options: { Weight: "100 g" }, price: 129, mrp: 149, stock: 3 },
-    { id: "turmeric-250g", sku: "T250", title: "250 g", options: { Weight: "250 g" }, price: 279, mrp: 319, stock: 2 },
+    { id: "kurta-s", sku: "PG-KUR-S", title: "S", options: { Size: "S" }, price: 129, mrp: 149, stock: 3 },
+    { id: "kurta-m", sku: "PG-KUR-M", title: "M", options: { Size: "M" }, price: 279, mrp: 319, stock: 2 },
   ],
 };
 
 describe("merchandise analytics values", () => {
   it("uses the selected Merchant variant ID and rupees, preserving actual accepted quantity", () => {
     expect(productAnalyticsItem(product, product.variants![1], 2)).toEqual({
-      item_id: "turmeric-250g", item_name: "Turmeric Powder", item_category: "Sarees", item_variant: "250 g", price: 279, quantity: 2,
+      item_id: "kurta-m", item_name: "Cotton Kurta", item_category: "Kurtas & Sets", item_variant: "M", price: 279, quantity: 2,
     });
   });
 
@@ -34,8 +34,8 @@ describe("merchandise analytics values", () => {
     const result = analyticsPurchase({
       number: "RS-123", status: "CONFIRMED", subtotal: 537, discount: 53.7, tax: 26.85, shipping: 49, total: 559.15,
       lines: [
-        { variantId: "turmeric-100g", name: "Turmeric Powder", unitPrice: 129, quantity: 2 },
-        { variantId: "turmeric-250g", name: "Turmeric Powder", unitPrice: 279, quantity: 1 },
+        { variantId: "kurta-s", name: "Cotton Kurta", unitPrice: 129, quantity: 2 },
+        { variantId: "kurta-m", name: "Cotton Kurta", unitPrice: 279, quantity: 1 },
       ],
     });
     expect(result.value).toBe(483.3);
@@ -48,7 +48,7 @@ describe("merchandise analytics values", () => {
   it("never sends private invoice, customer or payment fields even when the server response includes them", () => {
     const response = {
       number: "RS-456", status: "CONFIRMED", subtotal: 129, discount: 0, tax: 6.45, shipping: 49, total: 184.45,
-      lines: [{ variantId: "turmeric-100g", name: "Turmeric Powder", unitPrice: 129, quantity: 1 }],
+      lines: [{ variantId: "kurta-s", name: "Cotton Kurta", unitPrice: 129, quantity: 1 }],
       userId: "private-customer", invoiceSnapshot: { contact: { email: "buyer@example.com", phone: "+919876543210" }, shipping: { line1: "Private address" } },
       paymentAttemptToken: "private-token", trackingVerificationHash: "private-hash",
     };

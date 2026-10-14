@@ -21,11 +21,11 @@ it("renders the empty live catalog even when loopback HTTP is unavailable", asyn
 });
 
 it("reads fresh public product snapshots without a stale server cache", async () => {
-  let catalog = [{ id: "turmeric", name: "Turmeric powder", status: "ACTIVE", variants: [] }];
+  let catalog = [{ id: "kurta", name: "Cotton kurta", status: "ACTIVE", variants: [] }];
   registry[readerKey] = () => catalog;
-  expect((await readPublicProduct("turmeric"))?.name).toBe("Turmeric powder");
+  expect((await readPublicProduct("kurta"))?.name).toBe("Cotton kurta");
   catalog = [];
-  expect(await readPublicProduct("turmeric")).toBeNull();
+  expect(await readPublicProduct("kurta")).toBeNull();
   expect(await readPublicCatalog()).toEqual([]);
 });
 

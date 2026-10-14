@@ -54,4 +54,4 @@ node --env-file=.env scripts/check-public-secrets.mjs .vercel/output/static
 pnpm audit --prod --audit-level=high
 ```
 
-`.gitignore` and `.vercelignore` exclude secrets, dependencies, generated builds, local media/database files and QA artifacts. Confirm the proposed service names, public paths and binding direction with the owner before pushing this deployment configuration or redeploying. Keep `DANGEROUSLY_DEPLOY_VULNERABLE_TANSTACK_START_XSS` unset.
+`.gitignore` and `.vercelignore` exclude secrets, dependencies, generated builds, local media/database files and QA artifacts. Keep `DANGEROUSLY_DEPLOY_VULNERABLE_TANSTACK_START_XSS` unset.

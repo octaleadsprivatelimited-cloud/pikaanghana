@@ -1,35 +1,27 @@
-# Commerce platform architecture
+# pikaanghana backend architecture
 
-The storefront in `src/` is the launch surface. `commerce-api/` defines the new backend boundary and normalized Prisma model. The previous political-campaign applications under `apps/` are legacy and are intentionally not imported by the commerce application; they can be removed after any uncommitted work there is archived.
+`src/` contains the React clothing storefront. `commerce-api/` contains the Express API, Prisma MySQL schema and active migration history. The repository serves one website: pikaanghana.
 
-## Runtime topology
+## Runtime
 
-`CDN / WAF -> Nginx -> React storefront -> Node API -> MySQL 8.4`
+The default deployment uses Vercel Services: the storefront renders through Nitro and reads the API through the runtime `COMMERCE_API_URL` binding. Browser requests use same-origin `/api/v1/*` routes. The optional Hostinger entry point combines both services in one Node.js 24 process.
 
-Redis backs rate limits, refresh-session revocation, catalog cache, idempotency locks and BullMQ. Workers process verified webhooks, notification delivery, search indexing and shipment refreshes. API nodes are stateless and scale horizontally.
+MySQL stores garments, size/colour variants, stock, customers, orders, refresh sessions, integrations and notification queues. Redis is optional; the current application does not use it for authentication or inventory correctness. Request rate limits are process-local.
 
-## Security invariants
+## Commerce and authentication
 
-- Checkout accepts variant IDs and quantities only. `PricingService` reads authoritative prices, inventory and tax rates and calculates totals server-side.
-- Order creation and stock reservation share a serializable database transaction. A unique idempotency key prevents duplicate orders; stock is updated with an optimistic version or row lock.
-- Payment success is accepted only from a signed provider webhook or server-to-server verification. The order state machine records an append-only history entry in the same transaction.
-- Integration secrets are envelope-encrypted with `INTEGRATION_ENCRYPTION_KEY`; public APIs return only provider, environment, enabled state and masked identifiers.
-- Refresh tokens use secure, HttpOnly, SameSite cookies. Access tokens are short-lived. Admin routes require backend RBAC, audit logging and TOTP step-up for credentials, refunds and permissions.
-- Webhooks use the unparsed request body, constant-time signature comparison, timestamp tolerance, unique provider event IDs and asynchronous processing.
-- Uploads use signed object-storage URLs, allow-listed MIME signatures, generated names, size limits and an asynchronous malware-scanning quarantine.
+Checkout recalculates prices, taxes, coupons and inventory on the server. Database transactions, row locks and idempotency keys protect reservations, payments and stock changes. Online payment acceptance requires provider verification or a validated webhook; browser callbacks alone cannot mark an order paid.
 
-## Modules
+Customers and the administrator use Google through the client’s Firebase project. Only the verified identity matching `STORE_ADMIN_EMAIL` receives ADMIN access. Access tokens expire; refresh sessions and disabled accounts are checked against MySQL. Integration credentials are encrypted with `INTEGRATION_ENCRYPTION_KEY` and excluded from public responses.
 
-Auth/RBAC, catalog/search, carts, pricing/coupons, checkout, payments, orders, inventory, shipping/tracking, returns/refunds, reviews, notifications, integrations, analytics, support, webhooks and audit are independent modules behind repository/service/controller boundaries. `PaymentProvider` and `ShippingProvider` contracts keep checkout provider-neutral.
+## Media and notifications
 
-## Required production sequence
+Admin image uploads are validated, converted and written to `UPLOAD_DIR`. Local Docker uses the persistent `pikaanghana_uploads` volume. Hostinger uses a durable directory outside release folders. Vercel requires a separately configured durable media adapter or a persistent API before admin uploads are enabled.
 
-1. Create and review the initial Prisma migration; never run destructive resets in production.
-2. Seed catalog permissions. Google through Firebase is the sole login provider; only verified Google login for <client-admin-email> grants ADMIN access. Other identities are customers. Role changes invalidate existing sessions, and the application never requires authenticator codes.
-3. Configure MySQL 8.4 TLS, Redis ACL/TLS, strict CORS, Helmet CSP, per-route rate limits and secret-manager injection.
-4. Register provider webhooks and test replay, duplicate, invalid-signature, partial-refund and delayed-event paths.
-5. Run unit, integration, Playwright and security suites before traffic cutover.
+Accepted COD orders and verified online payments queue an order confirmation in MySQL. The standalone API and Hostinger process run the notification worker; Vercel needs a separate scheduled worker against the same database. Delivery requires the client’s email provider credentials and verified sender.
 
-## Backups and recovery
+## Setup and checks
 
-Use daily encrypted snapshots plus binary log archiving, 30-day retention and cross-region copies. Perform a monthly restore into an isolated account, validate row counts and order/payment consistency, and record RPO/RTO. Object storage uses versioning and lifecycle retention. Secrets and encryption keys are backed up separately with restricted access.
+Run `pnpm setup:backend` for the dedicated local database. Hosted environments require private production secrets and `prisma migrate deploy`; sample catalog data is not seeded automatically in production. See [DEPLOYMENT.md](./DEPLOYMENT.md), [VERCEL.md](../VERCEL.md) and [HOSTINGER.md](../HOSTINGER.md).
+
+GitHub Actions checks migrations and API behavior against MySQL and MariaDB, frontend lint and TypeScript, dependency advisories, both production builds, compiled rendering and startup behavior. It has no deployment or branch-promotion job.

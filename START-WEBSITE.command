@@ -5,9 +5,7 @@ if curl --silent --fail http://localhost:5190/ > /dev/null; then
   open http://localhost:5190/
   exit 0
 fi
-docker compose up -d --wait mysql redis
-pnpm --dir commerce-api db:deploy
-pnpm --dir commerce-api seed
+pnpm setup:backend
 pnpm dev:api &
 pikaanghana_api_pid=$!
 (
