@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const root = fileURLToPath(new URL('../.output/public/', import.meta.url));
-const names = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'INTEGRATION_ENCRYPTION_KEY', 'DATABASE_URL', 'DATABASE_PASSWORD', 'CASHFREE_CLIENT_SECRET', 'RESEND_API_KEY', 'FIREBASE_PRIVATE_KEY'];
+const root = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('../.output/public/', import.meta.url));
+const names = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'INTEGRATION_ENCRYPTION_KEY', 'DATABASE_URL', 'DATABASE_PASSWORD', 'CASHFREE_CLIENT_SECRET', 'RESEND_API_KEY', 'FIREBASE_PRIVATE_KEY', 'COMMERCE_API_URL'];
 const secrets = names.flatMap(name => process.env[name]?.length >= 8 ? [{ name, value: process.env[name] }] : []);
 let checked = 0;
 async function walk(directory) {

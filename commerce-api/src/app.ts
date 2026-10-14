@@ -78,7 +78,7 @@ import { PrismaPersistence } from "./persistence.js";
 import type { ShippingProvider } from "./contracts.js";
 import { assertOrderTransition } from "./order-state.js";
 import { classifyGatewayFailure } from "./payment-lifecycle.js";
-import { buildMerchantFeed } from "./catalog-discovery.js";
+import { buildMerchantFeed, buildRobots, buildSitemap } from "./catalog-discovery.js";
 import {
   defaultStorefrontConfig,
   normalizeHostname,
@@ -756,6 +756,17 @@ export async function createApp(overrides?: {
     next(new AppError(404, "MOBILE_OTP_DISABLED", "Use Google to sign in"));
   });
   app.use(express.json({ limit: "1mb" }));
+  const discoveryOrigin = () => new URL(process.env.APP_URL || "http://localhost:5190").origin;
+  app.get("/robots.txt", (_req, res) => res.type("text/plain").send(buildRobots(discoveryOrigin())));
+  app.get(/^\/sitemap(?:-\d+)?\.xml$/, (req, res) => {
+    const sitemap = buildSitemap(store.products.values(), discoveryOrigin(), req.path);
+    res.type("application/xml").set("Cache-Control", "public, max-age=300");
+    if (!sitemap) return res.status(404).send("Sitemap not found");
+    return res.send(sitemap);
+  });
+  app.get("/merchant-feed.xml", (_req, res) => res.type("application/xml")
+    .set("Cache-Control", "public, max-age=300").set("X-Robots-Tag", "noindex")
+    .send(buildMerchantFeed(store.products.values(), discoveryOrigin()).xml));
   app.use(
     "/uploads",
     express.static(config.UPLOAD_DIR, {
@@ -4805,3 +4816,20 @@ export async function createApp(overrides?: {
   app.use(errorHandler);
   return { app, store, config, persistence, readStorefront };
 }
+
+// Default export for Vercel's Express entrypoint detection. The named factory
+// above remains available to the standalone server and isolated tests.
+const vercelApp = express();
+let initialization: ReturnType<typeof createApp> | undefined;
+vercelApp.use(async (req, res, next) => {
+  try {
+    initialization ||= createApp().catch(error => { initialization = undefined; throw error; });
+    (await initialization).app(req, res, next);
+  } catch {
+    console.error("Commerce API initialization failed; check production configuration and database connectivity.");
+    res.status(503).set("Cache-Control", "no-store").json({
+      success: false, error: { code: "SERVICE_UNAVAILABLE", message: "The store is temporarily unavailable. Please try again shortly." },
+    });
+  }
+});
+export default vercelApp;

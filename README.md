@@ -4,7 +4,7 @@ Independent client storefront for **pikaanghana**, with domain **pikaanghana.com
 
 ## Stack and features
 
-React 19, TypeScript, TanStack Start/Router, Vite, Tailwind, Node.js 24, Express, Prisma, MySQL 8.4 and Redis. Includes responsive storefront, collection/search/price filtering, size and colour variants, per-variant inventory, wishlist, bag, checkout, coupons for all or selected products, orders, invoices, tracking, customer support, customer accounts and the full admin workspace. Existing Cashfree, Shiprocket, email and consent-based GA4/Clarity/advertising integration capabilities are preserved. Reviews remain disabled, matching the source.
+React 19, TypeScript, Vite with Nitro server rendering, TanStack Router/Query, Tailwind, Node.js 24, Express, Prisma, MySQL 8.4 and Redis. TanStack Start and its server-function endpoints have been removed. Includes responsive storefront, collection/search/price filtering, size and colour variants, per-variant inventory, wishlist, bag, checkout, coupons for all or selected products, orders, invoices, tracking, customer support, customer accounts and the full admin workspace. Existing Cashfree, Shiprocket, email and consent-based GA4/Clarity/advertising integration capabilities are preserved. Reviews remain disabled, matching the source.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ pnpm dev:api
 pnpm dev
 ```
 
-Preview: http://localhost:5190 · API: http://localhost:4020 · MySQL: localhost:3312 · Redis: localhost:6392. Docker project and database: `pikaanghana`.
+Preview: http://localhost:5190 · API: http://localhost:4020 · MySQL: localhost:3312 · Redis: localhost:6392. Docker project and database: `pikaanghana`. Vite proxies same-origin browser API requests to the local API.
 
 After dependencies are installed, double-click `START-WEBSITE.command` to start this client, or `OPEN-WEBSITE.command` to open the existing preview. Seeding is repeatable and does not overwrite edited products.
 
@@ -46,10 +46,14 @@ The supplied domain is used for canonical/social metadata and primary-domain set
 pnpm lint
 pnpm exec tsc --noEmit
 pnpm --dir commerce-api test:db
-pnpm build
+pnpm build:hostinger
 node --env-file=.env scripts/check-public-secrets.mjs
 node scripts/smoke-built-storefront.mjs
 node scripts/smoke-hostinger-startup.mjs
 ```
+
+For the Vercel services deployment, run `pnpm build:vercel` and follow [VERCEL.md](./VERCEL.md). `pnpm build` now defaults to the Vercel build. Hostinger remains an explicit alternative using `pnpm build:hostinger`.
+
+To test both services together through Vercel's local gateway, use `pnpm dev:services` and open http://127.0.0.1:5210/.
 
 See CLIENT-SETUP.md and IMAGE-ASSETS.md for isolation and imagery details.

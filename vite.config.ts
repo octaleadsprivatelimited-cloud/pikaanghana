@@ -1,28 +1,47 @@
 import tailwindcss from "@tailwindcss/vite";
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 
 export default defineConfig(({ command }) => ({
+  // Keep local service assets out of Vercel dev's source-file passthrough.
+  // Production assets retain their normal root-relative URLs.
+  base: command === "serve" && process.env.VERCEL ? "/__vite/" : "/",
+  build: { outDir: "dist" },
+  environments: {
+    client: { build: { rollupOptions: { input: "src/entry-client.tsx" } } },
+  },
   server: {
-    port: 5190,
+    port: Number(process.env.PORT && process.env.VERCEL ? process.env.PORT : process.env.FRONTEND_PORT || 5190),
     strictPort: true,
+    ...(process.env.VERCEL ? {} : {
+      proxy: Object.fromEntries(["/api", "/webhooks", "/uploads"].map(path => [path, {
+        target: `http://127.0.0.1:${process.env.COMMERCE_API_PORT || 4020}`,
+        changeOrigin: true,
+      }])),
+    }),
   },
   plugins: [
+    {
+      name: "vercel-dev-public-assets",
+      apply: "serve",
+      enforce: "pre",
+      configureServer(server) {
+        if (server.config.base !== "/__vite/") return;
+        server.middlewares.use((req, _res, next) => {
+          if ((req.method === "GET" || req.method === "HEAD") && /^\/(?:images\/|favicon\.svg(?:\?|$)|site\.webmanifest(?:\?|$))/.test(req.url || "")) {
+            req.url = `/__vite${req.url}`;
+          }
+          next();
+        });
+      },
+    },
     tailwindcss(),
     tsConfigPaths({ projects: ["./tsconfig.json"] }),
-    tanstackStart({
-      server: { entry: "server" },
-    }),
-    ...(command === "build"
-      ? [
-          nitro({
-            preset: process.env.NITRO_PRESET || "vercel",
-          }),
-        ]
-      : []),
+    tanstackRouter({ target: "react", autoCodeSplitting: true }),
+    nitro({ preset: process.env.NITRO_PRESET || (command === "serve" ? "node-server" : "vercel") }),
     viteReact(),
   ],
   resolve: {

@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { baseSecurityHeaders, createDocumentNonce, documentSecurityHeaders, internalFailureSummary } from "../src/http-security.js";
+afterEach(() => vi.unstubAllEnvs());
 
 it("uses unpredictable per-document nonces without granting arbitrary inline script execution", () => {
   const nonce = createDocumentNonce(), another = createDocumentNonce();
@@ -25,4 +26,14 @@ it("reports internal diagnostic codes without logging SQL, contacts or exception
   const error = { name: "PrismaClientKnownRequestError", code: "P2010", message: "private@example.com", stack: "private SQL values", meta: { code: "1054", message: "SELECT private@example.com" } };
   expect(internalFailureSummary(error)).toBe("Internal request failure: PrismaClientKnownRequestError P2010 1054");
   expect(internalFailureSummary({ name: "user@example.com", code: "secret@example.com", meta: { code: "9876543210" } })).toBe("Internal request failure: Error");
+});
+it("allows only configured loopback image origins in development and none in production", () => {
+  vi.stubEnv("APP_URL", "http://localhost:5190");
+  vi.stubEnv("PUBLIC_UPLOAD_BASE_URL", "http://127.0.0.1:4020/uploads");
+  const images = (production: boolean) => documentSecurityHeaders(createDocumentNonce(), production)["Content-Security-Policy"]!.split("; ").find(value => value.startsWith("img-src "))!;
+  expect(images(false)).toContain("http://localhost:5190");
+  expect(images(false)).toContain("http://127.0.0.1:4020");
+  expect(images(true)).not.toContain("http:");
+  vi.stubEnv("APP_URL", "http://unapproved.example");
+  expect(images(false)).not.toContain("unapproved.example");
 });

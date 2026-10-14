@@ -82,8 +82,8 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   );
 }
 
-export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  loader: () => loadStorefront(),
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient; hostname?: string; clientEntry?: string; nonce?: string }>()({
+  loader: ({ context }) => loadStorefront(context.hostname),
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -129,6 +129,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  const { nonce, clientEntry } = useRouter().options.context;
   return (
     <html lang="en-IN">
       <head>
@@ -137,6 +138,7 @@ function RootShell({ children }: { children: ReactNode }) {
       <body data-clarity-mask="true">
         {children}
         <Scripts />
+        {clientEntry && <script type="module" src={clientEntry} nonce={nonce} data-pika-client="true" suppressHydrationWarning />}
       </body>
     </html>
   );

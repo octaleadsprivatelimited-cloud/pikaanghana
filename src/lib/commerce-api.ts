@@ -1,5 +1,5 @@
 const API_URL = (
-  import.meta.env.VITE_COMMERCE_API_URL ?? (import.meta.env.DEV ? "http://localhost:4020" : "")
+  import.meta.env.VITE_COMMERCE_API_URL ?? ""
 ).replace(/\/$/, "");
 
 type ApiEnvelope<T> = { success: true; data: T; message: string };

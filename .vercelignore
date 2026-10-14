@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+.output
+.nitro
+.tanstack
+.artifacts
+.pgdata
+.data
+commerce-api/uploads
+**/*.log
+**/.DS_Store

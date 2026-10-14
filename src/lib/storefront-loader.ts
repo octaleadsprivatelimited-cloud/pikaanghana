@@ -1,7 +1,8 @@
-import { createServerFn } from "@tanstack/react-start";
-import { getRequestUrl } from "@tanstack/react-start/server";
+import { commerceApi } from "./commerce-api";
+import type { StorefrontConfig } from "./storefront-config";
 
-export const loadStorefront = createServerFn({ method: "GET" }).handler(async () => {
-  const { readPublicStorefront } = await import("./public-storefront-reader");
-  return readPublicStorefront(getRequestUrl().hostname);
-});
+export async function loadStorefront(hostname?: string): Promise<StorefrontConfig | null> {
+  if (import.meta.env.SSR) return (await import("./public-storefront-reader")).readPublicStorefront(hostname);
+  try { return await commerceApi<StorefrontConfig>("/api/v1/storefront/config"); }
+  catch { return null; }
+}

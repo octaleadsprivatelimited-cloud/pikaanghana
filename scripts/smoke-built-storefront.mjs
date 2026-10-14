@@ -85,6 +85,13 @@ try {
   assert.match(product.body, /detail-price[^>]*>₹293\.48/);
   assert.ok(product.body.includes('"price":"293.48"'));
   assert.ok(product.body.includes('variant=pepper-250'));
+  const retiredEndpoint = await request('/_server/removed?payload=%3Cscript%3Ewindow.xss%3D1%3C%2Fscript%3E');
+  assert.equal(retiredEndpoint.status, 404, 'retired Start server-function URLs must never execute');
+  assert.ok(!retiredEndpoint.body.includes('<script>window.xss=1</script>'));
+  catalog[0].name = '</script><script>window.xss=1</script>';
+  const hostileData = await request('/product/smoke-pepper');
+  assert.equal(hostileData.status, 200);
+  assert.ok(!hostileData.body.includes('<script>window.xss=1</script>'), 'HTML and hydration data must escape script delimiters');
   console.log(`Built SSR smoke passed: ${pages.length} storefront/account/admin pages render with security headers and distinct bootstrap nonces; real 404s, private transaction caching and variant prices verified.`);
 } finally {
   delete globalThis[readerKey];

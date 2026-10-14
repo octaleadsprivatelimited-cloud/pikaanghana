@@ -17,7 +17,7 @@ let serverEntryPromise: Promise<ServerEntry> | undefined;
 
 async function getServerEntry(): Promise<ServerEntry> {
   if (!serverEntryPromise) {
-    serverEntryPromise = import("@tanstack/react-start/server-entry").then(
+    serverEntryPromise = import("./render").then(
       (m) => (m.default ?? m) as ServerEntry,
     );
   }
@@ -53,8 +53,8 @@ export default {
       const handler = await getServerEntry();
       const nonce = createDocumentNonce();
       const requestHeaders = new Headers(request.headers);
-      // Never trust a caller-supplied nonce. TanStack attaches this value only
-      // to its own script assets and preserves it during client hydration.
+      // Never trust a caller-supplied nonce. The renderer uses this value for
+      // its own bootstrap scripts and preserves it during client hydration.
       requestHeaders.set("x-pikaanghana-csp-nonce", nonce);
       // Nitro supplies a wrapped Request. Construct from its public fields so
       // Undici never tries to read private state from the wrapper itself.

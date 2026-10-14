@@ -26,11 +26,18 @@ export function documentSecurityHeaders(nonce: string, production: boolean): Rec
     "https://www.google-analytics.com", "https://*.google-analytics.com", "https://www.googletagmanager.com",
     "https://*.clarity.ms", "https://www.facebook.com", "https://graph.facebook.com", "https://api.cashfree.com",
     "https://sandbox.cashfree.com", "https://sdk.cashfree.com", "https://payments.cashfree.com", "https://payments-test.cashfree.com"];
+  const images = ["'self'", "https:", "data:", "blob:"];
+  if (!production) for (const value of [process.env.APP_URL, process.env.PUBLIC_UPLOAD_BASE_URL]) {
+    try {
+      const url = new URL(value || "");
+      if (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) images.push(url.origin);
+    } catch { /* Unconfigured development media origins are not allowed. */ }
+  }
   if (!production) { scripts.push("'unsafe-inline'", "'unsafe-eval'"); connect.push("http:", "ws:", "wss:"); }
   const policy = [
     "default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'none'", "form-action 'self'",
     `script-src ${scripts.join(" ")}`, "script-src-attr 'none'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' data: https://fonts.gstatic.com", "img-src 'self' https: data: blob:",
+    "font-src 'self' data: https://fonts.gstatic.com", `img-src ${images.join(" ")}`,
     `connect-src ${connect.filter(Boolean).join(" ")}`,
     `frame-src 'self' ${authOrigin} https://accounts.google.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com`,
     "worker-src 'self' blob:", ...(production ? ["upgrade-insecure-requests"] : []),

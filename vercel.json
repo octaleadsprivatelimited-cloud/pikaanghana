@@ -1,5 +1,32 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm build",
-  "installCommand": "pnpm install --frozen-lockfile"
+  "services": {
+    "app": {
+      "root": ".",
+      "framework": "vite",
+      "outputDirectory": "dist",
+      "installCommand": "pnpm install --frozen-lockfile",
+      "buildCommand": "pnpm build:vercel",
+      "devCommand": "pnpm dev:vercel",
+      "bindings": [
+        { "type": "service", "service": "commerce-api", "format": "url", "env": "COMMERCE_API_URL" }
+      ]
+    },
+    "commerce-api": {
+      "root": "commerce-api",
+      "framework": "express",
+      "entrypoint": "src/app.ts",
+      "installCommand": "pnpm install --frozen-lockfile",
+      "buildCommand": "pnpm build"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "commerce-api" } },
+    { "source": "/webhooks/(.*)", "destination": { "service": "commerce-api" } },
+    { "source": "/uploads/(.*)", "destination": { "service": "commerce-api" } },
+    { "source": "/robots.txt", "destination": { "service": "commerce-api" } },
+    { "source": "/sitemap:part(-[0-9]+)?.xml", "destination": { "service": "commerce-api" } },
+    { "source": "/merchant-feed.xml", "destination": { "service": "commerce-api" } },
+    { "source": "/(.*)", "destination": { "service": "app" } }
+  ]
 }

@@ -1,23 +1,33 @@
 import { products as legacyProducts } from '@/data/commerce';
-import { createServerFn } from '@tanstack/react-start';
 import { mapProduct } from './store-products';
-import { readPublicCatalog, readPublicProduct } from './public-catalog-reader';
+import type { StoreProduct } from './store-products';
+import { commerceApi, CommerceApiError } from './commerce-api';
 
-export const loadProduct = createServerFn({ method: 'GET' })
-  .inputValidator((id: string) => id)
-  .handler(async ({ data: id }) => {
-    const product = await readPublicProduct(id);
-    if (!product) {
-      const legacy = legacyProducts.find(product => product.id === id);
-      if (!legacy) return null;
-      const catalog = await readPublicCatalog();
-      const product = catalog.find(product => product.name === legacy.name && product.category === legacy.category);
-      return product ? mapProduct(product, 0) : null;
-    }
-    return mapProduct(product, 0);
-  });
+export async function loadProduct({ data: id }: { data: string }) {
+  const product = await publicProduct(id);
+  if (!product) {
+    const legacy = legacyProducts.find(product => product.id === id);
+    if (!legacy) return null;
+    const catalog = await publicCatalog();
+    const product = catalog.find(product => product.name === legacy.name && product.category === legacy.category);
+    return product ? mapProduct(product, 0) : null;
+  }
+  return mapProduct(product, 0);
+}
+
+async function publicProduct(id: string): Promise<StoreProduct | null> {
+  if (import.meta.env.SSR) return (await import('./public-catalog-reader')).readPublicProduct(id);
+  try { return await commerceApi<StoreProduct>(`/api/v1/products/${encodeURIComponent(id)}`); }
+  catch (error) {
+    if (error instanceof CommerceApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+async function publicCatalog(): Promise<StoreProduct[]> {
+  if (import.meta.env.SSR) return (await import('./public-catalog-reader')).readPublicCatalog();
+  return commerceApi<StoreProduct[]>('/api/v1/products');
+}
 
 /** Read the real catalog during SSR; an empty store must not index demo products. */
-export const loadCatalog = createServerFn({ method: 'GET' }).handler(async () => {
-  return (await readPublicCatalog()).map(mapProduct);
-});
+export async function loadCatalog() { return (await publicCatalog()).map(mapProduct); }

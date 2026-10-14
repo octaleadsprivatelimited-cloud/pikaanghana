@@ -13,6 +13,8 @@ out/
 .env.development.local
 .env.test.local
 .env.production.local
+.env.*
+!.env.example
 *.log
 .DS_Store
 .pnpm-store/
@@ -29,3 +31,4 @@ commerce-api/uploads/
 .output/
 
 .artifacts/
+.nitro/
