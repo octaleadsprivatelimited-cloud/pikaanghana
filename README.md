@@ -4,6 +4,8 @@ Independent client storefront for **pikaanghana**, with domain **pikaanghana.com
 
 ## Stack and features
 
+The active Vercel deployment is a temporary frontend-only preview at [pikaanghana.vercel.app](https://pikaanghana.vercel.app). It displays the eight bundled sample garments, with search, product options, a device-local bag and wishlist. Ordering, payments, sign-in, account changes and order tracking are unavailable until the backend is connected. This preview needs no MySQL or backend environment variables. See [VERCEL.md](./VERCEL.md) for the active profile and the future full commerce configuration.
+
 React 19, TypeScript, Vite with Nitro server rendering, TanStack Router/Query, Tailwind, Node.js 24, Express, Prisma, MySQL 8.4 and Redis. TanStack Start and its server-function endpoints have been removed. Includes responsive storefront, collection/search/price filtering, size and colour variants, per-variant inventory, wishlist, bag, checkout, coupons for all or selected products, orders, invoices, tracking, customer support, customer accounts and the full admin workspace. Existing Cashfree, Shiprocket, email and consent-based GA4/Clarity/advertising integration capabilities are preserved. Customer reviews are disabled.
 
 ## Run locally
@@ -27,15 +29,15 @@ After dependencies are installed, double-click `START-WEBSITE.command` to start 
 
 The new storefront has kurtas and sets, sarees, dresses and co-ords. Eight sample styles use size/colour combinations, illustrative INR prices, stock, fabrics, measurements and tax rates. Product illustrations and AI-generated editorial imagery are design previews, not supplied client product photography. Confirm all commercial and product details before launch. `Catalog purpose: Sample` excludes these styles from sitemap and merchant feeds.
 
-The supplied domain is used for canonical/social metadata and primary-domain settings. The preview still runs locally; no domain DNS, hosting or existing website was changed. Support links use the supplied address, but transactional mail remains disconnected.
+The supplied domain is retained for the future store. The temporary Vercel build uses pikaanghana.vercel.app for metadata and does not change pikaanghana.com DNS. Support links use the supplied address, but transactional mail remains disconnected.
 
 ## Client setup before launch
 
 - Add the client's final logo, product photos, business/legal/GST details, measurements, prices, stock and delivery rules. Confirm the apparel policy templates and final tax treatment.
 - Google sign-in is intentionally disconnected. Configure this client's FIREBASE_PROJECT_ID, FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN and FIREBASE_APP_ID. Set STORE_ADMIN_EMAIL to the client's verified admin Google account. The support address does not automatically receive admin access. There is no bypass login.
 - Configure this client's Cashfree, shipping, email and analytics accounts. No other client's credentials, orders, customers, tracking IDs or Google verification tags were copied. Production checkout retains the shipping/payment readiness checks.
-- For deployment set APP_URL=https://pikaanghana.com, VITE_PUBLIC_SITE_URL=https://pikaanghana.com, the exact HTTPS CORS_ORIGINS and PUBLIC_UPLOAD_BASE_URL, a dedicated hosted MySQL database, durable uploads and fresh production secrets. The included `.env` is for local development only.
-- CI has verification jobs and no automatic deployment job. The dedicated GitHub repository is connected. Create a new hosting project when requested; never connect this folder to an existing client's deployment.
+- Before enabling full commerce, set APP_URL=https://pikaanghana.com, VITE_PUBLIC_SITE_URL=https://pikaanghana.com, the exact HTTPS CORS_ORIGINS and PUBLIC_UPLOAD_BASE_URL, a dedicated hosted MySQL database, durable uploads and fresh production secrets. The included `.env` is for local development only.
+- CI runs verification. Vercel separately watches the connected repository's `codex/pikaanghana` branch and deploys pushes automatically.
 
 ## Verification
 
@@ -51,9 +53,9 @@ node scripts/smoke-built-storefront.mjs
 node scripts/smoke-hostinger-startup.mjs
 ```
 
-For the Vercel services deployment, run `pnpm build:vercel` and follow [VERCEL.md](./VERCEL.md). `pnpm build` now defaults to the Vercel build. Hostinger remains an explicit alternative using `pnpm build:hostinger`.
+For the temporary frontend deployment, run `pnpm build:vercel` followed by `node scripts/smoke-frontend-preview.mjs` and follow [VERCEL.md](./VERCEL.md). `pnpm build` defaults to this preview. Hostinger remains an explicit full commerce alternative using `pnpm build:hostinger`.
 
-To test both services together through Vercel's local gateway, use `pnpm dev:services` and open http://127.0.0.1:5210/.
+After activating the future full commerce configuration, `pnpm dev:services` tests both services through Vercel's local gateway at http://127.0.0.1:5210/.
 
 See CLIENT-SETUP.md and IMAGE-ASSETS.md for isolation and imagery details.
 

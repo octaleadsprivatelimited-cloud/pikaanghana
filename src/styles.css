@@ -412,3 +412,5 @@
 .store-coupon-entry button:disabled{opacity:.6;cursor:wait}
 .store-coupon-entry small{display:block;margin-top:8px;line-height:1.5;color:#52654b;font-size:12px}
 .store-coupon-entry small[role=alert]{color:#a33c26}
+/* Temporary frontend preview notice. */
+.storefront-preview-notice { background: #4b263d; color: #fff; padding: 8px 12px; text-align: center; font-size: 12px; line-height: 1.4; }

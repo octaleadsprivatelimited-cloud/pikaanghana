@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../.env --import tsx src/server.ts",
     "build": "prisma generate && tsc -p tsconfig.json",
+    "build:vercel": "pnpm build && node scripts/build-vercel.mjs",
+    "smoke:vercel": "node scripts/smoke-vercel.mjs",
     "start": "node --env-file-if-exists=../.env dist/src/server.js",
     "test": "vitest run",
     "prisma:generate": "prisma generate",
@@ -45,6 +47,7 @@
     "@types/multer": "^2.2.0",
     "@types/node": "^22.18.6",
     "@types/pdfkit": "^0.17.6",
+    "esbuild": "0.28.2",
     "tsx": "^4.20.6",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"

@@ -28,6 +28,7 @@ import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { additionalAnnouncement, deliveryAnnouncement } from "@/lib/delivery-policy";
 import { CampaignSlot } from "@/lib/promotions";
 import { useCommerceCart } from "@/lib/commerce-cart";
+import { storefrontPreview } from "@/lib/storefront-preview";
 import { FloatingProductSearch } from "./FloatingProductSearch";
 import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { AnimatePresence, motion } from "motion/react";
@@ -445,7 +446,7 @@ export function EcommerceHome() {
             New collections, styling notes and news from pikaanghana.
             Sent occasionally.
           </p>
-          <form
+          {storefrontPreview ? <p>Newsletter sign-ups open when the store launches.</p> : <><form
             onSubmit={(e) => {
               e.preventDefault();
               if (email.includes("@")) {
@@ -463,7 +464,7 @@ export function EcommerceHome() {
               Join the list <ArrowRight />
             </button>
           </form>
-          <small>By subscribing, you agree to our privacy policy.</small>
+          <small>By subscribing, you agree to our privacy policy.</small></>}
         </section>
       </main>
       <footer>
@@ -603,9 +604,9 @@ export function EcommerceHome() {
                   <span>Subtotal before GST</span>
                   <strong>{money(subtotal)}</strong>
                 </div>
-                <p>Shipping and taxes calculated at checkout.</p>
+                <p>{storefrontPreview ? "Sample prices. Items are saved only on this device." : "Shipping and taxes calculated at checkout."}</p>
                 <Link className="btn dark" to="/checkout">
-                  Secure checkout <ShieldCheck />
+                  {storefrontPreview ? "Ordering opens soon" : "Secure checkout"} <ShieldCheck />
                 </Link>
               </div>
             )}

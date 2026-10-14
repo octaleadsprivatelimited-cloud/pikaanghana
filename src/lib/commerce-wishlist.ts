@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { commerceApi } from "./commerce-api";
+import { storefrontPreview } from "./storefront-preview";
 
 const storageKey = "pikaanghana-wishlist-v1";
 
@@ -13,6 +14,7 @@ function readWishlist() {
 }
 
 function authenticated() {
+  if (storefrontPreview) return false;
   return Boolean(sessionStorage.getItem("pikaanghana_commerce_access_token"));
 }
 

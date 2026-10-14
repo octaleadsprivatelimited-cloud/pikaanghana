@@ -17,6 +17,7 @@ import {
 import { money, products as fallbackProducts, type Product } from "@/data/commerce";
 import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { useCommerceCart } from "@/lib/commerce-cart";
+import { storefrontPreview } from "@/lib/storefront-preview";
 import { useStoreProducts } from "@/lib/store-products";
 import { useStorefrontConfig } from "@/lib/storefront-config";
 import { deliveryAnnouncement, deliveryEstimate } from "@/lib/delivery-policy";
@@ -249,12 +250,12 @@ export function ProductDetailPage() {
             <a
               className="buy-now"
               href="/checkout"
-              aria-disabled={!selectedVariant || selectedVariant.stock < 1}
+              aria-disabled={!storefrontPreview && (!selectedVariant || selectedVariant.stock < 1)}
               onClick={(event) => {
-                if (!add()) event.preventDefault();
+                if (!storefrontPreview && !add()) event.preventDefault();
               }}
             >
-              {!hasAvailableVariant ? "Sold out" : selectionPending ? `${selectionPrompt} to buy` : "Buy it now"}
+              {storefrontPreview ? "Ordering opens soon" : !hasAvailableVariant ? "Sold out" : selectionPending ? `${selectionPrompt} to buy` : "Buy it now"}
             </a>
             <div className="delivery-box">
               <div>
@@ -267,8 +268,8 @@ export function ProductDetailPage() {
               <div>
                 <ShieldCheck />
                 <span>
-                  <b>Secure checkout</b>
-                  <small>Encrypted payments and verified providers</small>
+                  <b>{storefrontPreview ? "Website preview" : "Secure checkout"}</b>
+                  <small>{storefrontPreview ? "Sample styles. Ordering opens at launch." : "Encrypted payments and verified providers"}</small>
                 </span>
               </div>
               <div>

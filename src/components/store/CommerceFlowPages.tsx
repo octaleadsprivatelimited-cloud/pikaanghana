@@ -18,6 +18,7 @@ import { analyticsItemsForCart, analyticsPurchase, commerceAmount, discountedCom
 import { useCommerceImpression } from "@/lib/commerce-analytics-hooks";
 import { money } from "@/data/commerce";
 import { useCommerceCart } from "@/lib/commerce-cart";
+import { storefrontPreview } from "@/lib/storefront-preview";
 import { commerceApi, CommerceApiError, saveAccessToken } from "@/lib/commerce-api";
 import { canAutofillDelivery, checkoutAutofill, checkoutMobileInput, defaultCheckoutAddress, deliveryFields, fillUntouchedFields, type CheckoutAddress, type CheckoutContact, type CheckoutProfile, type SavedCheckoutAddress } from "@/lib/checkout-autofill";
 import { prepareFirebaseAuth, firebaseGoogleCredential, firebaseAuthMessage } from "@/lib/firebase-auth";
@@ -243,12 +244,12 @@ export function CartPage() {
                 <span>Estimated total before GST</span>
                 <b>{money(estimatedTotal)}</b>
               </div>
-              <CouponEntry coupon={coupon} />
+              {storefrontPreview ? <p>Sample prices for this website preview.</p> : <CouponEntry coupon={coupon} />}
               <Link to="/checkout">
-                Proceed to checkout <ArrowRight />
+                {storefrontPreview ? "Ordering opens soon" : "Proceed to checkout"} <ArrowRight />
               </Link>
               <p>
-                <LockKeyhole /> Secure and encrypted checkout
+                {storefrontPreview ? "Items are saved only on this device." : <><LockKeyhole /> Secure and encrypted checkout</>}
               </p>
             </aside>
           </div>

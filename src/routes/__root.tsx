@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  useLocation,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { StorefrontProvider, useHasStorefrontProvider, useStorefrontConfig } from "../lib/storefront-config";
@@ -15,6 +16,7 @@ import { MobileAppNav } from "../components/store/MobileAppNav";
 import { AnalyticsConsent } from "../components/store/AnalyticsConsent";
 import { StorePage } from "../components/store/StoreHeader";
 import { ArrowRight, Search } from "lucide-react";
+import { storefrontPreview } from "../lib/storefront-preview";
 
 import appCss from "../styles.css?url";
 import fixesCss from "../feature-fixes.css?url";
@@ -92,6 +94,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
       { name: "author", content: "pikaanghana" },
+      ...(storefrontPreview ? [{ name: "robots", content: "noindex, nofollow" }] : []),
       { name: "theme-color", content: "#4b263d" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
@@ -117,9 +120,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       { rel: "stylesheet", href: productDetailCss },
       { rel: "stylesheet", href: brandingCss },
       { rel: "stylesheet", href: homeDeliveryCss },
-      { rel: "icon", href: import.meta.env.DEV ? "/favicon.svg" : "/api/v1/storefront/favicon" },
-      { rel: "apple-touch-icon", href: import.meta.env.DEV ? "/favicon.svg" : "/api/v1/storefront/favicon" },
-      { rel: "manifest", href: import.meta.env.DEV ? "/site.webmanifest" : "/api/v1/storefront/manifest" },
+      { rel: "icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
+      { rel: "apple-touch-icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
+      { rel: "manifest", href: import.meta.env.DEV || storefrontPreview ? "/site.webmanifest" : "/api/v1/storefront/manifest" },
     ],
   }),
   shellComponent: RootShell,
@@ -145,6 +148,8 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
+  const pathname = useLocation({ select: location => location.pathname });
+  const previewAccountPage = storefrontPreview && /^\/(checkout|login|account|admin|track|transaction)(\/|$)/.test(pathname);
   const { queryClient } = Route.useRouteContext();
   const initialConfig = Route.useLoaderData();
 
@@ -152,7 +157,13 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <StorefrontProvider initialConfig={initialConfig}>
         <PromotionsProvider>
-          <Outlet />
+          {storefrontPreview && <div className="storefront-preview-notice" role="status">Website preview · Ordering opens soon</div>}
+          {previewAccountPage ? <StorePage><main className="confirmation"><div>
+            <p className="eyebrow">pikaanghana preview</p>
+            <h1>{pathname === "/checkout" ? "Ordering opens soon." : "Accounts and orders open soon."}</h1>
+            <p>Explore our sample collection and save your favourites in your bag. Ordering, sign-in and order tracking will be available when the store opens.</p>
+            <Link to="/shop">Explore the collection <ArrowRight /></Link>
+          </div></main></StorePage> : <Outlet />}
           <MobileAppNav />
           <AnalyticsConsent />
         </PromotionsProvider>

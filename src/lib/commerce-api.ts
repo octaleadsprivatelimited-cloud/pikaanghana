@@ -1,3 +1,5 @@
+import { storefrontPreview, previewData } from "./storefront-preview";
+
 const API_URL = (
   import.meta.env.VITE_COMMERCE_API_URL ?? ""
 ).replace(/\/$/, "");
@@ -145,6 +147,11 @@ async function commerceFetch(
 }
 
 export async function commerceApi<T>(path: string, init: RequestInit = {}) {
+  if (storefrontPreview) {
+    const data = await previewData(path, init);
+    if (data !== undefined) return data as T;
+    throw new CommerceApiError(503, "STOREFRONT_PREVIEW", "This website preview does not accept orders or account changes.");
+  }
   const response = await commerceFetch(path, init);
   const body = await response.json().catch(() => null);
   if (!response.ok)
@@ -157,6 +164,7 @@ export async function commerceApi<T>(path: string, init: RequestInit = {}) {
 }
 
 export async function commerceDownload(path: string) {
+  if (storefrontPreview) throw new CommerceApiError(503, "STOREFRONT_PREVIEW", "Downloads are unavailable in this website preview.");
   const response = await commerceFetch(path);
   if (!response.ok) {
     const body = await response.json().catch(() => null);

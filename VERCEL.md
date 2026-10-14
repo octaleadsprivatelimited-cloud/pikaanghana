@@ -1,6 +1,31 @@
 # Vercel deployment
 
-This repository contains two independently built services in `vercel.json`:
+## Current temporary frontend preview
+
+`vercel.json` deploys only the Vite/Nitro storefront. `pnpm build` and `pnpm build:vercel` explicitly build in production mode with `VITE_STOREFRONT_PREVIEW=true`. The public URL is https://pikaanghana.vercel.app, deployed from `codex/pikaanghana` in `octaleadsprivatelimited-cloud/pikaanghana`.
+
+The preview reads the eight sample garments from bundled clothing data and images. Search, filtering, product variants, the local bag and local wishlist work without an API or database. Checkout, sign-in, account, admin and tracking pages display an opening-soon notice. No orders, payments or account changes are accepted. No MySQL credentials or backend environment variables are required for this profile. The custom domain is not configured by this change.
+
+The project framework remains **Services** and Node.js **24**, with only the `app` service active. Push to the production branch to trigger the connected GitHub deployment. The API source remains in the repository for later activation but is not built or deployed by this profile.
+
+Validate the exact deployment output with:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm exec tsc --noEmit
+pnpm build:vercel
+node scripts/smoke-frontend-preview.mjs
+node scripts/check-public-secrets.mjs .vercel/output/static
+```
+
+The smoke check renders thirteen pages with all backend fetches blocked, checks unavailable ordering, real 404 responses and the single frontend function.
+
+## Future full commerce profile
+
+`vercel-commerce.json` preserves the two-service configuration. After completing the production setup below, replace `vercel.json` with that profile. Its frontend build uses `pnpm build:vercel:commerce`, with preview mode disabled. Its API build uses `pnpm --dir commerce-api build:vercel` to package an explicit CommonJS entry and bundle, avoiding ESM imports being loaded as CommonJS in Vercel's Express runtime. `pnpm --dir commerce-api smoke:vercel` checks runtime loading plus admin and webhook authorization.
+
+This optional configuration contains two independently built services:
 
 | Service | Root | Framework | Role |
 | --- | --- | --- | --- |
@@ -30,7 +55,9 @@ Configure these privately in the pikaanghana Vercel project before enabling prod
 
 The repository contains backend source and migrations, not a production database, user accounts or uploaded images. Database/media/worker setup is required before claiming full production readiness.
 
-## Local services check
+## Local full commerce services check
+
+Use the full commerce configuration above before running this gateway check. It is not needed for the temporary frontend deployment.
 
 ```sh
 pnpm install --frozen-lockfile

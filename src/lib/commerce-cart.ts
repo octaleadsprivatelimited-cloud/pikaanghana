@@ -7,6 +7,7 @@ import {
 import { commerceApi } from "@/lib/commerce-api";
 import { trackCommerceEvent } from "@/lib/analytics";
 import { commerceAmount, productAnalyticsItem } from "@/lib/commerce-analytics";
+import { storefrontPreview } from "./storefront-preview";
 
 export type CartEntry = {
   productId: string;
@@ -35,6 +36,7 @@ export function useCommerceCartCount() {
   useEffect(() => {
     const sync = () => setCount(countEntries(read()));
     const hydrate = async () => {
+      if (storefrontPreview) { sync(); return; }
       try {
         const remote = await commerceApi<Array<{
           product: { id: string };
@@ -104,6 +106,7 @@ export function useCommerceCart() {
   const products = useStoreProducts();
   const [items, setItems] = useState<CartEntry[]>([]);
   const syncRemote = useCallback((next: CartEntry[], previous: CartEntry[]) => {
+    if (storefrontPreview) return;
     const nextByVariant = new Map(
       next.filter((item) => item.variantId).map((item) => [item.variantId!, item.quantity]),
     );
@@ -142,6 +145,7 @@ export function useCommerceCart() {
   useEffect(() => {
     let active = true;
     const hydrate = async () => {
+      if (storefrontPreview) return;
       try {
         const remote = await commerceApi<Array<{
           product: { id: string };

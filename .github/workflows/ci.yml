@@ -67,6 +67,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm exec tsc --noEmit
       - run: pnpm build:api
+      - run: pnpm --dir commerce-api build:vercel
+      - run: pnpm --dir commerce-api smoke:vercel
       - run: pnpm test:api
       - run: pnpm test:dev
       - name: Build the backend container
@@ -77,4 +79,5 @@ jobs:
       - run: node scripts/smoke-built-storefront.mjs
       - run: node scripts/smoke-hostinger-startup.mjs
       - run: pnpm build:vercel
+      - run: node scripts/smoke-frontend-preview.mjs
       - run: node scripts/check-public-secrets.mjs .vercel/output/static
