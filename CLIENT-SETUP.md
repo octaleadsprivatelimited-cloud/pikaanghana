@@ -8,7 +8,7 @@ Source exported from the independent commerce platform at commit ed88fd1. No sou
 | --- | --- |
 | Desktop folder | pikaanghana |
 | Git branch | codex/pikaanghana |
-| Git remote | None |
+| Git remote | https://github.com/octaleadsprivatelimited-cloud/pikaanghana.git |
 | Frontend / API | 5190 / 4020 |
 | MySQL / database | 3312 / pikaanghana |
 | Redis | 6392 |

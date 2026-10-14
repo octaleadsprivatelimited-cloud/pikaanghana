@@ -1,6 +1,6 @@
 # pikaanghana — Women's Clothing
 
-Independent client storefront for **pikaanghana**, with domain **pikaanghana.com** and support email **support@pikaanghana.com**. The application uses the same commerce platform as the existing stores, with its own source repository, local secrets, database, Docker volumes, uploads, cookies and browser-storage keys. No Git remote or live integrations are configured in this copy.
+Independent client storefront for **pikaanghana**, with domain **pikaanghana.com** and support email **support@pikaanghana.com**. The application uses the same commerce platform as the existing stores, with its own source repository, local secrets, database, Docker volumes, uploads, cookies and browser-storage keys. The code is connected to [the dedicated pikaanghana GitHub repository](https://github.com/octaleadsprivatelimited-cloud/pikaanghana) on `codex/pikaanghana`. Live integrations are not configured.
 
 ## Stack and features
 
@@ -38,7 +38,7 @@ The supplied domain is used for canonical/social metadata and primary-domain set
 - Google sign-in is intentionally disconnected. Configure this client's FIREBASE_PROJECT_ID, FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN and FIREBASE_APP_ID. Set STORE_ADMIN_EMAIL to the client's verified admin Google account. The support address does not automatically receive admin access. There is no bypass login.
 - Configure this client's Cashfree, shipping, email and analytics accounts. No other client's credentials, orders, customers, tracking IDs or Google verification tags were copied. Production checkout retains the shipping/payment readiness checks.
 - For deployment set APP_URL=https://pikaanghana.com, VITE_PUBLIC_SITE_URL=https://pikaanghana.com, the exact HTTPS CORS_ORIGINS and PUBLIC_UPLOAD_BASE_URL, a dedicated hosted MySQL database, durable uploads and fresh production secrets. The included `.env` is for local development only.
-- CI has verification jobs and no automatic deployment job. Connect a dedicated GitHub repository and new hosting project when requested; never connect this folder to an existing client's deployment.
+- CI has verification jobs and no automatic deployment job. The dedicated GitHub repository is connected. Create a new hosting project when requested; never connect this folder to an existing client's deployment.
 
 ## Verification
 
