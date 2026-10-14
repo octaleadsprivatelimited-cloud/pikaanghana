@@ -1,0 +1,1 @@
+import {createFileRoute} from "@tanstack/react-router";import {CartPage} from "@/components/store/CommerceFlowPages";export const Route=createFileRoute("/cart")({component:CartPage,head:()=>({meta:[{title:"Your cart | pikaanghana"},{name:"robots",content:"noindex, nofollow"}]})});

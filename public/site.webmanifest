@@ -1,0 +1,28 @@
+{
+  "name": "pikaanghana",
+  "short_name": "pikaanghana",
+  "description": "Women's clothing for everyday moments.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait-primary",
+  "lang": "en-IN",
+  "categories": [
+    "fashion",
+    "shopping"
+  ],
+  "background_color": "#faf6f2",
+  "theme_color": "#4b263d",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

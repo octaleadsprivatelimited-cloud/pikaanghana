@@ -1,0 +1,161 @@
+[
+  {
+    "name": "Rose Cotton Kurta Set",
+    "slug": "rose-cotton-kurta-set",
+    "category": "Kurtas & Sets",
+    "price": 1499,
+    "colors": [
+      "Rose",
+      "Ivory"
+    ],
+    "style": "kurta",
+    "material": "Cotton",
+    "fit": "Relaxed",
+    "care": "Gentle cold wash; dry in shade",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL"
+    ]
+  },
+  {
+    "name": "Indigo Everyday Kurta",
+    "slug": "indigo-everyday-kurta",
+    "category": "Kurtas & Sets",
+    "price": 899,
+    "colors": [
+      "Indigo",
+      "Ivory"
+    ],
+    "style": "kurta",
+    "material": "Cotton",
+    "fit": "Straight",
+    "care": "Gentle cold wash; wash dark colours separately",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL"
+    ]
+  },
+  {
+    "name": "Sage Midi Dress",
+    "slug": "sage-midi-dress",
+    "category": "Dresses",
+    "price": 1299,
+    "colors": [
+      "Sage",
+      "Black"
+    ],
+    "style": "dress",
+    "material": "Cotton blend",
+    "fit": "Relaxed midi",
+    "care": "Gentle cold wash; dry in shade",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL"
+    ]
+  },
+  {
+    "name": "Blush Wrap Dress",
+    "slug": "blush-wrap-dress",
+    "category": "Dresses",
+    "price": 1599,
+    "colors": [
+      "Blush",
+      "Ink"
+    ],
+    "style": "wrap",
+    "material": "Viscose blend",
+    "fit": "Wrap silhouette",
+    "care": "Gentle cold wash; reshape while damp",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL"
+    ]
+  },
+  {
+    "name": "Sand Linen Co-ord Set",
+    "slug": "sand-linen-co-ord-set",
+    "category": "Co-ords",
+    "price": 1899,
+    "colors": [
+      "Sand",
+      "Olive"
+    ],
+    "style": "coord",
+    "material": "Linen blend",
+    "fit": "Relaxed two-piece",
+    "care": "Gentle cold wash; warm iron",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL"
+    ]
+  },
+  {
+    "name": "Plum Relaxed Co-ord Set",
+    "slug": "plum-relaxed-co-ord-set",
+    "category": "Co-ords",
+    "price": 1699,
+    "colors": [
+      "Plum",
+      "Black"
+    ],
+    "style": "coord",
+    "material": "Cotton blend",
+    "fit": "Relaxed two-piece",
+    "care": "Gentle cold wash; dry in shade",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL"
+    ]
+  },
+  {
+    "name": "Ivory Cotton Saree",
+    "slug": "ivory-cotton-saree",
+    "category": "Sarees",
+    "price": 1199,
+    "colors": [
+      "Ivory"
+    ],
+    "style": "saree",
+    "material": "Cotton",
+    "fit": "One size \u00b7 sample length 5.5 m",
+    "care": "Gentle hand wash separately",
+    "sizes": [
+      "One size"
+    ]
+  },
+  {
+    "name": "Rose Festive Saree",
+    "slug": "rose-festive-saree",
+    "category": "Sarees",
+    "price": 2199,
+    "colors": [
+      "Rose",
+      "Maroon"
+    ],
+    "style": "saree",
+    "material": "Silk blend",
+    "fit": "One size \u00b7 sample length 5.5 m",
+    "care": "Professional dry clean",
+    "sizes": [
+      "One size"
+    ]
+  }
+]
