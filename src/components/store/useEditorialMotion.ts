@@ -21,6 +21,7 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
 
     const draw = () => {
       frame = 0;
+      root.dataset.headerSurface = String(window.scrollY > 48);
       if (!geometry || !overlay || !desktopMotion.matches) return;
       const progress = Math.min(1, Math.max(0, window.scrollY / geometry.distance));
       // A gentle ease-out lets the name settle before the first collection enters view.
@@ -42,6 +43,7 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
         delete root.dataset.wordmarkMotion;
         delete root.dataset.wordmarkDocked;
         overlay.style.removeProperty("transform");
+        draw();
         return;
       }
       const sourceBox = source.getBoundingClientRect();
@@ -109,6 +111,7 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
       animations.forEach(animation => animation.cancel());
       delete root.dataset.wordmarkMotion;
       delete root.dataset.wordmarkDocked;
+      delete root.dataset.headerSurface;
     };
   }, [rootRef]);
 }

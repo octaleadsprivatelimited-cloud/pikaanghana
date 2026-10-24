@@ -310,11 +310,17 @@ export function EcommerceHome() {
       <main>
         <CampaignSlot placement="HOME_INLINE" />
         <section className="home-hero-scene" aria-label="The pikaanghana collection">
+        <section className="hero home-hero">
+          <div className="hero-art">
+            <picture>
+              <source media="(max-width: 800px)" srcSet="/images/pikaanghana-fashion-hero.png" />
+              <img src="/images/pikaanghana-fashion-hero.png" alt="Fashion editorial showing a rose kurta set with an ivory dupatta" fetchPriority="high" />
+            </picture>
+            <span className="hero-photo-caption">01 / The everyday edit</span>
+          </div>
           <div className="hero-masthead">
-            <div className="masthead-caption"><span>Considered clothing. Everyday expression.</span><span>Rooted in you.</span></div>
             <div className="masthead-name" aria-hidden="true"><span data-wordmark-source>{storefront.storeName}</span></div>
           </div>
-        <section className="hero home-hero">
           <div className="hero-copy" data-reveal>
             <p className="eyebrow">Everyday elegance · pikaanghana</p>
             <h1>
@@ -333,19 +339,6 @@ export function EcommerceHome() {
                 Why pikaanghana
               </a>
             </div>
-          </div>
-          <div className="hero-art">
-            <picture>
-              <source
-                media="(max-width: 800px)"
-                srcSet="/images/pikaanghana-fashion-hero.png"
-              />
-              <img
-                src="/images/pikaanghana-fashion-hero.png"
-                alt="Fashion editorial showing a rose kurta set with an ivory dupatta"
-              />
-            </picture>
-            <span className="hero-photo-caption">01 / The everyday edit</span>
           </div>
         </section>
         </section>
