@@ -45,7 +45,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 
 /* The photograph extends beneath the transparent header; the name floats over it. */
 .home-storefront > main { margin-top: -82px; }
-.store-shell.home-storefront .home-header { background: transparent; border-color: #f4f0e836; backdrop-filter: none; -webkit-backdrop-filter: none; color: #f4f0e8; transition: background-color .3s ease, color .3s ease, border-color .3s ease; }
+.store-shell.home-storefront .home-header { background: transparent; border-color: #f4f0e836; backdrop-filter: none; color: #f4f0e8; transition: background-color .3s ease, color .3s ease, border-color .3s ease; }
 .store-shell.home-storefront .home-header .brand span { color: inherit; }
 .store-shell.home-storefront .home-header nav a:hover { color: #f4f0e8; }
 .home-storefront[data-header-surface="true"] .home-header,
