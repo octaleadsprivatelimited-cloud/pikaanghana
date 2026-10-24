@@ -30,6 +30,7 @@ import productDetailCss from "../product-detail.css?url";
 import analyticsConsentCss from "../analytics-consent.css?url";
 import brandingCss from "../branding-settings.css?url";
 import homeDeliveryCss from "../home-delivery.css?url";
+import editorialThemeCss from "../editorial-theme.css?url";
 
 function NotFoundComponent() {
   const hasProvider = useHasStorefrontProvider();
@@ -95,7 +96,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       },
       { name: "author", content: "pikaanghana" },
       ...(storefrontPreview ? [{ name: "robots", content: "noindex, nofollow" }] : []),
-      { name: "theme-color", content: "#4b263d" },
+      { name: "theme-color", content: "#1C0710" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       {
@@ -120,6 +121,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       { rel: "stylesheet", href: productDetailCss },
       { rel: "stylesheet", href: brandingCss },
       { rel: "stylesheet", href: homeDeliveryCss },
+      { rel: "stylesheet", href: editorialThemeCss },
       { rel: "icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "apple-touch-icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "manifest", href: import.meta.env.DEV || storefrontPreview ? "/site.webmanifest" : "/api/v1/storefront/manifest" },

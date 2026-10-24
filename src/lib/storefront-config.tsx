@@ -16,7 +16,7 @@ export type StorefrontConfig = {
 export const defaultStorefrontConfig: StorefrontConfig = {
   storeName: "pikaanghana", legalName: "", businessGstin: "", businessAddress: "",
   logoUrl: "/favicon.svg", footerLogoUrl: "", faviconUrl: "/favicon.svg",
-  analyticsPromptEnabled: false, primaryColor: "#4b263d", accentColor: "#a86c7b", backgroundColor: "#faf6f2",
+  analyticsPromptEnabled: false, primaryColor: "#1C0710", accentColor: "#622F2E", backgroundColor: "#F4F0E8",
   currency: "INR", locale: "en-IN", supportEmail: "support@pikaanghana.com", supportPhone: "",
   freeShippingThreshold: 999, manualDeliveryEnabled: false, deliveryCharge: 59, deliveryMinDays: 3, deliveryMaxDays: 6, announcement: "",
   codEnabled: true, onlinePaymentDiscountEnabled: false, onlinePaymentDiscountType: "PERCENTAGE", onlinePaymentDiscountValue: 0,

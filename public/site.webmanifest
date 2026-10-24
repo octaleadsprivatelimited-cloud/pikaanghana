@@ -15,8 +15,8 @@
     "fashion",
     "shopping"
   ],
-  "background_color": "#faf6f2",
-  "theme_color": "#4b263d",
+  "background_color": "#F4F0E8",
+  "theme_color": "#1C0710",
   "icons": [
     {
       "src": "/favicon.svg",

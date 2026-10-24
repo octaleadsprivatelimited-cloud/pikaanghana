@@ -32,6 +32,7 @@ import { storefrontPreview } from "@/lib/storefront-preview";
 import { FloatingProductSearch } from "./FloatingProductSearch";
 import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { AnimatePresence, motion } from "motion/react";
+import { useEditorialMotion } from "./useEditorialMotion";
 
 const Logo = () => <StoreBrand />;
 
@@ -133,6 +134,8 @@ function ProductCard({
 }
 
 export function EcommerceHome() {
+  const storefrontRoot = useRef<HTMLDivElement>(null);
+  useEditorialMotion(storefrontRoot);
   const storefront = useStorefrontConfig(),
     products = useStoreProducts(Route.useLoaderData()),cart = useCommerceCart();
   const wishlist = useCommerceWishlist();
@@ -201,7 +204,7 @@ export function EcommerceHome() {
     categoryPausedUntil.current = Date.now() + 7000;
   };
   return (
-    <div id="top" className="store-shell">
+    <div id="top" className="store-shell home-storefront" ref={storefrontRoot}>
       <Toaster position="bottom-center" richColors />
       <CampaignSlot placement="HOME_HERO" />
       <div className="announcement">
@@ -209,9 +212,9 @@ export function EcommerceHome() {
         <span>{additionalAnnouncement(storefront.announcement) || "Quality checked at every step"}</span>
         <span>Secure, careful delivery</span>
       </div>
-      <header className="store-header">
+      <header className="store-header home-header">
         <Logo />
-        <nav>
+        <nav aria-label="Store navigation">
           <Link to="/shop">The collection</Link>
           <Link to="/shop">
             Shop <ChevronDown />
@@ -303,10 +306,16 @@ export function EcommerceHome() {
           </>
         )}
       </AnimatePresence>
+      <span className="scroll-wordmark" data-wordmark-overlay aria-hidden="true">{storefront.storeName}</span>
       <main>
         <CampaignSlot placement="HOME_INLINE" />
+        <section className="home-hero-scene" aria-label="The pikaanghana collection">
+          <div className="hero-masthead">
+            <div className="masthead-caption"><span>Considered clothing. Everyday expression.</span><span>Rooted in you.</span></div>
+            <div className="masthead-name" aria-hidden="true"><span data-wordmark-source>{storefront.storeName}</span></div>
+          </div>
         <section className="hero home-hero">
-          <div className="hero-copy">
+          <div className="hero-copy" data-reveal>
             <p className="eyebrow">Everyday elegance · pikaanghana</p>
             <h1>
               Made for your<br />
@@ -336,9 +345,15 @@ export function EcommerceHome() {
                 alt="Fashion editorial showing a rose kurta set with an ivory dupatta"
               />
             </picture>
+            <span className="hero-photo-caption">01 / The everyday edit</span>
           </div>
         </section>
+        </section>
         <section id="new" className="section products">
+          <div className="section-head" data-reveal>
+            <div><p className="eyebrow">The wardrobe edit</p><h2>Pieces you’ll reach for.</h2></div>
+            <Link to="/shop">Explore the collection <ArrowRight /></Link>
+          </div>
           <div className="product-grid">
             {products.map((p) => (
               <ProductCard
@@ -369,7 +384,7 @@ export function EcommerceHome() {
           </div>
         </section>
         <section id="shop" className="section categories">
-          <div className="section-head">
+          <div className="section-head" data-reveal>
             <div>
               <p className="eyebrow">Find your style</p>
               <h2>A wardrobe for every side of you.</h2>
@@ -405,7 +420,7 @@ export function EcommerceHome() {
             ))}
           </div>
         </section>
-        <section id="values" className="story story-compact">
+        <section id="values" className="story story-compact" data-reveal>
           <div className="story-art">
             <span>
               Styled for<br /><i>you.</i>
@@ -439,7 +454,7 @@ export function EcommerceHome() {
             </div>
           </div>
         </section>
-        <section id="journal" className="section newsletter">
+        <section id="journal" className="section newsletter" data-reveal>
           <p className="eyebrow">Notes from the wardrobe</p>
           <h2>A little style in your inbox.</h2>
           <p>
