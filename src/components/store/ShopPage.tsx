@@ -17,6 +17,7 @@ import { useStoreProducts } from "@/lib/store-products";
 import { useCommerceCart } from "@/lib/commerce-cart";
 import { StorePage } from "./StoreHeader";
 import { CampaignSlot } from "@/lib/promotions";
+import { ProductCardImage } from "./ProductCardImage";
 export function ShopPage() {
   const products = useStoreProducts(Route.useLoaderData());
   const location = useLocation();
@@ -247,7 +248,7 @@ export function ShopPage() {
                       style={{ background: p.tone }}
                     >
                       {p.image ? (
-                        <img src={p.image} alt={p.imageAlt || p.name} loading="lazy" />
+                        <ProductCardImage product={p} />
                       ) : (
                         <span>{p.glyph}</span>
                       )}

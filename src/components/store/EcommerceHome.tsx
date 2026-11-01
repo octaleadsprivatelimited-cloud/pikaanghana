@@ -33,6 +33,7 @@ import { FloatingProductSearch } from "./FloatingProductSearch";
 import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { AnimatePresence, motion } from "motion/react";
 import { useEditorialMotion } from "./useEditorialMotion";
+import { ProductCardImage } from "./ProductCardImage";
 
 const Logo = () => <StoreBrand />;
 
@@ -96,7 +97,7 @@ function ProductCard({
           <Heart />
         </button>
         {product.image ? (
-          <img src={product.image} alt={product.imageAlt || product.name} loading="lazy" />
+          <ProductCardImage product={product} />
         ) : (
           <span className="art-glyph">{product.glyph}</span>
         )}
@@ -223,7 +224,7 @@ export function EcommerceHome() {
           <a href="#values">Our promise</a>
         </nav>
         <div className="header-actions">
-          <button aria-label="Search products" aria-expanded={search} aria-controls="home-product-search" onClick={() => setSearch(!search)}>
+          <button className="header-search-action" aria-label="Search products" aria-expanded={search} aria-controls="home-product-search" onClick={() => setSearch(!search)}>
             <Search />
           </button>
           <Link

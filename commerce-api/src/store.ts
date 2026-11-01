@@ -942,7 +942,7 @@ export function seedStore(store: CommerceStore) {
       description: `${p.name}: a ${p.fit.toLowerCase()} style for your wardrobe. Client sample: fabric, fit, measurements, care, stock, tax rate and prices are illustrative and must be approved before launch.`,
       status: "ACTIVE", taxRate: 5,
       specifications: { "Catalog purpose": "Sample", Material: p.material, Fit: p.fit, Care: p.care, "Size guide": p.style === "saree" ? "One size; sample measurements require client confirmation." : "Sample body-bust guide (inches): XS 32, S 34, M 36, L 38, XL 40. Confirm actual garment measurements before launch.", "Product type": "Women's clothing", Pricing: "Illustrative — confirm before launch" },
-      media: [{ id: crypto.randomUUID(), url: `${process.env.APP_URL || "http://localhost:5190"}/images/clothing/${p.slug}.svg`, alt: `${p.name} — sample style illustration`, type: "IMAGE", position: 0 }],
+      media: ["", "-detail"].map((suffix, position) => ({ id: crypto.randomUUID(), url: `${process.env.APP_URL || "http://localhost:5190"}/images/clothing/${p.slug}${suffix}.svg`, alt: `${p.name} — ${suffix ? "detail view of sample illustration" : "sample style illustration"}`, type: "IMAGE" as const, position })),
       createdAt: now, updatedAt: now,
       variants: p.sizes.flatMap((size, sizeIndex) => p.colors.map((color, colorIndex) => ({
         id: crypto.randomUUID(), sku: `PKG-${p.slug.toUpperCase()}-${sizeIndex + 1}-${colorIndex + 1}`,

@@ -16,7 +16,7 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
     let active = true;
     let geometry: {
       left: number; top: number; scale: number; targetLeft: number;
-      targetDocumentTop: number; targetInset: number; distance: number;
+      targetDocumentTop: number; targetInset: number; targetHeight: number; distance: number;
     } | null = null;
 
     const draw = () => {
@@ -31,6 +31,9 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
       const top = geometry.top + (targetTop - geometry.top) * eased;
       const scale = geometry.scale + (1 - geometry.scale) * eased;
       overlay.style.transform = `translate3d(${left}px, ${top}px, 0) scale(${scale})`;
+      // Blend away before the moving letters overlap the always-visible header name.
+      const clearance = top - targetTop - geometry.targetHeight;
+      overlay.style.opacity = String(Math.min(1, Math.max(0, clearance / 60)));
       root.dataset.wordmarkDocked = String(progress >= 1);
     };
     const schedule = () => {
@@ -43,6 +46,7 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
         delete root.dataset.wordmarkMotion;
         delete root.dataset.wordmarkDocked;
         overlay.style.removeProperty("transform");
+        overlay.style.removeProperty("opacity");
         draw();
         return;
       }
@@ -63,6 +67,7 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
           ? announcement.top + window.scrollY + announcement.height + targetBox.top - headerBox.top
           : targetBox.top + window.scrollY,
         targetInset: targetBox.top - headerBox.top,
+        targetHeight: targetBox.height,
         distance: Math.max(280, Math.min(440, masthead.offsetHeight + 120)),
       };
       draw();

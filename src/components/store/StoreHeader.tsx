@@ -45,7 +45,7 @@ export function StoreHeader() {
           <Link to="/track">Track order</Link>
         </nav>
         <div className="header-actions">
-          <button type="button" aria-label="Search products" aria-expanded={search} aria-controls="page-product-search" onClick={() => setSearch((value) => !value)}>
+          <button className="header-search-action" type="button" aria-label="Search products" aria-expanded={search} aria-controls="page-product-search" onClick={() => setSearch((value) => !value)}>
             <Search />
           </button>
           <AccountLink

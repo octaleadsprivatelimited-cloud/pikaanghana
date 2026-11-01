@@ -14,6 +14,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/rose-cotton-kurta-set.svg",
+    "images": [
+      {"url": "/images/clothing/rose-cotton-kurta-set.svg", "alt": "Rose Cotton Kurta Set — sample style illustration"},
+      {"url": "/images/clothing/rose-cotton-kurta-set-detail.svg", "alt": "Rose Cotton Kurta Set — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
@@ -168,6 +172,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/indigo-everyday-kurta.svg",
+    "images": [
+      {"url": "/images/clothing/indigo-everyday-kurta.svg", "alt": "Indigo Everyday Kurta — sample style illustration"},
+      {"url": "/images/clothing/indigo-everyday-kurta-detail.svg", "alt": "Indigo Everyday Kurta — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
@@ -322,6 +330,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/sage-midi-dress.svg",
+    "images": [
+      {"url": "/images/clothing/sage-midi-dress.svg", "alt": "Sage Midi Dress — sample style illustration"},
+      {"url": "/images/clothing/sage-midi-dress-detail.svg", "alt": "Sage Midi Dress — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
@@ -476,6 +488,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/blush-wrap-dress.svg",
+    "images": [
+      {"url": "/images/clothing/blush-wrap-dress.svg", "alt": "Blush Wrap Dress — sample style illustration"},
+      {"url": "/images/clothing/blush-wrap-dress-detail.svg", "alt": "Blush Wrap Dress — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
@@ -630,6 +646,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/sand-linen-co-ord-set.svg",
+    "images": [
+      {"url": "/images/clothing/sand-linen-co-ord-set.svg", "alt": "Sand Linen Co-ord Set — sample style illustration"},
+      {"url": "/images/clothing/sand-linen-co-ord-set-detail.svg", "alt": "Sand Linen Co-ord Set — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
@@ -784,6 +804,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/plum-relaxed-co-ord-set.svg",
+    "images": [
+      {"url": "/images/clothing/plum-relaxed-co-ord-set.svg", "alt": "Plum Relaxed Co-ord Set — sample style illustration"},
+      {"url": "/images/clothing/plum-relaxed-co-ord-set-detail.svg", "alt": "Plum Relaxed Co-ord Set — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
@@ -938,6 +962,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/ivory-cotton-saree.svg",
+    "images": [
+      {"url": "/images/clothing/ivory-cotton-saree.svg", "alt": "Ivory Cotton Saree — sample style illustration"},
+      {"url": "/images/clothing/ivory-cotton-saree-detail.svg", "alt": "Ivory Cotton Saree — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
@@ -979,6 +1007,10 @@ export const products: Product[] = [
     "tone": "#eadedb",
     "glyph": "\u2727",
     "image": "/images/clothing/rose-festive-saree.svg",
+    "images": [
+      {"url": "/images/clothing/rose-festive-saree.svg", "alt": "Rose Festive Saree — sample style illustration"},
+      {"url": "/images/clothing/rose-festive-saree-detail.svg", "alt": "Rose Festive Saree — close-up of sample garment illustration"}
+    ],
     "productType": "apparel",
     "options": [
       {
