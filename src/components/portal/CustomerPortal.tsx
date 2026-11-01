@@ -1,4 +1,5 @@
 import { productPath } from "@/lib/product-url";
+import { removeWishlistProduct } from "@/lib/commerce-wishlist";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -36,7 +37,8 @@ import { money } from "@/data/commerce";
 import { checkoutMobileInput } from "@/lib/checkout-autofill";
 import { usePostalLookup } from "@/lib/postal-lookup";
 import { toast, Toaster } from "sonner";
-import { Navigate, useLocation } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
+import { PortalRedirect } from "./PortalRedirect";
 import { CustomerReturnsWorkspace } from "./customer-service/CustomerReturnsWorkspace";
 import { CustomerSupportWorkspace } from "./customer-service/CustomerSupportWorkspace";
 import type { CustomerOrder } from "./customer-service/types";
@@ -142,9 +144,8 @@ function WishlistPanel() {
   const remove = async (productId: string) => {
     setRemoving(productId);
     try {
-      await commerceApi(`/api/v1/wishlist/${encodeURIComponent(productId)}`, { method: "DELETE" });
+      await removeWishlistProduct(productId);
       setItems((current) => current.filter((item) => item.id !== productId));
-      window.dispatchEvent(new Event("pikaanghana-commerce-wishlist"));
       toast.success("Removed from wishlist");
     } catch (reason) { toast.error(reason instanceof Error ? reason.message : "Item could not be removed"); }
     finally { setRemoving(""); }
@@ -763,8 +764,8 @@ export function CustomerPortal() {
     }
   };
 
-  if (sessionState === "signin") return <Navigate to="/login" replace />;
-  if (sessionState === "admin") return <Navigate to="/admin" replace />;
+  if (sessionState === "signin") return <PortalRedirect to="/login" />;
+  if (sessionState === "admin") return <PortalRedirect to="/admin" />;
   if (sessionState === "checking")
     return (
       <div className="portal-access" role="status" aria-live="polite">

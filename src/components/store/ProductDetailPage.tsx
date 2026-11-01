@@ -25,6 +25,7 @@ import { StorePage } from "./StoreHeader";
 import { toast, Toaster } from "sonner";
 import { Route } from "@/routes/product.$productId";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { ProductImageZoom } from "./ProductImageZoom";
 function initialProductOptions(product: Product | undefined, requestedVariantId?: string) {
   const variants = product?.variants || [];
   const requested = variants.find((variant) => variant.id === requestedVariantId);
@@ -161,9 +162,7 @@ export function ProductDetailPage() {
         </div>
         <section className="product-detail">
           <div className="product-gallery" aria-label="Product photos">
-            <div className="detail-art main">
-              {activeImage ? <img src={activeImage.url} alt={activeImage.alt} fetchPriority="high" /> : product.glyph}
-            </div>
+            {activeImage ? <ProductImageZoom key={`${galleryKey}:${activeImage.url}`} src={activeImage.url} alt={activeImage.alt} /> : <div className="detail-art main">{product.glyph}</div>}
             {galleryImages.length > 1 && <div className="product-thumbnails" aria-label="Choose a product photo">
               {galleryImages.map((image, index) => <button
                 type="button"

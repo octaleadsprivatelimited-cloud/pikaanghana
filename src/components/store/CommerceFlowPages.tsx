@@ -203,6 +203,7 @@ export function CartPage() {
                   <div className="line-qty">
                     <button
                       onClick={() => cart.update(index, entry.quantity - 1)}
+                      aria-label={`Decrease ${product.name} quantity`}
                     >
                       <Minus />
                     </button>
@@ -748,7 +749,7 @@ export function CheckoutPage() {
             <Link to="/track">
               Track your order <ArrowRight />
             </Link>
-            <a href={customerTransactionPath(orderNumber)}>View transaction &amp; invoice</a>
+            {checkoutProfile.current ? <a href={customerTransactionPath(orderNumber)}>View transaction &amp; invoice</a> : <p>Use your order number and checkout email or phone on the tracking page. Contact the store if you need an invoice.</p>}
           </div>
         </main>
       </StorePage>

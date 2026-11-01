@@ -18,6 +18,15 @@ function authenticated() {
   return Boolean(sessionStorage.getItem("pikaanghana_commerce_access_token"));
 }
 
+export async function removeWishlistProduct(productId: string) {
+  await commerceApi(`/api/v1/wishlist/${encodeURIComponent(productId)}`, { method: "DELETE" });
+  // Account and storefront views share the guest-merge snapshot. Leaving a
+  // removed product here would upload it again on the next authenticated visit.
+  const next = readWishlist().filter(id => id !== productId);
+  localStorage.setItem(storageKey, JSON.stringify(next));
+  window.dispatchEvent(new Event("pikaanghana-commerce-wishlist"));
+}
+
 export function useCommerceWishlist() {
   const [saved, setSaved] = useState<string[]>([]);
   const persistLocal = (next: string[]) => {
@@ -67,9 +76,8 @@ export function useCommerceWishlist() {
     persistLocal(next);
     if (!authenticated()) return { saved: !removing, synced: false };
     try {
-      await commerceApi(`/api/v1/wishlist/${encodeURIComponent(productId)}`, {
-        method: removing ? "DELETE" : "PUT",
-      });
+      if (removing) await removeWishlistProduct(productId);
+      else await commerceApi(`/api/v1/wishlist/${encodeURIComponent(productId)}`, { method: "PUT" });
       return { saved: !removing, synced: true };
     } catch (error) {
       persistLocal(saved);

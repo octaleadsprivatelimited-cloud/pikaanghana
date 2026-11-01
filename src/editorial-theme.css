@@ -118,6 +118,30 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 .store-shell .newsletter { background: #bbaa9f52; padding-block: 90px; }
 .store-shell .newsletter h2 { margin: 18px 0 22px; }
 .store-shell .newsletter > p:not(.eyebrow) { color: #69575c; line-height: 1.8; }
+.store-shell .newsletter-signup { display: block; border: 0; text-align: left; }
+.newsletter-signup-row { display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--line); }
+.newsletter-signup-row input { min-width: 0; }
+.newsletter-signup-row button { flex-shrink: 0; }
+.store-shell .newsletter-consent { display: flex; align-items: flex-start; gap: 10px; margin-top: 18px; font-size: 11px; line-height: 1.7; color: var(--ink); }
+.store-shell .newsletter-consent input { flex: 0 0 auto; width: 16px; height: 16px; min-height: 0; margin-top: 2px; padding: 0; accent-color: #622f2e; }
+.newsletter-consent a { text-decoration: underline; }
+.newsletter-feedback { margin-top: 16px; font-size: 12px; line-height: 1.6; }
+.newsletter-error { color: #622f2e; }
+.newsletter-signup button:disabled { opacity: .6; cursor: wait; }
+.newsletter-admin-search { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; padding: 20px; }
+.newsletter-admin-search label { display: grid; gap: 8px; flex: 1; max-width: 420px; font-size: 12px; }
+.newsletter-admin-search input { min-height: 42px; padding: 10px 12px; border: 1px solid var(--line, #d8d1cd); background: transparent; }
+.newsletter-admin-table { overflow-x: auto; }
+.newsletter-admin-table table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.newsletter-admin-table th, .newsletter-admin-table td { padding: 14px 20px; border-bottom: 1px solid var(--line, #d8d1cd); }
+.newsletter-admin-table button { white-space: nowrap; }
+.newsletter-admin-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 20px; font-size: 12px; }
+.newsletter-admin-pagination > span:first-child { margin-right: auto; }
+.newsletter-admin-note { margin: 0; padding: 20px; color: #69575c; font-size: 12px; line-height: 1.6; }
+@media (max-width: 640px) {
+  .newsletter-signup-row { flex-direction: column; align-items: stretch; border: 0; }
+  .newsletter-signup-row input { width: 100%; }
+}
 .store-shell footer { background: var(--paper); border-top: 1px solid var(--line); }
 .store-shell footer .copyright-badge { background: var(--store-primary); border-color: var(--store-primary); box-shadow: none; font-size: 12px; font-weight: 500; }
 .store-shell footer :is(p, a, .developer-attribution) { color: #75656a; }

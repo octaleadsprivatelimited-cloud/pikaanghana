@@ -8,7 +8,6 @@ const serveStatic = requireApi('express').static(fileURLToPath(new URL('./.outpu
 import { prepareHostingerDatabase } from './commerce-api/dist/src/hostinger-startup.js';
 import { createApp } from './commerce-api/dist/src/app.js';
 import { storefrontProductDto } from './commerce-api/dist/src/admin-products.js';
-import { buildMerchantFeed, buildRobots, buildSitemap } from './commerce-api/dist/src/catalog-discovery.js';
 import { startNotificationWorker } from './commerce-api/dist/src/notification-worker.js';
 import { baseSecurityHeaders } from './commerce-api/dist/src/http-security.js';
 import { middleware } from './.output/server/index.mjs';
@@ -46,31 +45,11 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ success: false, error: { code: 'SERVICE_STARTING', message: 'The store is starting. Please retry shortly.' } }));
     return;
   }
-  if (path === '/robots.txt') {
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.end(buildRobots(origin));
-    return;
-  }
-  if (/^\/sitemap(?:-\d+)?\.xml$/.test(path)) {
-    const sitemap = buildSitemap(store.products.values(), origin, path);
-    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    if (!sitemap) { res.statusCode = 404; res.end('Sitemap not found'); return; }
-    res.end(sitemap);
-    return;
-  }
-  if (path === '/merchant-feed.xml') {
-    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    res.setHeader('X-Robots-Tag', 'noindex');
-    res.end(buildMerchantFeed(store.products.values(), origin).xml);
-    return;
-  }
   if (privatePath.test(path)) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.setHeader('Cache-Control', 'private, no-store');
   }
-  if (/^\/(api|webhooks|uploads)(\/|$)/.test(path) || ['/health', '/ready'].includes(path)) app(req, res);
+  if (/^\/(api|webhooks|uploads)(\/|$)/.test(path) || ['/health', '/ready', '/robots.txt', '/merchant-feed.xml'].includes(path) || /^\/sitemap(?:-\d+)?\.xml$/.test(path)) app(req, res);
   else serveStatic(req, res, () => Promise.resolve(middleware(req, res)).catch(error => {
     console.error('Storefront request failed', error);
     if (!res.headersSent) { res.statusCode = 500; res.end('The store is temporarily unavailable.'); }
@@ -84,9 +63,10 @@ server.listen(port, '0.0.0.0', () => console.log(`Storefront and API listening o
 await prepareHostingerDatabase();
 const { app, config, store, persistence, readStorefront } = await createApp();
 globalThis[Symbol.for('pikaanghana.publicStorefrontReader')] = readStorefront;
-globalThis[Symbol.for('pikaanghana.publicCatalogReader')] = () => store.listProducts()
-  .filter(product => product.status === 'ACTIVE')
-  .map(storefrontProductDto);
+globalThis[Symbol.for('pikaanghana.publicCatalogReader')] = async () => {
+  const products = persistence ? await persistence.readStorefrontProducts() : store.listProducts();
+  return products.filter(product => product.status === 'ACTIVE').map(storefrontProductDto);
+};
 const stopNotifications = persistence && config.NODE_ENV === 'production'
   ? startNotificationWorker({ db: persistence.db, config }) : async () => {};
 ready = true;

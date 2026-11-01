@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { PortalShell } from "./PortalShell";
 import { AdminCouponsWorkspace } from "./AdminCouponsWorkspace";
+import { AdminNewsletterWorkspace } from "./AdminNewsletterWorkspace";
 import { money } from "@/data/commerce";
 import { CommerceApiError, commerceApi, sessionExpiredEvent } from "@/lib/commerce-api";
 import {
@@ -40,7 +41,8 @@ import {
   type PortalSession,
 } from "@/lib/portal-auth";
 import { toast, Toaster } from "sonner";
-import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { PortalRedirect } from "./PortalRedirect";
 import { defaultStorefrontConfig, publishStorefrontConfig, type StorefrontConfig } from "@/lib/storefront-config";
 import { BrandingSettingsForm, brandingFields, type BrandingKind } from "./BrandingSettingsForm";
 import { AdminPromotionsWorkspace } from "./AdminPromotionsWorkspace";
@@ -466,8 +468,11 @@ function WhiteLabelSettings() {
 
 function MarketingWorkspace() {
   const location = useLocation();
-  const [view, setView] = useState<"coupons" | "campaigns">(() => new URLSearchParams(location.searchStr).get("view") === "campaigns" ? "campaigns" : "coupons");
-  return <div><div className="marketing-tabs" role="tablist"><button role="tab" aria-selected={view === "coupons"} className={view === "coupons" ? "active" : ""} onClick={() => setView("coupons")}>Coupons</button><button role="tab" aria-selected={view === "campaigns"} className={view === "campaigns" ? "active" : ""} onClick={() => setView("campaigns")}>Banners &amp; popups</button></div>{view === "coupons" ? <AdminCouponsWorkspace /> : <AdminPromotionsWorkspace />}</div>;
+  const [view, setView] = useState<"coupons" | "campaigns" | "newsletter">(() => {
+    const selected = new URLSearchParams(location.searchStr).get("view");
+    return selected === "campaigns" || selected === "newsletter" ? selected : "coupons";
+  });
+  return <div><div className="marketing-tabs" role="tablist"><button role="tab" aria-selected={view === "coupons"} className={view === "coupons" ? "active" : ""} onClick={() => setView("coupons")}>Coupons</button><button role="tab" aria-selected={view === "campaigns"} className={view === "campaigns" ? "active" : ""} onClick={() => setView("campaigns")}>Banners &amp; popups</button><button role="tab" aria-selected={view === "newsletter"} className={view === "newsletter" ? "active" : ""} onClick={() => setView("newsletter")}>Newsletter</button></div>{view === "coupons" ? <AdminCouponsWorkspace /> : view === "campaigns" ? <AdminPromotionsWorkspace /> : <AdminNewsletterWorkspace />}</div>;
 }
 
 export function AdminPortal() {
@@ -548,8 +553,8 @@ export function AdminPortal() {
     }
   };
 
-  if (sessionState === "signin") return <Navigate to="/login" replace />;
-  if (sessionState === "customer") return <Navigate to="/account" replace />;
+  if (sessionState === "signin") return <PortalRedirect to="/login" />;
+  if (sessionState === "customer") return <PortalRedirect to="/account" />;
   if (sessionState === "checking")
     return (
       <div className="portal-access" role="status" aria-live="polite">

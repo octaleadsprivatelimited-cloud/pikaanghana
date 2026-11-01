@@ -96,10 +96,6 @@ export function StoreHeader() {
               transition={{ type: "spring", stiffness: 360, damping: 30 }}
               style={{ transformOrigin: "top" }}
             >
-              <div className="mobile-menu-heading">
-              <span>Explore pikaanghana</span>
-              <small>Thoughtful style for every day</small>
-            </div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.04 }}><Link to="/shop" onClick={() => setMenu(false)}>Shop all</Link></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.08 }}><Link to="/shop" search={{ category: "Kurtas & Sets" }} onClick={() => setMenu(false)}>Kurtas & sets</Link></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.12 }}><Link to="/shop" search={{ category: "Sarees" }} onClick={() => setMenu(false)}>Sarees</Link></motion.div>

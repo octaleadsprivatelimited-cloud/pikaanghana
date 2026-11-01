@@ -11,6 +11,7 @@ import { checkoutOrderDto, customerOrderHistory, paymentAttemptDto, trackingCont
 import { createPostalLookup } from "./postal-lookup.js";
 import { freeDeliveryQualifies } from "./delivery-policy.js";
 import { onlinePaymentDiscount } from "./payment-policy.js";
+import { newsletterPage, newsletterQuerySchema, newsletterSubscriptionSchema, type NewsletterQuery, type NewsletterSubscription } from "./newsletter.js";
 import { couponBenefit } from "./coupon-policy.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { googleAccountRole, isStoreAdminEmail } from "./auth-policy.js";
@@ -198,6 +199,7 @@ export async function createApp(overrides?: {
     >();
   const developmentStorefronts = new Map<string, StorefrontConfig>();
   const developmentPromotions = new Map<string, PromotionConfig>();
+  const developmentNewsletter = new Map<string, NewsletterSubscription>();
   const issuePaymentAttemptToken = (
     orderId: string,
     orderNumber: string,
@@ -239,6 +241,14 @@ export async function createApp(overrides?: {
         "This payment attempt has expired or is invalid. Start a new secure payment attempt.",
       );
     }
+  };
+  const existingCheckoutResponse = (res: express.Response, order: import("./store.js").StoredOrder, expectedKey: string) => {
+    if (order.idempotencyKey !== expectedKey)
+      throw new AppError(409, "IDEMPOTENCY_CONFLICT", "This idempotency key was already used for a different checkout request");
+    return ok(res, {
+      order: checkoutOrderDto(order), payment: paymentAttemptDto(order.payment),
+      paymentAttemptToken: order.payment ? issuePaymentAttemptToken(order.id, order.number, order.payment.externalId) : null,
+    }, "Existing order returned");
   };
   if (persistence) {
     await persistence.connect();
@@ -654,6 +664,7 @@ export async function createApp(overrides?: {
           orderId = bound.orderId;
           shipmentId = bound.shipmentId;
         }
+        if (persistence && orderId) await persistence.refreshOrder(store, orderId);
         const target =
             eventType === "payment.captured"
               ? "PAID"
@@ -720,6 +731,11 @@ export async function createApp(overrides?: {
         });
         if (persisted?.duplicate)
           return ok(res, { duplicate: true }, "Already processed");
+        if (persistence && order) {
+          await persistence.refreshOrder(store, order.id);
+          store.webhookIds.add(`${provider}:${eventId}`);
+          return ok(res, { accepted: true }, "Accepted", 202);
+        }
         if (target && order) {
           if (paymentEvent && order.payment) {
             order.payment.status =
@@ -757,16 +773,18 @@ export async function createApp(overrides?: {
   });
   app.use(express.json({ limit: "1mb" }));
   const discoveryOrigin = () => new URL(process.env.APP_URL || "http://localhost:5190").origin;
+  const readCatalog = () => persistence ? persistence.readStorefrontProducts() : Promise.resolve(store.listProducts());
+  const readAdminCatalog = () => persistence ? persistence.readAdminProducts() : Promise.resolve(store.listProducts());
   app.get("/robots.txt", (_req, res) => res.type("text/plain").send(buildRobots(discoveryOrigin())));
-  app.get(/^\/sitemap(?:-\d+)?\.xml$/, (req, res) => {
-    const sitemap = buildSitemap(store.products.values(), discoveryOrigin(), req.path);
+  app.get(/^\/sitemap(?:-\d+)?\.xml$/, async (req, res) => {
+    const sitemap = buildSitemap(await readCatalog(), discoveryOrigin(), req.path);
     res.type("application/xml").set("Cache-Control", "public, max-age=300");
     if (!sitemap) return res.status(404).send("Sitemap not found");
     return res.send(sitemap);
   });
-  app.get("/merchant-feed.xml", (_req, res) => res.type("application/xml")
+  app.get("/merchant-feed.xml", async (_req, res) => res.type("application/xml")
     .set("Cache-Control", "public, max-age=300").set("X-Robots-Tag", "noindex")
-    .send(buildMerchantFeed(store.products.values(), discoveryOrigin()).xml));
+    .send(buildMerchantFeed(await readCatalog(), discoveryOrigin()).xml));
   app.use(
     "/uploads",
     express.static(config.UPLOAD_DIR, {
@@ -864,8 +882,7 @@ export async function createApp(overrides?: {
     validate(recommendationRequestSchema),
     async (req, res) => {
       const { viewedProductIds, cartProductIds, categories, limit } = req.body,
-        products = store
-          .listProducts()
+        products = (await readCatalog())
           .filter((product) => product.status === "ACTIVE"),
         affinity = new Map<string, number>();
       for (const id of [...viewedProductIds, ...cartProductIds]) {
@@ -1350,6 +1367,32 @@ export async function createApp(overrides?: {
     req.principal?.sub ? `account:${req.principal.sub}` : undefined;
   const optionalAuth: express.RequestHandler = (req, res, next) =>
     req.headers.authorization ? auth(req, res, next) : next();
+  app.post("/api/v1/newsletter/subscriptions", limiter(8, 60_000), validate(newsletterSubscriptionSchema), async (req, res) => {
+    if (persistence) await persistence.subscribeNewsletter(req.body.email);
+    else {
+      if (config.NODE_ENV === "production")
+        throw new AppError(503, "PERSISTENCE_UNAVAILABLE", "Newsletter sign-ups are temporarily unavailable. Please try again later.");
+      if (!developmentNewsletter.has(req.body.email)) {
+        const now = new Date();
+        developmentNewsletter.set(req.body.email, { id: crypto.randomUUID(), email: req.body.email, source: "homepage", consentedAt: now, createdAt: now });
+      }
+    }
+    // Keep the response identical for existing addresses and never imply that
+    // a welcome email was sent: this endpoint only records newsletter consent.
+    return ok(res, { subscribed: true }, "Your newsletter subscription has been saved");
+  });
+  app.get("/api/v1/admin/newsletter/subscriptions", auth, authorize("marketing:update"), validate(newsletterQuerySchema, "query"), async (req, res) => {
+    const query = req.query as unknown as NewsletterQuery;
+    if (persistence) return ok(res, await persistence.listNewsletterSubscriptions(query));
+    const matches = [...developmentNewsletter.values()].filter(entry => entry.email.includes(query.search.toLowerCase())).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    return ok(res, newsletterPage(matches.slice((query.page - 1) * query.limit, query.page * query.limit), matches.length, query));
+  });
+  app.delete("/api/v1/admin/newsletter/subscriptions/:id", auth, authorize("marketing:update"), async (req, res) => {
+    const id = String(req.params.id);
+    if (persistence) await persistence.removeNewsletterSubscription(id);
+    else for (const [email, entry] of developmentNewsletter) if (entry.id === id) developmentNewsletter.delete(email);
+    return ok(res, { removed: true }, "Newsletter subscription removed");
+  });
   // Settings aliases publish together. Serialize replacements so an overlapping
   // upload cannot delete an asset another save has just made active.
   let brandingWrite: Promise<unknown> = Promise.resolve();
@@ -1624,11 +1667,10 @@ export async function createApp(overrides?: {
     }
     return ok(res, { deleted: true }, "Address removed");
   });
-  app.get("/api/v1/products", (req, res) => {
+  app.get("/api/v1/products", async (req, res) => {
     const q = String(req.query.q || "").toLowerCase(),
       category = String(req.query.category || "");
-    const data = store
-      .listProducts()
+    const data = (await readCatalog())
       .filter(
         (x) =>
           x.status === "ACTIVE" &&
@@ -1641,14 +1683,13 @@ export async function createApp(overrides?: {
       .map(storefrontProductDto);
     return ok(res, data);
   });
-  app.get("/api/v1/search/suggestions", (req, res) => {
+  app.get("/api/v1/search/suggestions", async (req, res) => {
     const query = String(req.query.q || "").trim().toLowerCase();
     if (query.length > 80)
       throw new AppError(400, "INVALID_SEARCH", "Search must be 80 characters or fewer");
     if (query.length < 2) return ok(res, []);
 
-    const data = store
-      .listProducts()
+    const data = (await readCatalog())
       .filter((product) => product.status === "ACTIVE")
       .map((product) => {
         const name = String(product.name || "").toLowerCase();
@@ -1688,9 +1729,9 @@ export async function createApp(overrides?: {
       });
     return ok(res, data);
   });
-  app.get("/api/v1/products/:id", (req, res) => {
+  app.get("/api/v1/products/:id", async (req, res) => {
     const key = String(req.params.id);
-    const product = store.products.get(key) || store.listProducts().find((candidate) => candidate.slug === key);
+    const product = persistence ? await persistence.readStorefrontProduct(key) : store.products.get(key) || store.listProducts().find((candidate) => candidate.slug === key);
     if (!product || product.status !== "ACTIVE")
       throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
     return ok(res, storefrontProductDto(product));
@@ -1699,7 +1740,7 @@ export async function createApp(overrides?: {
     "/api/v1/admin/products",
     auth,
     authorize("products:read"),
-    (req, res) => {
+    async (req, res) => {
       const status = String(req.query.status || "ALL").toUpperCase();
       if (!["ALL", "DRAFT", "ACTIVE", "ARCHIVED"].includes(status))
         throw new AppError(400, "INVALID_QUERY", "Unknown product status");
@@ -1711,7 +1752,7 @@ export async function createApp(overrides?: {
         throw new AppError(400, "INVALID_QUERY", "Unknown product sort order");
       return ok(
         res,
-        listAdminProducts(store.listProducts(), {
+        listAdminProducts(await readAdminCatalog(), {
           search: String(req.query.search || "").slice(0, 200),
           status: status as "ALL" | "DRAFT" | "ACTIVE" | "ARCHIVED",
           category: String(req.query.category || "").slice(0, 100),
@@ -1727,13 +1768,13 @@ export async function createApp(overrides?: {
     "/api/v1/admin/categories",
     auth,
     authorize("products:read"),
-    (req, res) => {
+    async (req, res) => {
       const search = String(req.query.search || "").trim().toLowerCase();
       const categories = new Map<
         string,
         { name: string; slug: string; productCount: number; activeProductCount: number }
       >();
-      for (const product of store.listProducts()) {
+      for (const product of await readAdminCatalog()) {
         const key = product.category.toLowerCase();
         const current = categories.get(key) || {
           name: product.category,
@@ -1763,10 +1804,10 @@ export async function createApp(overrides?: {
     "/api/v1/admin/products/:id",
     auth,
     authorize("products:read"),
-    (req, res) =>
+    async (req, res) =>
       ok(
         res,
-        adminProductDetailDto(store.getProduct(String(req.params.id))),
+        adminProductDetailDto(persistence ? await persistence.readAdminProduct(String(req.params.id)) : store.getProduct(String(req.params.id))),
       ),
   );
   const customerReturnDto = (item: {
@@ -2153,11 +2194,12 @@ export async function createApp(overrides?: {
     optionalAuth,
     async (req, res) => {
       const key = cartKey(req, res),
-        items = store.carts.get(key) || new Map<string, number>();
+        items = persistence ? (await persistence.readCartItems(key)).map(item => [item.variantId, item.quantity] as const) : [...(store.carts.get(key) || new Map<string, number>())],
+        products = await readCatalog();
       return ok(
         res,
-        [...items].flatMap(([variantId, quantity]) => {
-          const product = store.listProducts().find(candidate => candidate.status === "ACTIVE" && candidate.variants.some(variant => variant.id === variantId && variant.active));
+        items.flatMap(([variantId, quantity]) => {
+          const product = products.find(candidate => candidate.status === "ACTIVE" && candidate.variants.some(variant => variant.id === variantId && variant.active));
           if (!product) return [];
           const visible = storefrontProductDto(product);
           return [{
@@ -2175,14 +2217,16 @@ export async function createApp(overrides?: {
     optionalAuth,
     validate(cartItemSchema),
     async (req, res) => {
-      const key = cartKey(req, res),
-        items = store.carts.get(key) || new Map<string, number>();
+      const key = cartKey(req, res);
       if (req.body.quantity === 0) {
         await persistence?.saveCartItem(key, req.body.variantId, 0);
+        const items = store.carts.get(key) || new Map<string, number>();
         items.delete(req.body.variantId); store.carts.set(key, items);
         return ok(res, { variantId: req.body.variantId, quantity: 0 }, "Cart updated");
       }
-      const { product, variant } = store.getVariant(req.body.variantId);
+      const product = persistence ? (await persistence.readProductsByVariantIds([req.body.variantId]))[0] : store.getVariant(req.body.variantId).product;
+      const variant = product?.variants.find(item => item.id === req.body.variantId);
+      if (!product || !variant) throw new AppError(404, "VARIANT_NOT_FOUND", "Product option not found");
       if (
         req.body.quantity > 0 &&
         (product.status !== "ACTIVE" || !variant.active)
@@ -2198,14 +2242,16 @@ export async function createApp(overrides?: {
           "INSUFFICIENT_STOCK",
           `Insufficient stock for ${variant.sku}`,
         );
-      if (req.body.quantity === 0) items.delete(req.body.variantId);
-      else items.set(req.body.variantId, req.body.quantity);
-      store.carts.set(key, items);
       await persistence?.saveCartItem(
         key,
         req.body.variantId,
         req.body.quantity,
       );
+      // Publish only committed writes, and merge against the latest snapshot so
+      // overlapping writes to different options do not replace one another.
+      const items = store.carts.get(key) || new Map<string, number>();
+      items.set(req.body.variantId, req.body.quantity);
+      store.carts.set(key, items);
       return ok(
         res,
         { variantId: req.body.variantId, quantity: req.body.quantity },
@@ -2213,39 +2259,40 @@ export async function createApp(overrides?: {
       );
     },
   );
-  app.get("/api/v1/wishlist", auth, (req, res) =>
-    ok(
-      res,
-      [...(store.wishlists.get(req.principal!.sub) || new Set())].flatMap(id => {
-        const product = store.products.get(id);
-        return product?.status === "ACTIVE" && product.variants.some(variant => variant.active) ? [storefrontProductDto(product)] : [];
-      }),
-    ),
-  );
+  app.get("/api/v1/wishlist", auth, async (req, res) => {
+    const ids = persistence ? await persistence.readWishlistProductIds(req.principal!.sub) : [...(store.wishlists.get(req.principal!.sub) || new Set<string>())];
+    const products = persistence ? await persistence.readStorefrontProducts(ids) : ids.flatMap(id => { const product = store.products.get(id); return product ? [product] : []; });
+    return ok(res, products.filter(product => product.status === "ACTIVE" && product.variants.some(variant => variant.active)).map(storefrontProductDto));
+  });
   app.put("/api/v1/wishlist/:productId", auth, async (req, res) => {
     const id = String(req.params.productId);
-    const product = store.getProduct(id);
-    if (product.status !== "ACTIVE" || !product.variants.some(variant => variant.active)) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+    const product = persistence ? await persistence.readStorefrontProduct(id) : store.getProduct(id);
+    if (!product || product.id !== id || product.status !== "ACTIVE" || !product.variants.some(variant => variant.active)) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+    await persistence?.saveWishlist(req.principal!.sub, id, true);
     const list = store.wishlists.get(req.principal!.sub) || new Set<string>();
     list.add(id);
     store.wishlists.set(req.principal!.sub, list);
-    await persistence?.saveWishlist(req.principal!.sub, id, true);
     return ok(res, { productId: id, saved: true }, "Saved to wishlist");
   });
   app.delete("/api/v1/wishlist/:productId", auth, async (req, res) => {
-    const id = String(req.params.productId),
-      list = store.wishlists.get(req.principal!.sub) || new Set<string>();
-    list.delete(id);
+    const id = String(req.params.productId);
     await persistence?.saveWishlist(req.principal!.sub, id, false);
+    store.wishlists.get(req.principal!.sub)?.delete(id);
     return ok(res, { productId: id, saved: false }, "Removed from wishlist");
   });
-  const couponCartLines = (input: Array<{ variantId: string; quantity: number }>) => {
+  const readCheckoutCatalog = async (lines: Array<{ variantId: string; quantity: number }>) => {
+    if (!persistence) return store;
+    const catalog = new CommerceStore();
+    for (const product of await persistence.readProductsByVariantIds(lines.map(line => line.variantId))) catalog.products.set(product.id, product);
+    return catalog;
+  };
+  const couponCartLines = (input: Array<{ variantId: string; quantity: number }>, catalog = store) => {
     const quantities = new Map<string, number>();
     for (const line of input) quantities.set(line.variantId, (quantities.get(line.variantId) || 0) + line.quantity);
     if ([...quantities.values()].some(quantity => quantity > 20))
       throw new AppError(422, "VARIANT_QUANTITY_LIMIT", "A single product option cannot exceed 20 units");
     return input.map(line => {
-      const { product, variant } = store.getVariant(line.variantId);
+      const { product, variant } = catalog.getVariant(line.variantId);
       if (product.status !== "ACTIVE" || !variant.active)
         throw new AppError(409, "PRODUCT_UNAVAILABLE", `${product.name} is no longer available`);
       if (variant.stock - variant.reserved < quantities.get(variant.id)!)
@@ -2256,7 +2303,7 @@ export async function createApp(overrides?: {
   app.post("/api/v1/coupons/validate", optionalAuth, validate(couponValidationSchema), async (req, res) => {
     const code = String(req.body?.code || "").toUpperCase(),
       coupon = store.coupons.get(code);
-    const benefit = couponBenefit(coupon, couponCartLines(req.body.lines));
+    const benefit = couponBenefit(coupon, couponCartLines(req.body.lines, await readCheckoutCatalog(req.body.lines)));
     if (req.principal && persistence) {
       const usage = await persistence.couponUsageForUser(code, req.principal.sub);
       if (usage && usage.used >= usage.limit)
@@ -2313,6 +2360,9 @@ export async function createApp(overrides?: {
     },
     deliverySettings: StorefrontConfig,
   ) => {
+    // Keep a request-local catalog/inventory ledger in durable mode. A fresh
+    // read must not overwrite an admin save or another checkout's shared map.
+    const inventory = await readCheckoutCatalog(input.lines);
     const isCod = input.paymentProvider.toLowerCase() === "cod";
     if (isCod && !deliverySettings.codEnabled)
       throw new AppError(409, "COD_DISABLED", "Cash on delivery is currently unavailable. Choose an available online payment method.");
@@ -2335,7 +2385,7 @@ export async function createApp(overrides?: {
       tax = 0,
       weight = 0;
     const lines = input.lines.map((line) => {
-      const { product, variant } = store.getVariant(line.variantId);
+      const { product, variant } = inventory.getVariant(line.variantId);
       if (product.status !== "ACTIVE" || !variant.active)
         throw new AppError(
           409,
@@ -2392,7 +2442,7 @@ export async function createApp(overrides?: {
     const coupon = input.couponCode
         ? store.coupons.get(input.couponCode.trim().toUpperCase())
         : undefined;
-    const benefit = input.couponCode ? couponBenefit(coupon, couponCartLines(input.lines)) : undefined;
+    const benefit = input.couponCode ? couponBenefit(coupon, couponCartLines(input.lines, inventory)) : undefined;
     const couponDiscount = benefit?.discount || 0,
       freeShipping =
         benefit?.freeShipping ||
@@ -2424,6 +2474,7 @@ export async function createApp(overrides?: {
     if (paymentProvider instanceof CashfreePaymentProvider && total < 1)
       throw new AppError(422, "ORDER_TOTAL_TOO_LOW", "Online payment requires at least ₹1 payable. Remove the coupon or contact the store.");
     return {
+      inventory,
       lines,
       coupon,
       provider: shippingProvider.name,
@@ -2467,7 +2518,7 @@ export async function createApp(overrides?: {
     validate(checkoutQuoteSchema),
     async (req, res) => {
       const storefront = await readStorefront(requestHostname(req));
-      const { lines: _lines, coupon: _coupon, ...quote } =
+      const { lines: _lines, coupon: _coupon, inventory: _inventory, ...quote } =
         await calculateCheckoutQuote(
           req.body,
           storefront,
@@ -2483,7 +2534,10 @@ export async function createApp(overrides?: {
     async (req, res, next) => {
       let reserved = false,
         accepted = false,
-        createdOrderId: string | undefined;
+        createdOrderId: string | undefined,
+        inventory = store,
+        replayPrefix: string | undefined,
+        replayKey: string | undefined;
       try {
         const key = String(req.headers["idempotency-key"] || "");
         if (key.length < 8 || key.length > 100)
@@ -2507,35 +2561,18 @@ export async function createApp(overrides?: {
           .createHash("sha256")
           .update(JSON.stringify(req.body))
           .digest("hex");
-        const duplicate = store.findOrderByKey(keyPrefix);
+        replayPrefix = keyPrefix;
+        replayKey = `${keyPrefix}.${requestHash}`;
+        const duplicate = persistence ? await persistence.findCheckoutOrderByKey(store, keyPrefix) : store.findOrderByKey(keyPrefix);
         if (duplicate) {
-          if (duplicate.idempotencyKey !== `${keyPrefix}.${requestHash}`)
-            throw new AppError(
-              409,
-              "IDEMPOTENCY_CONFLICT",
-              "This idempotency key was already used for a different checkout request",
-            );
-          return ok(
-            res,
-            {
-              order: checkoutOrderDto(duplicate),
-              payment: paymentAttemptDto(duplicate.payment),
-              paymentAttemptToken: duplicate.payment
-                ? issuePaymentAttemptToken(
-                    duplicate.id,
-                    duplicate.number,
-                    duplicate.payment.externalId,
-                  )
-                : null,
-            },
-            "Existing order returned",
-          );
+          return existingCheckoutResponse(res, duplicate, replayKey);
         }
         const storefront = await readStorefront(requestHostname(req));
         const quote = await calculateCheckoutQuote(
           req.body,
           storefront,
         );
+        inventory = quote.inventory;
         if (quote.provider === "manual" && req.body.shippingAddress.country !== "IN")
           throw new AppError(422, "DELIVERY_COUNTRY_NOT_SUPPORTED", "Delivery is available within India");
         if (req.body.expectedTotal !== undefined && Math.abs(req.body.expectedTotal - quote.total) > 0.001)
@@ -2557,7 +2594,7 @@ export async function createApp(overrides?: {
           ...selectedShipping,
           quotedAt: new Date().toISOString(),
         };
-        store.reserveMany(req.body.lines);
+        inventory.reserveMany(req.body.lines);
         reserved = true;
         const isCod = req.body.paymentProvider.toLowerCase() === "cod";
         const order = store.createOrder({
@@ -2593,7 +2630,7 @@ export async function createApp(overrides?: {
           },
         });
         createdOrderId = order.id;
-        if (isCod) store.commitOrderInventory(order);
+        if (isCod) inventory.commitOrderInventory(order);
         let payment: null | { externalId: string; clientToken?: string } = null,
           paymentFailure:
             | {
@@ -2689,6 +2726,9 @@ export async function createApp(overrides?: {
           await readStorefront(requestHostname(req)),
         );
         accepted = true;
+        // Durable inventory belongs to the database, not this worker's startup
+        // catalog. Later transitions must not apply the local ledger twice.
+        if (persistence) order.inventoryState = undefined;
         if (coupon) coupon.used++;
         return ok(
           res,
@@ -2726,9 +2766,16 @@ export async function createApp(overrides?: {
           const failedOrder = createdOrderId ? store.orders.get(createdOrderId) : undefined;
           // COD has already committed its reservation in memory. Restore those
           // units only when checkout failed before durable acceptance.
-          if (failedOrder) store.cancelOrderInventory(failedOrder);
-          else if (reserved) store.releaseMany(req.body.lines);
+          if (failedOrder) inventory.cancelOrderInventory(failedOrder);
+          else if (reserved) inventory.releaseMany(req.body.lines);
           if (createdOrderId) store.orders.delete(createdOrderId);
+          if (persistence && createdOrderId && replayPrefix && replayKey) {
+            // A competing worker may have accepted this exact checkout while
+            // this transaction lost the unique-key race. Recover its durable
+            // result without issuing another order or weakening hash checks.
+            const existing = await persistence.findCheckoutOrderByKey(store, replayPrefix).catch(() => null);
+            if (existing) return existingCheckoutResponse(res, existing, replayKey);
+          }
         }
         next(e);
       }
@@ -2739,12 +2786,8 @@ export async function createApp(overrides?: {
     limiter(20, 60000),
     validate(paymentClientEventSchema),
     async (req, res) => {
-      const order = [...store.orders.values()].find(
-        (item) =>
-          item.number === req.body.orderNumber &&
-          item.payment?.externalId === req.body.providerOrderId,
-      );
-      if (!order || !order.payment)
+      const order = persistence ? await persistence.refreshOrderByNumber(store, req.body.orderNumber) : [...store.orders.values()].find(item => item.number === req.body.orderNumber);
+      if (!order || !order.payment || order.payment.externalId !== req.body.providerOrderId)
         throw new AppError(
           404,
           "PAYMENT_NOT_FOUND",
@@ -2812,7 +2855,7 @@ export async function createApp(overrides?: {
     },
   );
   app.post("/api/v1/payments/verify", limiter(20, 60000), validate(paymentRetrySchema), async (req, res) => {
-    const order = [...store.orders.values()].find(item => item.number === req.body.orderNumber);
+    const order = persistence ? await persistence.refreshOrderByNumber(store, req.body.orderNumber) : [...store.orders.values()].find(item => item.number === req.body.orderNumber);
     if (!order?.payment?.externalId) throw new AppError(404, "PAYMENT_NOT_FOUND", "Payment was not found");
     verifyPaymentAttemptToken(req.body.attemptToken, { orderId: order.id, orderNumber: order.number });
     const payment = order.payment;
@@ -2823,10 +2866,8 @@ export async function createApp(overrides?: {
       if (persistence) {
         const bound = await persistence.resolvePaymentWebhook(payment.provider || "cashfree", payment.externalId!);
         await persistence.reconcilePayment(bound.paymentId, status);
-        // Commit the running catalog's reservation before replacing the order
-        // with its persisted PAID snapshot, which is already marked committed.
-        if (store.orders.get(order.id)?.status === "PAYMENT_PENDING")
-          store.transitionOrder(order.id, "PAID", undefined, "GATEWAY_VERIFICATION");
+        // The database committed the reservation. Replacing the snapshot keeps
+        // the process cache from applying that inventory movement a second time.
         await persistence.refreshOrder(store, order.id);
       } else {
         payment.status = "CAPTURED";
@@ -2841,9 +2882,7 @@ export async function createApp(overrides?: {
     limiter(5, 60000),
     validate(paymentRetrySchema),
     async (req, res) => {
-      const order = [...store.orders.values()].find(
-          (item) => item.number === req.body.orderNumber,
-        ),
+      const order = persistence ? await persistence.refreshOrderByNumber(store, req.body.orderNumber) : [...store.orders.values()].find(item => item.number === req.body.orderNumber),
         currentPayment = order?.payment;
       if (
         !order ||
@@ -2864,7 +2903,8 @@ export async function createApp(overrides?: {
       const releasedFailure = order.status === "FAILED";
       if (releasedFailure) {
         await persistence?.transitionOrder(order.id, "FAILED", "PAYMENT_PENDING", undefined, "PAYMENT_RETRY");
-        store.transitionOrder(order.id, "PAYMENT_PENDING", undefined, "PAYMENT_RETRY");
+        if (persistence) Object.assign(order, await persistence.refreshOrder(store, order.id));
+        else store.transitionOrder(order.id, "PAYMENT_PENDING", undefined, "PAYMENT_RETRY");
       }
       const provider = resolvePaymentProvider(req.body.provider),
         missingGatewayOrder = !currentPayment.externalId || currentPayment.externalId.startsWith("unavailable:"),
@@ -2891,7 +2931,8 @@ export async function createApp(overrides?: {
       } catch (error) {
         if (releasedFailure) {
           await persistence?.transitionOrder(order.id, "PAYMENT_PENDING", "FAILED", undefined, "PAYMENT_RETRY_FAILED");
-          store.transitionOrder(order.id, "FAILED", undefined, "PAYMENT_RETRY_FAILED");
+          if (persistence) Object.assign(order, await persistence.refreshOrder(store, order.id));
+          else store.transitionOrder(order.id, "FAILED", undefined, "PAYMENT_RETRY_FAILED");
         }
         throw error;
       }
@@ -2936,9 +2977,7 @@ export async function createApp(overrides?: {
     limiter(30, 60_000),
     validate(trackingSchema),
     async (req, res) => {
-      const order = [...store.orders.values()].find(
-        (x) => x.number === req.body.orderNumber,
-      );
+      const order = persistence ? await persistence.refreshOrderByNumber(store, req.body.orderNumber) : [...store.orders.values()].find(item => item.number === req.body.orderNumber);
       if (!order || !trackingContactMatches(order, req.body.contact))
         throw new AppError(
           404,
@@ -2958,10 +2997,10 @@ export async function createApp(overrides?: {
       });
     },
   );
-  app.get("/api/v1/account/orders", auth, (req, res) =>
+  app.get("/api/v1/account/orders", auth, async (req, res) =>
     ok(
       res,
-      [...store.orders.values()]
+      (persistence ? await persistence.readCustomerOrders(req.principal!.sub) : [...store.orders.values()])
         .filter((order) => order.userId === req.principal!.sub)
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
         .map((order) => ({
@@ -3048,7 +3087,7 @@ export async function createApp(overrides?: {
     return ok(res, payments);
   });
   app.get("/api/v1/orders/:id/invoice", auth, async (req, res) => {
-    const order = store.orders.get(String(req.params.id));
+    const order = persistence ? await persistence.refreshOrder(store, String(req.params.id)) : store.orders.get(String(req.params.id));
     if (
       !order ||
       (order.userId !== req.principal!.sub &&
@@ -3681,13 +3720,13 @@ export async function createApp(overrides?: {
     "/api/v1/admin/inventory",
     auth,
     authorize("inventory:read"),
-    (req, res) => {
+    async (req, res) => {
       const lowStockValue = String(req.query.lowStock || "").toLowerCase();
       if (lowStockValue && !["true", "false"].includes(lowStockValue))
         throw new AppError(400, "INVALID_QUERY", "lowStock must be true or false");
       return ok(
         res,
-        listAdminInventory(store.listProducts(), {
+        listAdminInventory(await readAdminCatalog(), {
           search: String(req.query.search || "").slice(0, 200),
           productId: String(req.query.productId || "").slice(0, 100),
           lowStock: lowStockValue === "true",

@@ -357,11 +357,11 @@ export class CommerceStore {
   createOrder(
     order: Omit<StoredOrder, "id" | "number" | "createdAt" | "history">,
   ) {
-    const createdAt = new Date().toISOString();
+    const createdAt = new Date().toISOString(), id = crypto.randomUUID();
     const result = {
       ...order,
-      id: crypto.randomUUID(),
-      number: `PG-${String(this.orders.size + 10850)}`,
+      id,
+      number: `PG-${id.replaceAll("-", "").slice(0, 20).toUpperCase()}`,
       createdAt,
       history: [{ to: order.status, at: createdAt }],
     };

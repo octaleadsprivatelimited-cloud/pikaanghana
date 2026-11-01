@@ -18,7 +18,8 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted product coupons", (
       const reloaded = new CommerceStore(); await p.hydrate(reloaded);
       expect(reloaded.coupons.get(code)).toMatchObject({ appliesTo: "SELECTED_PRODUCTS", productIds: [product.id] });
       const discount = couponBenefit(reloaded.coupons.get(code), [{ productId: product.id, unitPrice: variant.price, quantity: 1 }]).discount;
-      const order = store.createOrder({ status: "PAYMENT_PENDING", lines: [{ variantId: variant.id, name: product.name, sku: variant.sku, quantity: 1, unitPrice: variant.price, tax: 0 }], subtotal: variant.price, discount, tax: 0, shipping: 0, total: variant.price - discount, idempotencyKey: `coupon-scope:${crypto.randomUUID()}` });
+      const tax = variant.price * product.taxRate / 100;
+      const order = store.createOrder({ status: "PAYMENT_PENDING", lines: [{ variantId: variant.id, name: product.name, sku: variant.sku, quantity: 1, unitPrice: variant.price, tax }], subtotal: variant.price, discount, tax, shipping: 0, total: variant.price + tax - discount, idempotencyKey: `coupon-scope:${crypto.randomUUID()}` });
       await p.saveCoupon({ ...coupon, value: 20 });
       await expect(p.saveOrderAndReservations(order, "500081", "cod", code)).rejects.toMatchObject({ code: "CHECKOUT_PRICE_CHANGED" });
       await p.saveCoupon({ ...coupon, type: "FIXED_AMOUNT", value: 0 });

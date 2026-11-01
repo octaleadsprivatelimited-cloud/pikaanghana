@@ -23,6 +23,11 @@ afterEach(async () => {
 
 async function start(persistence: PrismaPersistence | null = null, providerRequest?: typeof fetch) {
   const store = new CommerceStore();
+  if (persistence) persistence.readProductsByVariantIds = vi.fn(async (ids: string[]) => structuredClone(store.listProducts().filter(product => product.variants.some(variant => ids.includes(variant.id)))));
+  if (persistence) {
+    persistence.findCheckoutOrderByKey = vi.fn(async (_store: CommerceStore, key: string) => store.findOrderByKey(key) || null);
+    persistence.refreshOrderByNumber = vi.fn(async (_store: CommerceStore, number: string) => [...store.orders.values()].find(order => order.number === number) || null);
+  }
   const { app } = await createApp({ config, store, persistence, providerRequest });
   const server = app.listen(0);
   servers.push(server);
@@ -66,11 +71,13 @@ describe("checkout failure recovery", () => {
     expect(store.orders.size).toBe(orderCount);
   });
 
-  it("keeps committed COD stock when response encoding fails after durable acceptance", async () => {
+  it("does not roll back a durable COD acceptance when response encoding fails", async () => {
+    let committedQuantity = 0;
     const persistence = {
       connect: vi.fn(async () => {}), hydrate: vi.fn(async (store: CommerceStore) => seedStore(store)),
       getSetting: vi.fn(async () => null),
       saveOrderAndReservations: vi.fn(async (order: StoredOrder) => {
+        committedQuantity += order.lines.reduce((sum, line) => sum + line.quantity, 0);
         Object.defineProperty(order, "number", { get: () => { throw new Error("Response encoding failed"); } });
       }),
     };
@@ -80,7 +87,8 @@ describe("checkout failure recovery", () => {
     const result = await post("/api/v1/checkout", checkout(variant.id), { "idempotency-key": crypto.randomUUID() });
     expect(result.status).toBe(500);
     expect(persistence.saveOrderAndReservations).toHaveBeenCalledOnce();
-    expect(variant.stock).toBe(before.stock - 2);
+    expect(committedQuantity).toBe(2);
+    expect(variant.stock).toBe(before.stock);
     expect(variant.reserved).toBe(before.reserved);
     expect(store.orders.size).toBe(before.orders + 1);
   });
@@ -143,7 +151,7 @@ describe("checkout failure recovery", () => {
 });
 
 describe("persisted Cashfree verification", () => {
-  it("commits catalog stock once when refreshing a captured payment from MySQL", async () => {
+  it("reconciles captured durable stock once without applying movements to a stale worker catalog", async () => {
     let persistedOrder: StoredOrder;
     const persistence = {
       connect: vi.fn(async () => {}),
@@ -182,17 +190,17 @@ describe("persisted Cashfree verification", () => {
     const before = { stock: variant.stock, reserved: variant.reserved };
     const created = await post("/api/v1/checkout", checkout(variant.id, "cashfree"), { "idempotency-key": crypto.randomUUID() });
     expect(created.status).toBe(201);
-    expect(variant.reserved).toBe(before.reserved + 2);
+    expect(variant.reserved).toBe(before.reserved);
     const input = {
       orderNumber: created.body.data.order.number, provider: "cashfree",
       attemptToken: created.body.data.paymentAttemptToken,
     };
     const verified = await post("/api/v1/payments/verify", input);
     expect(verified.body.data).toMatchObject({ status: "CAPTURED", orderStatus: "PAID" });
-    expect(variant).toMatchObject({ stock: before.stock - 2, reserved: before.reserved });
+    expect(variant).toMatchObject(before);
     await post("/api/v1/payments/verify", input);
     expect(persistence.reconcilePayment).toHaveBeenCalledOnce();
-    expect(variant).toMatchObject({ stock: before.stock - 2, reserved: before.reserved });
+    expect(variant).toMatchObject(before);
   });
 });
 

@@ -336,7 +336,7 @@ export function ShopPage() {
                 </div>
                 <button type="button" aria-label="Close product options" onClick={() => setQuickProductId(null)}><X /></button>
               </header>
-              <p className="quick-add-label">Choose weight</p>
+              <p className="quick-add-label">Choose an option</p>
               <div className="quick-add-options">
                 {quickProduct.variants?.map((variant) => (
                   <button

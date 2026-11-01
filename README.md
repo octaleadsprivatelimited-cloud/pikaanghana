@@ -25,6 +25,12 @@ Preview: http://localhost:5190 · API: http://localhost:4020 · MySQL: localhost
 
 After dependencies are installed, double-click `START-WEBSITE.command` to start this client, or `OPEN-WEBSITE.command` to open the existing preview. Seeding is repeatable and does not overwrite edited products.
 
+Local development runs the full MySQL-backed application, independently of the temporary Vercel preview. Guest cash-on-delivery checkout and contact-verified order tracking can be tested locally with the development delivery provider. Development startup does not run the production notification worker.
+
+Firebase setup is deferred. Customer and administrator sign-in remain disabled until its configuration is supplied; account and admin APIs retain their authentication and permission checks. Authentication and protected commerce workflows are exercised with isolated identity fixtures in the automated tests.
+
+Newsletter signup records explicit consent in MySQL and provides a private, paginated subscriber workspace under Admin → Marketing → Newsletter. Repeat signup preserves the original consent record. Recording a subscription does not send an email.
+
 ## Brand and catalogue
 
 The new storefront has kurtas and sets, sarees, dresses and co-ords. Eight sample styles use size/colour combinations, illustrative INR prices, stock, fabrics, measurements and tax rates. Product illustrations and AI-generated editorial imagery are design previews, not supplied client product photography. Confirm all commercial and product details before launch. `Catalog purpose: Sample` excludes these styles from sitemap and merchant feeds.

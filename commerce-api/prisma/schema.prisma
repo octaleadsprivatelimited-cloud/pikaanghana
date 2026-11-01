@@ -118,6 +118,16 @@ model AuthIdentity {
   @@index([userId])
 }
 
+model NewsletterSubscription {
+  id          String   @id @default(uuid()) @db.Char(36)
+  email       String   @unique @db.VarChar(254)
+  source      String   @db.VarChar(40)
+  consentedAt DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model Session {
   id        String    @id @default(uuid()) @db.Char(36)
   userId    String    @db.Char(36)

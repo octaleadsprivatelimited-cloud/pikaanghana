@@ -34,6 +34,7 @@ import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { AnimatePresence, motion } from "motion/react";
 import { useEditorialMotion } from "./useEditorialMotion";
 import { ProductCardImage } from "./ProductCardImage";
+import { NewsletterSignup } from "./NewsletterSignup";
 
 const Logo = () => <StoreBrand />;
 
@@ -142,7 +143,7 @@ export function EcommerceHome() {
   const wishlist = useCommerceWishlist();
   const [menu, setMenu] = useState(false),
     [search, setSearch] = useState(false),
-    [cartOpen, setCartOpen] = useState(false),[email, setEmail] = useState("");
+    [cartOpen, setCartOpen] = useState(false);
   const categoryScroller = useRef<HTMLDivElement>(null);
   const categoryPausedUntil = useRef(0);
   const count=cart.count,subtotal=cart.subtotal;
@@ -278,10 +279,6 @@ export function EcommerceHome() {
               transition={{ type: "spring", stiffness: 360, damping: 30 }}
               style={{ transformOrigin: "top" }}
             >
-              <div className="mobile-menu-heading">
-                <span>Explore pikaanghana</span>
-                <small>Thoughtful style for every day</small>
-              </div>
               {[
                 ["Shop the collection", "/shop"],
                 ["Kurtas & Sets", "/shop?category=Kurtas%20%26%20Sets"],
@@ -455,25 +452,7 @@ export function EcommerceHome() {
             New collections, styling notes and news from pikaanghana.
             Sent occasionally.
           </p>
-          {storefrontPreview ? <p>Newsletter sign-ups open when the store launches.</p> : <><form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (email.includes("@")) {
-                toast.success("Welcome to the list");
-                setEmail("");
-              } else toast.error("Enter a valid email");
-            }}
-          >
-            <input
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Your email address"
-            />
-            <button>
-              Join the list <ArrowRight />
-            </button>
-          </form>
-          <small>By subscribing, you agree to our privacy policy.</small></>}
+          {storefrontPreview ? <p>Newsletter sign-ups open when the store launches.</p> : <NewsletterSignup />}
         </section>
       </main>
       <footer>

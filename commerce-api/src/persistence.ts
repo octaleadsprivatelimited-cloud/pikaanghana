@@ -10,6 +10,7 @@ import {
 import { AppError } from "./errors.js";
 import { couponBenefit } from "./coupon-policy.js";
 import { googleAccountRole, isStoreAdminEmail } from "./auth-policy.js";
+import { newsletterPage, type NewsletterQuery } from "./newsletter.js";
 import type {
   CommerceStore,
   StoredIntegration,
@@ -58,6 +59,29 @@ const orderOperationsInclude = {
 type PersistedOrder = Prisma.OrderGetPayload<{
   include: typeof orderOperationsInclude;
 }>;
+const productInclude = {
+  category: true, brand: true,
+  variants: { include: { inventory: true } },
+  media: { orderBy: { position: "asc" as const } },
+} satisfies Prisma.ProductInclude;
+type PersistedProduct = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
+
+function toStoredProduct(product: PersistedProduct): StoredProduct {
+  return {
+    id: product.id, name: product.name, slug: product.slug, description: product.description,
+    category: product.category.name, brand: product.brand?.name,
+    status: product.status as StoredProduct["status"], taxRate: number(product.taxRate),
+    hsnCode: product.hsnCode || undefined, specifications: product.specifications as Record<string, string>,
+    seoTitle: product.seoTitle || undefined, seoDescription: product.seoDescription || undefined,
+    media: product.media.map(item => ({ id: item.id, url: item.url, alt: item.alt, type: item.type as "IMAGE" | "VIDEO", position: item.position, variantId: item.variantId || undefined })),
+    createdAt: product.createdAt.toISOString(), updatedAt: product.updatedAt.toISOString(),
+    variants: product.variants.map(variant => ({
+      id: variant.id, sku: variant.sku, title: variant.title, active: variant.active,
+      price: number(variant.price), mrp: number(variant.mrp), stock: variant.inventory?.onHand || 0,
+      reserved: variant.inventory?.reserved || 0, attributes: variant.attributes as Record<string, string>, weightGrams: variant.weightGrams,
+    })),
+  };
+}
 
 function toStoredOrder(order: PersistedOrder): StoredOrder {
   const snapshot = order.addressSnapshot as NonNullable<
@@ -179,6 +203,65 @@ export class PrismaPersistence {
     return settings.map(setting => ({ key: setting.key, value: setting.value as T }));
   }
 
+  async subscribeNewsletter(email: string) {
+    // One atomic insert also makes concurrent first-time sign-ups idempotent.
+    // Existing consent timestamps are preserved rather than renewed by retries.
+    await this.db.newsletterSubscription.createMany({
+      data: [{ email, source: "homepage", consentedAt: new Date() }],
+      skipDuplicates: true,
+    });
+  }
+
+  async listNewsletterSubscriptions(query: NewsletterQuery) {
+    const where = query.search ? { email: { contains: query.search } } : {};
+    const [items, total] = await this.db.$transaction([
+      this.db.newsletterSubscription.findMany({
+        where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (query.page - 1) * query.limit, take: query.limit,
+      }),
+      this.db.newsletterSubscription.count({ where }),
+    ]);
+    return newsletterPage(items, total, query);
+  }
+
+  async removeNewsletterSubscription(id: string) {
+    await this.db.newsletterSubscription.deleteMany({ where: { id } });
+  }
+
+  async readStorefrontProducts(productIds?: string[]) {
+    const products = await this.db.product.findMany({
+      where: { deletedAt: null, status: "ACTIVE", ...(productIds ? { id: { in: productIds } } : {}) },
+      include: productInclude,
+    });
+    return products.map(toStoredProduct);
+  }
+
+  async readStorefrontProduct(key: string) {
+    const product = await this.db.product.findFirst({
+      where: { deletedAt: null, status: "ACTIVE", OR: [{ id: key }, { slug: key }] },
+      include: productInclude,
+    });
+    return product ? toStoredProduct(product) : null;
+  }
+
+  async readAdminProducts() {
+    return (await this.db.product.findMany({ where: { deletedAt: null }, include: productInclude })).map(toStoredProduct);
+  }
+
+  async readAdminProduct(id: string) {
+    const product = await this.db.product.findFirst({ where: { id, deletedAt: null }, include: productInclude });
+    if (!product) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+    return toStoredProduct(product);
+  }
+
+  async readProductsByVariantIds(variantIds: string[]) {
+    const products = await this.db.product.findMany({
+      where: { deletedAt: null, variants: { some: { id: { in: variantIds } } } },
+      include: productInclude,
+    });
+    return products.map(toStoredProduct);
+  }
+
   async hydrate(store: CommerceStore) {
     const [
       users,
@@ -203,12 +286,7 @@ export class PrismaPersistence {
       }),
       this.db.product.findMany({
         where: { deletedAt: null },
-        include: {
-          category: true,
-          brand: true,
-          variants: { include: { inventory: true } },
-          media: { orderBy: { position: "asc" } },
-        },
+        include: productInclude,
       }),
       this.db.order.findMany({ include: orderOperationsInclude }),
       this.db.coupon.findMany({
@@ -257,44 +335,7 @@ export class PrismaPersistence {
         updatedAt: user.updatedAt.toISOString(),
       });
     }
-    for (const product of products) {
-      store.products.set(product.id, {
-        id: product.id,
-        name: product.name,
-        slug: product.slug,
-        description: product.description,
-        category: product.category.name,
-        brand: product.brand?.name,
-        status: product.status as StoredProduct["status"],
-        taxRate: number(product.taxRate),
-        hsnCode: product.hsnCode || undefined,
-        specifications: product.specifications as Record<string, string>,
-        seoTitle: product.seoTitle || undefined,
-        seoDescription: product.seoDescription || undefined,
-        media: product.media.map((item) => ({
-          id: item.id,
-          url: item.url,
-          alt: item.alt,
-          type: item.type as "IMAGE" | "VIDEO",
-          position: item.position,
-          variantId: item.variantId || undefined,
-        })),
-        createdAt: product.createdAt.toISOString(),
-        updatedAt: product.updatedAt.toISOString(),
-        variants: product.variants.map((variant) => ({
-          id: variant.id,
-          sku: variant.sku,
-          title: variant.title,
-          active: variant.active,
-          price: number(variant.price),
-          mrp: number(variant.mrp),
-          stock: variant.inventory?.onHand || 0,
-          reserved: variant.inventory?.reserved || 0,
-          attributes: variant.attributes as Record<string, string>,
-          weightGrams: variant.weightGrams,
-        })),
-      });
-    }
+    for (const product of products) store.products.set(product.id, toStoredProduct(product));
     for (const order of orders) store.orders.set(order.id, toStoredOrder(order));
     for (const coupon of coupons)
       store.coupons.set(coupon.code, {
@@ -858,7 +899,9 @@ export class PrismaPersistence {
         }
         await tx.inventory.upsert({
           where: { variantId: variant.id },
-          update: { onHand: variant.stock, reserved: variant.reserved },
+          // Existing stock changes only through audited inventory operations.
+          // An editor snapshot must not restore sold units or erase reservations.
+          update: {},
           create: {
             variantId: variant.id,
             onHand: variant.stock,
@@ -1294,6 +1337,29 @@ export class PrismaPersistence {
     const stored = toStoredOrder(order);
     store.orders.set(order.id, stored);
     return stored;
+  }
+
+  async refreshOrderByNumber(store: CommerceStore, orderNumber: string) {
+    const order = await this.db.order.findUnique({ where: { number: orderNumber }, include: orderOperationsInclude });
+    if (!order) {
+      for (const [id, candidate] of store.orders) if (candidate.number === orderNumber) store.orders.delete(id);
+      return null;
+    }
+    const stored = toStoredOrder(order);
+    store.orders.set(order.id, stored);
+    return stored;
+  }
+
+  async findCheckoutOrderByKey(store: CommerceStore, keyPrefix: string) {
+    const order = await this.db.order.findFirst({ where: { idempotencyKey: { startsWith: `${keyPrefix}.` } }, include: orderOperationsInclude });
+    if (!order) return null;
+    const stored = toStoredOrder(order);
+    store.orders.set(order.id, stored);
+    return stored;
+  }
+
+  async readCustomerOrders(userId: string) {
+    return (await this.db.order.findMany({ where: { userId }, include: orderOperationsInclude, orderBy: { createdAt: "desc" } })).map(toStoredOrder);
   }
 
   async listAdminOrdersPage(input: {
@@ -2160,41 +2226,52 @@ export class PrismaPersistence {
     });
   }
 
+  async readCartItems(key: string) {
+    const userId = key.startsWith("user:") ? key.slice(5) : undefined;
+    const guestToken = key.startsWith("guest:") ? key.slice(6) : undefined;
+    const cart = userId
+      ? await this.db.cart.findFirst({ where: { userId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { items: true } })
+      : guestToken ? await this.db.cart.findUnique({ where: { guestToken }, include: { items: true } }) : null;
+    return (cart?.items || []).map(item => ({ variantId: item.variantId, quantity: item.quantity }));
+  }
+
+  async readWishlistProductIds(userId: string) {
+    return (await this.db.wishlistItem.findMany({ where: { userId }, select: { productId: true } })).map(item => item.productId);
+  }
+
   async saveCartItem(key: string, variantId: string, quantity: number) {
-    await this.db.$transaction(async (tx) => {
-      const userId = key.startsWith("user:") ? key.slice(5) : undefined;
-      const guestToken = key.startsWith("guest:") ? key.slice(6) : undefined;
-      let cart = userId
-        ? await tx.cart.findFirst({ where: { userId } })
-        : guestToken
-          ? await tx.cart.findUnique({ where: { guestToken } })
-          : null;
-      cart ||= await tx.cart.create({
-        data: {
-          userId,
-          guestToken,
-          expiresAt: guestToken
-            ? new Date(Date.now() + 30 * 86_400_000)
-            : undefined,
-        },
-      });
-      if (quantity === 0)
-        await tx.cartItem.deleteMany({ where: { cartId: cart.id, variantId } });
-      else
-        await tx.cartItem.upsert({
-          where: { cartId_variantId: { cartId: cart.id, variantId } },
-          update: { quantity },
-          create: { cartId: cart.id, variantId, quantity },
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.db.$transaction(async tx => {
+          const userId = key.startsWith("user:") ? key.slice(5) : undefined;
+          const guestToken = key.startsWith("guest:") ? key.slice(6) : undefined;
+          // Cart.userId predates a uniqueness constraint. Locking the existing
+          // owner serializes first-cart creation without deleting legacy carts.
+          if (userId) await tx.$queryRaw`SELECT id FROM User WHERE id = ${userId} FOR UPDATE`;
+          let cart = userId
+            ? await tx.cart.findFirst({ where: { userId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] })
+            : guestToken ? await tx.cart.findUnique({ where: { guestToken } }) : null;
+          if (!cart && quantity === 0) return;
+          cart ||= await tx.cart.create({ data: { userId, guestToken, expiresAt: guestToken ? new Date(Date.now() + 30 * 86_400_000) : undefined } });
+          if (quantity === 0) await tx.cartItem.deleteMany({ where: { cartId: cart.id, variantId } });
+          else await tx.cartItem.upsert({
+            where: { cartId_variantId: { cartId: cart.id, variantId } }, update: { quantity }, create: { cartId: cart.id, variantId, quantity },
+          });
         });
-    });
+        return;
+      } catch (error) {
+        // A guest's first writes can race on the unique token or item key.
+        // Retry only rolled-back constraint/deadlock transactions, never an
+        // unknown network outcome; absolute quantities make these writes safe.
+        if (attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || !["P2002", "P2034"].includes(error.code)) throw error;
+      }
+    }
   }
 
   async saveWishlist(userId: string, productId: string, saved: boolean) {
     if (saved)
-      await this.db.wishlistItem.upsert({
-        where: { userId_productId: { userId, productId } },
-        update: {},
-        create: { userId, productId },
+      await this.db.wishlistItem.createMany({
+        data: [{ userId, productId }], skipDuplicates: true,
       });
     else
       await this.db.wishlistItem.deleteMany({ where: { userId, productId } });
@@ -3532,8 +3609,37 @@ export class PrismaPersistence {
     paymentExternalId?: string,
     notificationBusiness?: StorefrontConfig,
   ) {
-    await this.db.$transaction(
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.db.$transaction(
       async (tx) => {
+        const scopedKey = /^([a-f0-9]{64})\.[a-f0-9]{64}$/.exec(order.idempotencyKey);
+        if (scopedKey) {
+          const prefix = scopedKey[1]!, lockKey = `checkout-lock:${prefix}`;
+          // The key scope is hashed and contains no contact information. A
+          // durable mutex covers simultaneous first requests across workers,
+          // including different request bodies using the same client key.
+          await tx.$executeRaw`INSERT INTO \`Setting\` (\`key\`, \`value\`, \`encrypted\`, \`updatedAt\`) VALUES (${lockKey}, '{}', false, NOW(3)) ON DUPLICATE KEY UPDATE \`key\` = \`key\``;
+          await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${lockKey} FOR UPDATE`;
+          const existing = await tx.order.findFirst({ where: { idempotencyKey: { startsWith: `${prefix}.` } }, select: { idempotencyKey: true } });
+          if (existing) {
+            if (existing.idempotencyKey !== order.idempotencyKey)
+              throw new AppError(409, "IDEMPOTENCY_CONFLICT", "This idempotency key was already used for a different checkout request");
+            throw new AppError(409, "CHECKOUT_ALREADY_ACCEPTED", "This checkout has already been accepted");
+          }
+        }
+        const variants = await tx.productVariant.findMany({
+          where: { id: { in: order.lines.map(line => line.variantId) } },
+          include: { product: true },
+        });
+        for (const line of order.lines) {
+          const variant = variants.find(candidate => candidate.id === line.variantId);
+          if (!variant || !variant.active || variant.product.deletedAt || variant.product.status !== "ACTIVE")
+            throw new AppError(409, "PRODUCT_UNAVAILABLE", "A product in your bag is no longer available");
+          const currentTax = number(variant.price) * line.quantity * number(variant.product.taxRate) / 100;
+          if (Math.abs(number(variant.price) - line.unitPrice) > 0.001 || Math.abs(currentTax - line.tax) > 0.001)
+            throw new AppError(409, "CHECKOUT_PRICE_CHANGED", "Product pricing has changed. Review the updated total before placing your order.");
+        }
         const coupon = couponCode
           ? await tx.coupon.findUnique({
               where: { code: couponCode.trim().toUpperCase() },
@@ -3650,6 +3756,11 @@ export class PrismaPersistence {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+        return;
+      } catch (error) {
+        if (attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
+      }
+    }
   }
 
   async saveIntegration(

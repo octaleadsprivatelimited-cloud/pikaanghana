@@ -135,14 +135,14 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")(
               sku: variant.sku,
               quantity: 1,
               unitPrice: variant.price,
-              tax: 0,
+              tax: variant.price * product.taxRate / 100,
             },
           ],
           subtotal: variant.price,
           discount: 1,
-          tax: 0,
+          tax: variant.price * product.taxRate / 100,
           shipping: 0,
-          total: variant.price - 1,
+          total: Math.round((variant.price * (1 + product.taxRate / 100) - 1) * 100) / 100,
           idempotencyKey: `mysql-verify-${crypto.randomUUID()}`,
         });
         orderId = order.id;
@@ -196,7 +196,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")(
         expect(emails[0]?.payload).toMatchObject({ orderNumber: order.number, paymentLabel: "Paid online", customer: { name: "Test Buyer", phone: "+919876543210" }, charges: { total: order.total, onlinePaymentDiscount: 1, couponDiscount: 0 } });
         await p.refreshOrder(store, order.id);
         expect(store.orders.get(order.id)?.invoiceSnapshot?.discounts).toMatchObject({ onlinePayment: 1, onlineOffer: { type: "FIXED_AMOUNT", value: 1 } });
-        expect(store.orders.get(order.id)?.total).toBe(variant.price - 1);
+        expect(store.orders.get(order.id)?.total).toBe(Math.round((variant.price * (1 + product.taxRate / 100) - 1) * 100) / 100);
         const inventory = await p.db.inventory.findUniqueOrThrow({
           where: { variantId },
         });
