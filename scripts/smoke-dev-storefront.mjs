@@ -10,7 +10,6 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const reservation = createServer();
 await new Promise(resolve => reservation.listen(0, "127.0.0.1", resolve));
 const port = reservation.address().port;
-await new Promise(resolve => reservation.close(resolve));
 const origin = `http://127.0.0.1:${port}`;
 const { app, persistence } = await createApp({
   config: loadConfig({ ...process.env, NODE_ENV: "test", CORS_ORIGINS: origin }),
@@ -18,8 +17,12 @@ const { app, persistence } = await createApp({
 });
 const api = app.listen(0, "127.0.0.1");
 await new Promise(resolve => api.once("listening", resolve));
+// Keep the storefront port occupied until the API has selected a different one.
+// Otherwise a reused port lets the API impersonate the not-yet-started proxy.
+assert.notEqual(api.address().port, port, "Development API and storefront ports must differ.");
+await new Promise(resolve => reservation.close(resolve));
 const env = {
-  ...process.env, NODE_ENV: "development", PORT: String(port),
+  ...process.env, NODE_ENV: "development", PORT: String(port), FRONTEND_PORT: String(port),
   COMMERCE_API_PORT: String(api.address().port), APP_URL: origin, VITE_COMMERCE_API_URL: "",
 };
 delete env.VERCEL;
