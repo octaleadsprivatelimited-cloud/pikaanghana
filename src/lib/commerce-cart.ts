@@ -5,7 +5,7 @@ import { trackCommerceEvent } from "@/lib/analytics";
 import { commerceAmount, productAnalyticsItem } from "@/lib/commerce-analytics";
 import {
   commerceCartStorageKey, getCartPending, hydrateCommerceCart, mutateCommerceCart,
-  readCommerceCart, subscribeCommerceCart, type CartEntry,
+  prepareCommerceCartCheckout, readCommerceCart, subscribeCommerceCart, type CartEntry,
 } from "./cart-state";
 
 export { commerceCartStorageKey, type CartEntry };
@@ -122,5 +122,9 @@ export function useCommerceCart() {
   };
 
   const clear = useCallback(() => mutateCommerceCart(() => []), []);
-  return { items, lines, pending, loading, count: countEntries(items), subtotal: lines.reduce((sum, line) => sum + line.unitPrice * line.entry.quantity, 0), add, update, clear };
+  const prepareCheckout = useCallback(() => prepareCommerceCartCheckout(lines.map(({ product, entry, variant, unresolved }) => {
+    if (unresolved || !variant) throw new Error(`${product.name} has changed. Select an available option before checking out.`);
+    return { productId: product.id, variantId: variant.id, variant: variant.options, quantity: entry.quantity };
+  })), [lines]);
+  return { items, lines, pending, loading, count: countEntries(items), subtotal: lines.reduce((sum, line) => sum + line.unitPrice * line.entry.quantity, 0), add, update, clear, prepareCheckout };
 }

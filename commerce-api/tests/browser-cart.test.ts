@@ -349,3 +349,86 @@ describe("browser bag storage boundaries", () => {
     expect(api).not.toHaveBeenCalled();
   });
 });
+
+describe("accepted checkout bag consumption", () => {
+  it("subtracts only submitted quantities and preserves new products and excess quantities", async () => {
+    saveLocal([dress(2)], "guest");
+    const { cart, remote, writes } = await browserCart({ remote: [dress(2)] });
+    const submitted = [dress(2)];
+    const consume = cart.prepareCommerceCartCheckout(submitted);
+    // A different tab adds to the same option and adds an unrelated product
+    // while this checkout request is awaiting its accepted order response.
+    remote.set("dress-m-rose", dress(5));
+    remote.set("saree-ivory", saree(1));
+    submitted[0]!.quantity = 5;
+    expect(await consume()).toBe(true);
+    expect(cart.readCommerceCart()).toEqual([dress(3), saree(1)]);
+    expect(writes).toEqual([{ variantId: "dress-m-rose", quantity: 3 }]);
+  });
+
+  it("consumes the checkout only once across repeated and simultaneous calls", async () => {
+    saveLocal([dress(3)], "guest");
+    const gate = deferred<void>();
+    const { cart, writes } = await browserCart({ remote: [dress(3)], beforeWrite: () => gate.promise });
+    const consume = cart.prepareCommerceCartCheckout([dress(1)]);
+    const first = consume();
+    const repeated = consume();
+    expect(repeated).toBe(first);
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    gate.resolve();
+    expect(await first).toBe(true);
+    expect(await consume()).toBe(true);
+    expect(cart.readCommerceCart()).toEqual([dress(2)]);
+    expect(writes).toEqual([{ variantId: "dress-m-rose", quantity: 2 }]);
+  });
+
+  it("consumes resolved legacy options using their submitted canonical variant", async () => {
+    const legacy = { productId: "dress", variant: { Size: "M", Color: "Rose" }, quantity: 2 };
+    saveLocal([legacy], "guest");
+    const { cart, writes } = await browserCart();
+    const consume = cart.prepareCommerceCartCheckout([{ ...legacy, variantId: "dress-m-rose" }]);
+    expect(await consume()).toBe(true);
+    expect(cart.readCommerceCart()).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  it("does not consume a newly signed-in account's bag for a previous account's checkout", async () => {
+    saveLocal([dress(2)], "account:customer-a");
+    signIn("customer-a");
+    const { cart, remote, writes } = await browserCart({ remote: [dress(2)] });
+    cleanup.push(cart.subscribeCommerceCart(() => undefined));
+    const consume = cart.prepareCommerceCartCheckout([dress(2)]);
+    signIn("customer-b");
+    remote.clear();
+    remote.set("dress-m-rose", dress(4));
+    window.dispatchEvent(new Event("pikaanghana-commerce-auth"));
+    expect(await consume()).toBe(false);
+    await cart.hydrateCommerceCart();
+    expect(cart.readCommerceCart()).toEqual([dress(4)]);
+    expect(writes).toEqual([]);
+  });
+
+  it("stops checkout consumption when sign-in changes during a multi-line write", async () => {
+    saveLocal([dress(2), saree(2)], "account:customer-a");
+    signIn("customer-a");
+    const gate = deferred<void>();
+    const { cart, writes } = await browserCart({
+      remote: [dress(2), saree(2)], beforeWrite: () => gate.promise,
+      beforeRead: (count, state) => {
+        if (count > 1) { state.clear(); state.set("saree-ivory", saree(4)); }
+      },
+    });
+    cleanup.push(cart.subscribeCommerceCart(() => undefined));
+    const consume = cart.prepareCommerceCartCheckout([dress(1), saree(1)]);
+    const result = consume();
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    signIn("customer-b");
+    window.dispatchEvent(new Event("pikaanghana-commerce-auth"));
+    gate.resolve();
+    expect(await result).toBe(false);
+    expect(await consume()).toBe(false);
+    await cart.hydrateCommerceCart();
+    expect(cart.readCommerceCart()).toEqual([saree(4)]);
+    expect(writes).toEqual([{ variantId: "dress-m-rose", quantity: 1 }]);
+  });
+});

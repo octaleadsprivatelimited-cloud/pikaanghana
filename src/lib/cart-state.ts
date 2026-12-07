@@ -228,6 +228,38 @@ export async function mutateCommerceCart(change: (current: CartEntry[]) => CartE
   } finally { pending--; notify(); }
 }
 
+/** Capture submitted quantities before checkout; consume them once after order acceptance. */
+export function prepareCommerceCartCheckout(acceptedEntries: CartEntry[]): () => Promise<boolean> {
+  const revision = authRevision;
+  const identity = owner();
+  const submitted = normalizeCart(acceptedEntries).filter(entry => entry.variantId);
+  let consumption: Promise<boolean> | null = null;
+  return () => {
+    if (consumption) return consumption;
+    if (revision !== authRevision || identity !== owner()) {
+      consumption = Promise.resolve(false);
+      return consumption;
+    }
+    consumption = mutateCommerceCart(current => {
+      assertSession(revision);
+      if (identity !== owner()) throw new Error("Your sign-in changed. Please try the bag action again.");
+      const remaining = new Map(submitted.map(entry => [entry.variantId!, entry.quantity]));
+      return current.flatMap(entry => {
+        const accepted = submitted.find(line => line.productId === entry.productId && (
+          entry.variantId ? line.variantId === entry.variantId : line.variant && entry.variant &&
+            Object.keys(line.variant).length === Object.keys(entry.variant).length &&
+            Object.entries(line.variant).every(([name, value]) => entry.variant?.[name] === value)
+        ));
+        const consumed = accepted ? Math.min(entry.quantity, remaining.get(accepted.variantId!) || 0) : 0;
+        if (accepted) remaining.set(accepted.variantId!, (remaining.get(accepted.variantId!) || 0) - consumed);
+        const quantity = entry.quantity - consumed;
+        return quantity > 0 ? [{ ...entry, quantity }] : [];
+      });
+    });
+    return consumption;
+  };
+}
+
 function storageChanged(event: StorageEvent) {
   if (event.key && ![commerceCartStorageKey, legacyStorageKey, metadataKey].includes(event.key)) return;
   memoryOnly = false;

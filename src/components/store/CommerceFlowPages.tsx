@@ -535,7 +535,6 @@ export function CheckoutPage() {
     );
     setPendingPayment(null);
     setPaymentSubmitted(null);
-    void cart.clear();
     setPlaced(true);
   };
   const openCashfree = async (payment: { externalId: string; clientToken?: string; environment?: "TEST" | "LIVE"; attemptToken: string }, _number: string) => {
@@ -574,14 +573,19 @@ export function CheckoutPage() {
         toast.info("Order pricing has changed. Review the updated total and place your order again.");
         return;
       }
+      const submittedLines = checkoutLines();
+      const consumeCheckout = cart.prepareCheckout();
       const result = await commerceApi<{ order: AnalyticsOrder; payment: { externalId: string; clientToken?: string; environment?: "TEST" | "LIVE" } | null; paymentAttemptToken:string|null; shipping?: { etaDays: number }; paymentFailure?:{message:string;fallbackOptions:string[]} }>(
         "/api/v1/checkout",
         {
           method: "POST",
           headers: { "idempotency-key": checkoutKey.current },
-          body: JSON.stringify({ lines: checkoutLines(), postalCode, paymentProvider, shippingService: latestQuote.selectedShipping.service, expectedTotal: latestQuote.total, contact: { ...contact, phone: normalizeMobile(contact.phone) }, shippingAddress: address, couponCode: coupon.applied?.code, gstin:gstin||undefined }),
+          body: JSON.stringify({ lines: submittedLines, postalCode, paymentProvider, shippingService: latestQuote.selectedShipping.service, expectedTotal: latestQuote.total, contact: { ...contact, phone: normalizeMobile(contact.phone) }, shippingAddress: address, couponCode: coupon.applied?.code, gstin:gstin||undefined }),
         },
       );
+      // An accepted order consumes only its submitted quantities. Later bag
+      // additions and payment confirmation must leave the remaining bag alone.
+      void consumeCheckout();
       const orderAnalytics = analyticsPurchase(result.order);
       trackCommerceEvent("add_payment_info", {
         items: orderAnalytics.items,
@@ -592,9 +596,6 @@ export function CheckoutPage() {
       setOrderNumber(result.order.number);
       const etaDays = result.shipping?.etaDays ?? latestQuote.selectedShipping.etaDays;
       sessionStorage.removeItem("pikaanghana_commerce_checkout_key");
-      // The server has reserved inventory and created the order. Keeping these
-      // lines in the bag would let the customer accidentally order them twice.
-      void cart.clear();
       if (result.paymentFailure) {
         const message =
           "The selected payment gateway is temporarily unavailable. Your saved order can be retried safely below.";
