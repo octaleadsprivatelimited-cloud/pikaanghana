@@ -1,11 +1,11 @@
 import { productPath } from "./product-url";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
-import { X } from "lucide-react";
 import { commerceApi } from "./commerce-api";
 import { canShowOfferOnPath, popupFrequencyAllows } from "./promotion-visibility";
 import { priceIncludingTax } from "./catalog-price";
 import { money } from "../data/commerce";
+import { OfferDialog } from "../components/store/OfferDialog";
 
 export type CampaignBase = { id: string; name: string; enabled: boolean; startsAt: string; endsAt: string; audience: "ALL" | "NEW_VISITORS" | "RETURNING_VISITORS" };
 export type Banner = CampaignBase & { eyebrow: string; headline: string; body: string; buttonLabel: string; buttonUrl: string; imageUrl: string; placement: "HOME_HERO" | "HOME_INLINE" | "SHOP_TOP"; backgroundColor: string };
@@ -26,6 +26,8 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: location => location.pathname });
   const [config, setConfig] = useState(emptyPromotions);
   const [popup, setPopup] = useState<Popup | null>(null);
+  const activePopup = useRef<Popup | null>(null);
+  const showPopup = useCallback((value: Popup | null) => { activePopup.current = value; setPopup(value); }, []);
   const returning = useRef<boolean | null>(null);
   const shownThisVisit = useRef(new Set<string>());
   useEffect(() => {
@@ -52,37 +54,35 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
     };
   }, [pathname]);
   useEffect(() => {
-    setPopup(null);
-    if (!config.welcomePopupEnabled || !canShowOfferOnPath(pathname)) return;
+    if (!config.welcomePopupEnabled || !canShowOfferOnPath(pathname)) { showPopup(null); return; }
     // The homepage welcome banner takes priority over a second overlapping dialog.
-    if (pathname === "/" && config.banners.some(item => item.placement === "HOME_HERO" && item.enabled)) return;
+    if (pathname === "/" && config.banners.some(item => item.placement === "HOME_HERO" && item.enabled)) { showPopup(null); return; }
+    const current = activePopup.current && config.popups.find(item => item.id === activePopup.current?.id && item.enabled);
+    // An optional settings refresh must not dismiss an offer the visitor is reading.
+    if (current) { showPopup(current); return; }
+    showPopup(null);
     const candidate = config.popups.find(item => item.enabled && !shownThisVisit.current.has(item.id) && popupFrequencyAllows(item.frequency, readStorage("localStorage", `pikaanghana-campaign:${item.id}`)));
     if (!candidate) return;
     const timer = window.setTimeout(() => {
-      shownThisVisit.current.add(candidate.id);
-      writeStorage("localStorage", `pikaanghana-campaign:${candidate.id}`, String(Date.now()));
-      setPopup(candidate);
+      showPopup(candidate);
     }, candidate.delaySeconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [config, pathname]);
-  const close = useCallback(() => setPopup(null), []);
-  useEffect(() => {
-    if (!popup) return;
-    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
-  }, [popup, close]);
+  }, [config, pathname, showPopup]);
+  const close = useCallback(() => showPopup(null), [showPopup]);
+  const markShown = useCallback(() => {
+    const current = activePopup.current;
+    if (!current || shownThisVisit.current.has(current.id)) return;
+    shownThisVisit.current.add(current.id);
+    writeStorage("localStorage", `pikaanghana-campaign:${current.id}`, String(Date.now()));
+  }, []);
   const claim = () => {
     if (popup?.couponCode) writeStorage("sessionStorage", "pikaanghana_commerce_coupon", popup.couponCode.trim().toUpperCase());
     close();
   };
   const visiblePopup = config.welcomePopupEnabled && canShowOfferOnPath(pathname) ? popup : null;
-  return <Context.Provider value={config}>{children}<PersonalizedRecommendations />{visiblePopup && <>
-    <button className="promo-backdrop" aria-label="Close offer" onClick={close} />
-    <section className="promo-popup" role="dialog" aria-modal="true" aria-label={visiblePopup.headline}>
-      <button aria-label="Close offer" onClick={close}><X /></button><small>Special offer</small><h2>{visiblePopup.headline}</h2><p>{visiblePopup.body}</p>{visiblePopup.couponCode && <strong>{visiblePopup.couponCode}</strong>}<a href={visiblePopup.buttonUrl} onClick={claim}>{visiblePopup.buttonLabel}</a>
-    </section>
-  </>}</Context.Provider>;
+  return <Context.Provider value={config}>{children}<PersonalizedRecommendations />{visiblePopup && <OfferDialog key={visiblePopup.id} open onClose={close} onShown={markShown} headline={visiblePopup.headline} body={visiblePopup.body} eyebrow="Special offer" className="promo-popup">
+    {visiblePopup.couponCode && <strong>{visiblePopup.couponCode}</strong>}<a href={visiblePopup.buttonUrl} onClick={claim}>{visiblePopup.buttonLabel}</a>
+  </OfferDialog>}</Context.Provider>;
 }
 
 function CampaignBanner({ item, modal }: { item: Banner; modal: boolean }) {
@@ -90,18 +90,14 @@ function CampaignBanner({ item, modal }: { item: Banner; modal: boolean }) {
   const [open, setOpen] = useState(!modal);
   useEffect(() => { setOpen(!modal || readStorage("sessionStorage", storageKey) !== "closed"); }, [modal, storageKey]);
   const close = useCallback(() => { writeStorage("sessionStorage", storageKey, "closed"); setOpen(false); }, [storageKey]);
-  useEffect(() => {
-    if (!modal || !open) return;
-    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
-  }, [modal, open, close]);
   if (!open) return null;
-  const banner = <section className={`campaign-banner${modal ? " campaign-popup" : ""}`} style={{ backgroundColor: item.backgroundColor, backgroundImage: item.imageUrl ? `linear-gradient(90deg,#0008,#0002),url(${item.imageUrl})` : undefined }} role={modal ? "dialog" : undefined} aria-modal={modal || undefined} aria-label={modal ? item.headline : undefined}>
-    {modal && <button className="campaign-popup-close" aria-label="Close offer" onClick={close}><X /></button>}
+  const style = { backgroundColor: item.backgroundColor, backgroundImage: item.imageUrl ? `linear-gradient(90deg,#0008,#0002),url(${item.imageUrl})` : undefined };
+  if (modal) return <OfferDialog open onClose={close} headline={item.headline} body={item.body} eyebrow={item.eyebrow} className="campaign-banner campaign-popup" overlayClassName="campaign-popup-backdrop" style={style}>
+    <a href={item.buttonUrl} onClick={close}>{item.buttonLabel}</a>
+  </OfferDialog>;
+  return <section className="campaign-banner" style={style}>
     <div><small>{item.eyebrow}</small><h2>{item.headline}</h2><p>{item.body}</p><a href={item.buttonUrl} onClick={modal ? close : undefined}>{item.buttonLabel}</a></div>
   </section>;
-  return modal ? <><button className="promo-backdrop campaign-popup-backdrop" aria-label="Close offer" onClick={close} />{banner}</> : banner;
 }
 export function CampaignSlot({ placement }: { placement: Banner["placement"] }) {
   const config = useContext(Context);

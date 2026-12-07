@@ -25,7 +25,7 @@ import { prepareFirebaseAuth, firebaseGoogleCredential, firebaseAuthMessage } fr
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { StorePage } from "./StoreHeader";
 import { customerTransactionPath, loginReturnPath } from "@/lib/transactions";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
 import { usePostalLookup } from "@/lib/postal-lookup";
 import { freeDeliveryQualifies } from "@/lib/delivery-policy";
 
@@ -196,21 +196,22 @@ export function CartPage() {
                     {unresolved && (
                       <p role="alert">This option changed. Remove it and select an available option again.</p>
                     )}
-                    <button onClick={() => cart.update(index, 0)}>
+                    <button disabled={cart.pending} onClick={() => { void cart.update(index, 0); }}>
                       Remove
                     </button>
                   </div>
                   <div className="line-qty">
                     <button
-                      onClick={() => cart.update(index, entry.quantity - 1)}
+                      disabled={cart.pending}
+                      onClick={() => { void cart.update(index, entry.quantity - 1); }}
                       aria-label={`Decrease ${product.name} quantity`}
                     >
                       <Minus />
                     </button>
                     <span>{entry.quantity}</span>
                     <button
-                      onClick={() => cart.update(index, entry.quantity + 1)}
-                      disabled={unresolved || entry.quantity >= available}
+                      onClick={() => { void cart.update(index, entry.quantity + 1); }}
+                      disabled={cart.pending || unresolved || entry.quantity >= available}
                       aria-label={`Increase ${product.name} quantity`}
                     >
                       <Plus />
@@ -256,7 +257,6 @@ export function CartPage() {
           </div>
         )}
       </main>
-      <Toaster richColors />
     </StorePage>
   );
 }
@@ -535,7 +535,7 @@ export function CheckoutPage() {
     );
     setPendingPayment(null);
     setPaymentSubmitted(null);
-    cart.clear();
+    void cart.clear();
     setPlaced(true);
   };
   const openCashfree = async (payment: { externalId: string; clientToken?: string; environment?: "TEST" | "LIVE"; attemptToken: string }, _number: string) => {
@@ -594,7 +594,7 @@ export function CheckoutPage() {
       sessionStorage.removeItem("pikaanghana_commerce_checkout_key");
       // The server has reserved inventory and created the order. Keeping these
       // lines in the bag would let the customer accidentally order them twice.
-      cart.clear();
+      void cart.clear();
       if (result.paymentFailure) {
         const message =
           "The selected payment gateway is temporarily unavailable. Your saved order can be retried safely below.";
@@ -757,7 +757,6 @@ export function CheckoutPage() {
   if (paymentSubmitted)
     return (
       <StorePage>
-        <Toaster richColors />
         <main className="confirmation">
           <div>
             <Clock3 />
@@ -788,7 +787,6 @@ export function CheckoutPage() {
   if (pendingPayment)
     return (
       <StorePage>
-        <Toaster richColors />
         <main className="confirmation">
           <div>
             <Clock3 />
@@ -823,7 +821,6 @@ export function CheckoutPage() {
     );
   return (
     <div className="checkout-shell">
-      <Toaster richColors position="bottom-center" />
       <header>
         <StoreBrand />
         <span>
@@ -1217,7 +1214,6 @@ export function LoginPage() {
   }, [navigate]);
   return (
     <StorePage>
-      <Toaster richColors position="bottom-center" />
       <main className="auth-page">
         <section>
           <p className="eyebrow">Welcome to pikaanghana</p>
@@ -1249,7 +1245,6 @@ export function TrackPage() {
     [busy, setBusy] = useState(false);
   return (
     <StorePage>
-      <Toaster richColors position="bottom-center" />
       <main className="track-page">
         <section>
           <p className="eyebrow">Delivery updates</p>

@@ -1,6 +1,6 @@
 import { productRouteKey } from "@/lib/product-url";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import {
   Filter,
   Search,
@@ -18,10 +18,11 @@ import { useCommerceCart } from "@/lib/commerce-cart";
 import { StorePage } from "./StoreHeader";
 import { CampaignSlot } from "@/lib/promotions";
 import { ProductCardImage } from "./ProductCardImage";
+import { ProductQuickAddDialog } from "./ProductQuickAddDialog";
+import { notifyBagAdded } from "@/lib/store-notifications";
 export function ShopPage() {
   const products = useStoreProducts(Route.useLoaderData());
   const location = useLocation();
-  const navigate = useNavigate();
   const params = new URLSearchParams(location.searchStr);
   const [category, setCategory] = useState(params.get("category") || "All"),
     [query, setQuery] = useState(params.get("q") || ""),
@@ -29,9 +30,7 @@ export function ShopPage() {
     [min, setMin] = useState(""),
     [max, setMax] = useState(""),
     [inStockOnly, setInStockOnly] = useState(false),
-    [filters, setFilters] = useState(false),
-    [quickProductId, setQuickProductId] = useState<string | null>(null),
-    [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+    [filters, setFilters] = useState(false);
   const cart = useCommerceCart();
   useEffect(() => {
     const next = new URLSearchParams(location.searchStr);
@@ -56,16 +55,6 @@ export function ShopPage() {
     };
   }, [filters]);
   const categories = ["All", ...new Set(products.map((p) => p.category))];
-  const quickProduct = products.find((product) => product.id === quickProductId);
-  const selectedVariant = quickProduct?.variants?.find(
-    (variant) => variant.id === selectedVariantId,
-  );
-  const openQuickAdd = (productId: string) => {
-    const product = products.find((item) => item.id === productId);
-    if (product) selectProduct(product);
-    setQuickProductId(productId);
-    setSelectedVariantId(product?.variants?.find((variant) => variant.stock > 0)?.id || null);
-  };
   const shown = useMemo(
     () =>
       products
@@ -217,28 +206,6 @@ export function ShopPage() {
                   <article
                     key={p.id}
                     className="catalog-card-clickable"
-                    role="link"
-                    tabIndex={0}
-                    aria-label={`View ${p.name}`}
-                    onClick={(event) => {
-                      if ((event.target as HTMLElement).closest("a, button")) return;
-                      selectProduct(p);
-                      navigate({
-                        to: "/product/$productId",
-                        params: { productId: productRouteKey(p) },
-                      });
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        selectProduct(p);
-                        navigate({
-                          to: "/product/$productId",
-                          params: { productId: productRouteKey(p) },
-                        });
-                      }
-                    }}
                   >
                     <Link
                       to="/product/$productId"
@@ -266,14 +233,15 @@ export function ShopPage() {
                         {p.mrp > p.price && <s>{money(priceIncludingTax(p.mrp, p.taxRate))}</s>}
                       </p>
                     </Link>
-                    <button
-                      className="catalog-add-bag"
-                      type="button"
-                      disabled={!p.variants?.some((variant) => variant.stock > 0)}
-                      onClick={() => openQuickAdd(p.id)}
-                    >
-                      <ShoppingBag /> {p.variants?.some((variant) => variant.stock > 0) ? "Add to bag" : "Sold out"}
-                    </button>
+                    <ProductQuickAddDialog product={p} onAdd={async (product, variantId) => {
+                      const saved = await cart.add(product.id, variantId);
+                      if (saved) notifyBagAdded(product.name);
+                      return saved;
+                    }}>
+                      <button className="catalog-add-bag" type="button" disabled={!p.variants?.some(variant => variant.stock > 0)} onClick={() => selectProduct(p)}>
+                        <ShoppingBag /> {p.variants?.some(variant => variant.stock > 0) ? "Add to bag" : "Sold out"}
+                      </button>
+                    </ProductQuickAddDialog>
                   </article>
                 ))}
               </div>
@@ -315,60 +283,7 @@ export function ShopPage() {
             </aside>
           </>
         )}
-        {quickProduct && (
-          <>
-            <button
-              className="quick-add-backdrop"
-              type="button"
-              aria-label="Close product options"
-              onClick={() => setQuickProductId(null)}
-            />
-            <section
-              className="quick-add-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="quick-add-title"
-            >
-              <header>
-                <div>
-                  <p>{quickProduct.category}</p>
-                  <h2 id="quick-add-title">{quickProduct.name}</h2>
-                </div>
-                <button type="button" aria-label="Close product options" onClick={() => setQuickProductId(null)}><X /></button>
-              </header>
-              <p className="quick-add-label">Choose an option</p>
-              <div className="quick-add-options">
-                {quickProduct.variants?.map((variant) => (
-                  <button
-                    key={variant.id}
-                    type="button"
-                    className={variant.id === selectedVariantId ? "active" : ""}
-                    aria-pressed={variant.id === selectedVariantId}
-                    disabled={variant.stock < 1}
-                    onClick={() => setSelectedVariantId(variant.id)}
-                  >
-                    <span>{variant.options.Weight || variant.title || "Option"}</span>
-                    <strong>{money(priceIncludingTax(variant.price, quickProduct.taxRate))}</strong>
-                  </button>
-                ))}
-              </div>
-              <footer>
-                <span>{selectedVariant ? `${selectedVariant.options.Weight || selectedVariant.title} · ${money(priceIncludingTax(selectedVariant.price, quickProduct.taxRate))}` : "Select an available weight"}</span>
-                <button
-                  type="button"
-                  className="quick-add-confirm"
-                  disabled={!selectedVariant}
-                  onClick={() => {
-                    if (!selectedVariant || !cart.add(quickProduct.id, selectedVariant.id)) return;
-                    setQuickProductId(null);
-                  }}
-                >
-                  <ShoppingBag /> Add to bag
-                </button>
-              </footer>
-            </section>
-          </>
-        )}
+
       </main>
     </StorePage>
   );

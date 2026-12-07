@@ -40,7 +40,7 @@ import {
   logoutPortalSession,
   type PortalSession,
 } from "@/lib/portal-auth";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { PortalRedirect } from "./PortalRedirect";
 import { defaultStorefrontConfig, publishStorefrontConfig, type StorefrontConfig } from "@/lib/storefront-config";
@@ -576,7 +576,6 @@ export function AdminPortal() {
   const customerOperations = ["Customers", "Returns", "Support"].includes(active);
   return (
     <>
-      <Toaster position="bottom-right" richColors />
       <PortalShell
         title={active === "Overview" ? `Welcome, ${session.name.split(/\s+/)[0]}` : active}
         subtitle={

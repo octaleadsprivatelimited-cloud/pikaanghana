@@ -17,6 +17,7 @@ import { AnalyticsConsent } from "../components/store/AnalyticsConsent";
 import { StorePage } from "../components/store/StoreHeader";
 import { ArrowRight, Search } from "lucide-react";
 import { storefrontPreview } from "../lib/storefront-preview";
+import { StoreNotifications } from "../components/store/StoreNotifications";
 
 import appCss from "../styles.css?url";
 import fixesCss from "../feature-fixes.css?url";
@@ -31,6 +32,7 @@ import analyticsConsentCss from "../analytics-consent.css?url";
 import brandingCss from "../branding-settings.css?url";
 import homeDeliveryCss from "../home-delivery.css?url";
 import editorialThemeCss from "../editorial-theme.css?url";
+import homeProductsCss from "../home-products.css?url";
 
 function NotFoundComponent() {
   const hasProvider = useHasStorefrontProvider();
@@ -122,6 +124,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       { rel: "stylesheet", href: brandingCss },
       { rel: "stylesheet", href: homeDeliveryCss },
       { rel: "stylesheet", href: editorialThemeCss },
+      { rel: "stylesheet", href: homeProductsCss },
       { rel: "icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "apple-touch-icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "manifest", href: import.meta.env.DEV || storefrontPreview ? "/site.webmanifest" : "/api/v1/storefront/manifest" },
@@ -159,6 +162,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <StorefrontProvider initialConfig={initialConfig}>
         <PromotionsProvider>
+          <StoreNotifications />
           {storefrontPreview && <div className="storefront-preview-notice" role="status">Website preview · Ordering opens soon</div>}
           {previewAccountPage ? <StorePage><main className="confirmation"><div>
             <p className="eyebrow">pikaanghana preview</p>

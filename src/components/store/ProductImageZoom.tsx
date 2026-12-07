@@ -8,6 +8,8 @@ export function ProductImageZoom({ src, alt }: { src: string; alt: string }) {
   const reducedMotion = useRef<MediaQueryList | null>(null);
   const animationFrame = useRef(0);
   const pointer = useRef({ x: 0, y: 0 });
+  const pointerInside = useRef(false);
+  const hoverDismissed = useRef(false);
   const origin = useRef({ x: 50, y: 50 });
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -17,6 +19,7 @@ export function ProductImageZoom({ src, alt }: { src: string; alt: string }) {
   const reset = useCallback(() => {
     window.cancelAnimationFrame(animationFrame.current);
     animationFrame.current = 0;
+    pointerInside.current = false;
     setZoomed(false);
   }, []);
 
@@ -60,6 +63,7 @@ export function ProductImageZoom({ src, alt }: { src: string; alt: string }) {
     if (event.key === "Escape") {
       event.preventDefault();
       reset();
+      hoverDismissed.current = true;
       return;
     }
     if (!zoomed) return;
@@ -75,18 +79,24 @@ export function ProductImageZoom({ src, alt }: { src: string; alt: string }) {
     data-zoomed={zoomed}
     data-image-ready={ready && !failed}
     onPointerEnter={event => {
-      if (!canHover(event)) return;
+      pointerInside.current = event.pointerType !== "touch";
+      hoverDismissed.current = false;
       pointer.current = { x: event.clientX, y: event.clientY };
+      if (!canHover(event)) return;
       if (reducedMotion.current?.matches) setOrigin(50, 50);
       else followPointer();
       setZoomed(true);
     }}
     onPointerMove={event => {
-      if (!zoomed || !canHover(event) || reducedMotion.current?.matches) return;
+      if (event.pointerType === "touch") return;
+      pointerInside.current = true;
       pointer.current = { x: event.clientX, y: event.clientY };
+      if (!canHover(event) || hoverDismissed.current) return;
+      if (!zoomed) setZoomed(true);
+      if (reducedMotion.current?.matches) { setOrigin(50, 50); return; }
       if (!animationFrame.current) animationFrame.current = window.requestAnimationFrame(followPointer);
     }}
-    onPointerLeave={event => { if (event.pointerType !== "touch") reset(); }}
+    onPointerLeave={event => { hoverDismissed.current = false; if (event.pointerType !== "touch") reset(); }}
     onPointerCancel={reset}
   >
     {failed ? <div className="product-image-unavailable" role="img" aria-label={alt}><ImageOff aria-hidden="true" /><span>Image currently unavailable.</span></div> : <img
@@ -94,7 +104,14 @@ export function ProductImageZoom({ src, alt }: { src: string; alt: string }) {
       src={src}
       alt={alt}
       fetchPriority="high"
-      onLoad={event => { setReady(event.currentTarget.naturalWidth > 0); }}
+      onLoad={event => {
+        const loaded = event.currentTarget.naturalWidth > 0;
+        setReady(loaded);
+        if (loaded && pointerInside.current && hover.current?.matches && !hoverDismissed.current) {
+          if (reducedMotion.current?.matches) setOrigin(50, 50); else followPointer();
+          setZoomed(true);
+        }
+      }}
       onError={() => { setReady(false); setFailed(true); reset(); }}
     />}
     {!failed && <button
@@ -105,11 +122,11 @@ export function ProductImageZoom({ src, alt }: { src: string; alt: string }) {
       aria-describedby={instructions}
       disabled={!ready}
       onClick={() => {
-        if (zoomed) reset();
-        else { setOrigin(50, 50); setZoomed(true); }
+        if (zoomed) { reset(); hoverDismissed.current = true; }
+        else { hoverDismissed.current = false; setOrigin(50, 50); setZoomed(true); }
       }}
       onKeyDown={panWithKeyboard}
-      onBlur={event => { if (!frame.current?.contains(event.relatedTarget)) reset(); }}
+      onBlur={event => { if (!frame.current?.contains(event.relatedTarget)) { reset(); hoverDismissed.current = true; } }}
     >
       {zoomed ? <ZoomOut aria-hidden="true" /> : <ZoomIn aria-hidden="true" />}
       <span>{zoomed ? "Zoom out" : "Zoom in"}</span>

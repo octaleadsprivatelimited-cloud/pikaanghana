@@ -1,316 +1,126 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Product } from "@/data/commerce";
-import {
-  getStoreProductsSnapshot,
-  useStoreProducts,
-} from "@/lib/store-products";
-import { commerceApi } from "@/lib/commerce-api";
+import { getStoreProductsSnapshot, useStoreProducts } from "@/lib/store-products";
 import { trackCommerceEvent } from "@/lib/analytics";
 import { commerceAmount, productAnalyticsItem } from "@/lib/commerce-analytics";
-import { storefrontPreview } from "./storefront-preview";
+import {
+  commerceCartStorageKey, getCartPending, hydrateCommerceCart, mutateCommerceCart,
+  readCommerceCart, subscribeCommerceCart, type CartEntry,
+} from "./cart-state";
 
-export type CartEntry = {
-  productId: string;
-  variantId?: string;
-  quantity: number;
-  /** Retained only while migrating carts saved before canonical variant IDs. */
-  variant?: Record<string, string>;
-};
+export { commerceCartStorageKey, type CartEntry };
+const countEntries = (entries: CartEntry[]) => entries.reduce((sum, entry) => sum + entry.quantity, 0);
+const sameOptions = (left: Record<string, string>, right: Record<string, string>) =>
+  Object.keys(left).length === Object.keys(right).length && Object.entries(left).every(([name, value]) => right[name] === value);
+const sameEntry = (left: CartEntry, right: CartEntry) => left.productId === right.productId && (
+  left.variantId || right.variantId ? left.variantId === right.variantId : sameOptions(left.variant || {}, right.variant || {})
+);
 
-export const commerceCartStorageKey = "pikaanghana-cart-v1";
-const key = commerceCartStorageKey;
-const read = (): CartEntry[] => {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) || "[]");
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
-};
-const countEntries = (entries: CartEntry[]) =>
-  entries.reduce((sum, entry) => sum + entry.quantity, 0);
+function useCartSnapshot() {
+  // Match the empty server render; browser storage is read after hydration.
+  const [items, setItems] = useState<CartEntry[]>([]);
+  const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    const sync = () => { if (active) { setItems(readCommerceCart()); setPending(getCartPending()); } };
+    const unsubscribe = subscribeCommerceCart(sync);
+    sync();
+    void hydrateCommerceCart().finally(() => { if (active) { sync(); setLoading(false); } });
+    return () => { active = false; unsubscribe(); };
+  }, []);
+  return { items, pending, loading };
+}
 
 export function useCommerceCartCount() {
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    const sync = () => setCount(countEntries(read()));
-    const hydrate = async () => {
-      if (storefrontPreview) { sync(); return; }
-      try {
-        const remote = await commerceApi<Array<{
-          product: { id: string };
-          variantId: string;
-          quantity: number;
-        }>>("/api/v1/cart");
-        const merged = new Map<string, CartEntry>();
-        for (const item of remote)
-          merged.set(item.variantId, {
-            productId: item.product.id,
-            variantId: item.variantId,
-            quantity: item.quantity,
-          });
-        for (const item of read())
-          if (item.variantId) {
-            const existing = merged.get(item.variantId);
-            merged.set(item.variantId, {
-              ...item,
-              quantity: Math.max(item.quantity, existing?.quantity || 0),
-            });
-          }
-        localStorage.setItem(key, JSON.stringify([...merged.values()]));
-        window.dispatchEvent(new Event("pikaanghana-commerce-cart"));
-      } catch {
-        sync();
-      }
-    };
-    sync();
-    void hydrate();
-    window.addEventListener("pikaanghana-commerce-cart", sync);
-    window.addEventListener("storage", sync);
-    window.addEventListener("pikaanghana-commerce-auth", hydrate);
-    return () => {
-      window.removeEventListener("pikaanghana-commerce-cart", sync);
-      window.removeEventListener("storage", sync);
-      window.removeEventListener("pikaanghana-commerce-auth", hydrate);
-    };
-  }, []);
-
-  return count;
+  return countEntries(useCartSnapshot().items);
 }
-const sameOptions = (
-  left: Record<string, string>,
-  right: Record<string, string>,
-) => {
-  const leftEntries = Object.entries(left);
-  return (
-    leftEntries.length === Object.keys(right).length &&
-    leftEntries.every(([name, value]) => right[name] === value)
-  );
-};
 
 const unavailableProduct = (productId: string): Product => ({
-  id: productId,
-  name: "Unavailable item",
-  category: "Saved item",
-  price: 0,
-  mrp: 0,
-
-  badge: "Unavailable",
-  tone: "#d8d8d2",
-  glyph: "—",
-  variants: [],
+  id: productId, name: "Unavailable item", category: "Saved item", price: 0, mrp: 0,
+  badge: "Unavailable", tone: "#d8d8d2", glyph: "—", variants: [],
 });
 
 export function useCommerceCart() {
   const products = useStoreProducts();
-  const [items, setItems] = useState<CartEntry[]>([]);
-  const syncRemote = useCallback((next: CartEntry[], previous: CartEntry[]) => {
-    if (storefrontPreview) return;
-    const nextByVariant = new Map(
-      next.filter((item) => item.variantId).map((item) => [item.variantId!, item.quantity]),
-    );
-    const previousVariants = previous.map((item) => item.variantId).filter(Boolean) as string[];
-    for (const [variantId, quantity] of nextByVariant)
-      void commerceApi("/api/v1/cart/items", {
-        method: "PUT",
-        body: JSON.stringify({ variantId, quantity }),
-      }).catch(() => undefined);
-    for (const variantId of previousVariants)
-      if (!nextByVariant.has(variantId))
-        void commerceApi("/api/v1/cart/items", {
-          method: "PUT",
-          body: JSON.stringify({ variantId, quantity: 0 }),
-        }).catch(() => undefined);
+  const { items, pending, loading } = useCartSnapshot();
+  const attemptedMigration = useRef("");
+  const [migrationRetry, setMigrationRetry] = useState(0);
+  useEffect(() => {
+    const retry = () => { attemptedMigration.current = ""; setMigrationRetry(value => value + 1); };
+    window.addEventListener("focus", retry);
+    return () => window.removeEventListener("focus", retry);
   }, []);
-  const save = useCallback((next: CartEntry[], sync = true) => {
-    const previous = read();
-    setItems(next);
-    localStorage.setItem(key, JSON.stringify(next));
-    window.dispatchEvent(new Event("pikaanghana-commerce-cart"));
-    if (sync) syncRemote(next, previous);
-  }, [syncRemote]);
 
   useEffect(() => {
-    const sync = () => setItems(read());
-    sync();
-    window.addEventListener("pikaanghana-commerce-cart", sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener("pikaanghana-commerce-cart", sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, [save]);
-
-  useEffect(() => {
-    let active = true;
-    const hydrate = async () => {
-      if (storefrontPreview) return;
-      try {
-        const remote = await commerceApi<Array<{
-          product: { id: string };
-          variantId: string;
-          quantity: number;
-        }>>("/api/v1/cart");
-        if (!active) return;
-        const merged = new Map<string, CartEntry>();
-        for (const item of remote)
-          merged.set(item.variantId, {
-            productId: item.product.id,
-            variantId: item.variantId,
-            quantity: item.quantity,
-          });
-        for (const item of read()) {
-          if (!item.variantId) continue;
-          const existing = merged.get(item.variantId);
-          merged.set(item.variantId, {
-            ...item,
-            quantity: Math.max(item.quantity, existing?.quantity || 0),
-          });
-        }
-        const next = [...merged.values()];
-        save(next, false);
-        syncRemote(
-          next,
-          remote.map((item) => ({
-            productId: item.product.id,
-            variantId: item.variantId,
-            quantity: item.quantity,
-          })),
-        );
-      } catch {
-        // Local cart remains usable while the API is unavailable.
-      }
-    };
-    void hydrate();
-    window.addEventListener("pikaanghana-commerce-auth", hydrate);
-    return () => {
-      active = false;
-      window.removeEventListener("pikaanghana-commerce-auth", hydrate);
-    };
-  }, [save, syncRemote]);
-
-  useEffect(() => {
-    const current = read();
-    let changed = false;
-    const migrated = current.map((entry) => {
+    if (!items.some(entry => !entry.variantId && entry.variant)) return;
+    const resolvable = items.some(entry => !entry.variantId && products.find(product => product.id === entry.productId)?.variants?.some(variant => sameOptions(variant.options, entry.variant || {})));
+    if (!resolvable || pending) return;
+    const signature = JSON.stringify(items.filter(entry => !entry.variantId).map(entry => ({ ...entry, resolved: products.find(product => product.id === entry.productId)?.variants?.find(variant => sameOptions(variant.options, entry.variant || {}))?.id })));
+    if (attemptedMigration.current === signature) return;
+    attemptedMigration.current = signature;
+    void mutateCommerceCart(current => current.map(entry => {
       if (entry.variantId || !entry.variant) return entry;
-      const product = products.find((item) => item.id === entry.productId);
-      const variant = product?.variants?.find((candidate) =>
-        sameOptions(candidate.options, entry.variant || {}),
-      );
-      if (!variant) return entry;
-      changed = true;
-      return {
-        productId: entry.productId,
-        variantId: variant.id,
-        variant: variant.options,
-        quantity: entry.quantity,
-      };
+      const variant = products.find(product => product.id === entry.productId)?.variants?.find(candidate => sameOptions(candidate.options, entry.variant || {}));
+      return variant ? { ...entry, variantId: variant.id, variant: variant.options } : entry;
+    }));
+  }, [items, pending, products, migrationRetry]);
+
+  const lines = useMemo(() => items.map((entry, index) => {
+    const catalogProduct = products.find(item => item.id === entry.productId);
+    const product = catalogProduct || unavailableProduct(entry.productId);
+    const selectedVariant = product.variants?.find(variant => variant.id === entry.variantId) || product.variants?.find(variant => sameOptions(variant.options, entry.variant || {}));
+    return {
+      entry, index, product, variant: selectedVariant,
+      unitPrice: selectedVariant?.price ?? product.price, available: selectedVariant?.stock ?? 0,
+      unresolved: !catalogProduct || !selectedVariant, missingProduct: !catalogProduct,
+    };
+  }), [items, products]);
+
+  const add = useCallback(async (productId: string, variantId: string, quantity = 1) => {
+    let accepted = 0;
+    let analyticsItem: ReturnType<typeof productAnalyticsItem>;
+    const saved = await mutateCommerceCart(current => {
+      if (!Number.isInteger(quantity) || quantity < 1) throw new Error("Choose a valid quantity.");
+      const product = getStoreProductsSnapshot().find(item => item.id === productId);
+      const variant = product?.variants?.find(item => item.id === variantId);
+      if (!product || !variant || variant.stock < 1) throw new Error("That option is currently unavailable. Choose another size or colour.");
+      const index = current.findIndex(entry => entry.productId === productId && entry.variantId === variantId);
+      const previousQuantity = index < 0 ? 0 : current[index].quantity;
+      const nextQuantity = Math.min(20, variant.stock, previousQuantity + quantity);
+      accepted = nextQuantity - previousQuantity;
+      if (accepted < 1) throw new Error("Your bag already contains the available quantity of this option.");
+      const entry: CartEntry = { productId, variantId, variant: variant.options, quantity: nextQuantity };
+      analyticsItem = productAnalyticsItem(product, variant, accepted);
+      return index < 0 ? [...current, entry] : current.map((item, position) => position === index ? entry : item);
     });
-    if (changed) save(migrated);
-  }, [products, save]);
-
-  const lines = useMemo(
-    () =>
-      items
-        .map((entry, index) => {
-          const catalogProduct = products.find(
-            (item) => item.id === entry.productId,
-          );
-          const product = catalogProduct || unavailableProduct(entry.productId);
-          const selectedVariant =
-            product.variants?.find((variant) => variant.id === entry.variantId) ||
-            product.variants?.find((variant) =>
-              sameOptions(variant.options, entry.variant || {}),
-            );
-          return {
-            entry,
-            index,
-            product,
-            variant: selectedVariant,
-            unitPrice: selectedVariant?.price ?? product.price,
-            available: selectedVariant?.stock ?? 0,
-            unresolved: !catalogProduct || !selectedVariant,
-            missingProduct: !catalogProduct,
-          };
-        }),
-    [items, products],
-  );
-
-  const add = (productId: string, variantId: string, quantity = 1) => {
-    if (!Number.isInteger(quantity) || quantity < 1) return false;
-    const product = getStoreProductsSnapshot().find(
-      (item) => item.id === productId,
-    );
-    const variant = product?.variants?.find((item) => item.id === variantId);
-    if (!product || !variant || variant.stock < 1) return false;
-    const current = read();
-    const index = current.findIndex(
-      (entry) =>
-        entry.productId === productId && entry.variantId === variantId,
-    );
-    const next = [...current];
-    if (index >= 0) {
-      const existing = next[index]!;
-      next[index] = {
-        ...existing,
-        variant: variant.options,
-        quantity: Math.min(20, variant.stock, existing.quantity + quantity),
-      };
-    } else {
-      next.push({
-        productId,
-        variantId,
-        variant: variant.options,
-        quantity: Math.min(20, variant.stock, Math.max(1, quantity)),
-      });
+    if (saved && analyticsItem) {
+      const item = analyticsItem as NonNullable<ReturnType<typeof productAnalyticsItem>>;
+      trackCommerceEvent("add_to_cart", { items: [item], currency: "INR", value: commerceAmount(item.price * item.quantity) });
     }
-    const acceptedQuantity = next.find((entry) => entry.variantId === variantId)!.quantity - (index >= 0 ? current[index]!.quantity : 0);
-    if (acceptedQuantity <= 0) return false;
-    save(next);
-    const item = productAnalyticsItem(product, variant, acceptedQuantity);
-    if (item) trackCommerceEvent("add_to_cart", { items: [item], currency: "INR", value: commerceAmount(item.price * item.quantity) });
-    return true;
-  };
+    return saved;
+  }, []);
 
-  const update = (index: number, quantity: number) => {
-    if (!Number.isInteger(quantity)) return;
-    const current = read();
-    const previous = current[index];
-    if (!previous) return;
-    const line = lines.find((candidate) => candidate.index === index);
-    const safeQuantity = line
-      ? Math.min(20, Math.max(0, line.available), quantity)
-      : quantity;
-    save(
-      safeQuantity < 1
-        ? current.filter((_, itemIndex) => itemIndex !== index)
-        : current.map((entry, itemIndex) =>
-            itemIndex === index
-              ? { ...entry, quantity: safeQuantity }
-              : entry,
-          ),
-    );
-    const delta = Math.max(0, safeQuantity) - previous.quantity;
-    const item = line?.variant && productAnalyticsItem(line.product, line.variant, Math.abs(delta));
-    if (item && delta !== 0) trackCommerceEvent(delta > 0 ? "add_to_cart" : "remove_from_cart", {
-      items: [item], currency: "INR", value: commerceAmount(item.price * item.quantity),
+  const update = async (index: number, quantity: number) => {
+    // Capture the identity rendered by this view before any queued work runs.
+    const target = items[index];
+    if (!target || !Number.isInteger(quantity)) return false;
+    let delta = 0;
+    const saved = await mutateCommerceCart(current => {
+      const position = current.findIndex(entry => sameEntry(entry, target));
+      if (position < 0) return current;
+      const product = getStoreProductsSnapshot().find(item => item.id === target.productId);
+      const variant = product?.variants?.find(item => item.id === target.variantId);
+      const safeQuantity = quantity <= 0 ? 0 : Math.min(20, variant?.stock || 0, quantity);
+      delta = safeQuantity - current[position].quantity;
+      return safeQuantity < 1 ? current.filter((_, itemIndex) => itemIndex !== position) : current.map((entry, itemIndex) => itemIndex === position ? { ...entry, quantity: safeQuantity } : entry);
     });
+    const line = lines.find(candidate => sameEntry(candidate.entry, target));
+    const item = line?.variant && productAnalyticsItem(line.product, line.variant, Math.abs(delta));
+    if (saved && item && delta) trackCommerceEvent(delta > 0 ? "add_to_cart" : "remove_from_cart", { items: [item], currency: "INR", value: commerceAmount(item.price * item.quantity) });
+    return saved;
   };
-  const clear = () => save([]);
-  const subtotal = lines.reduce(
-    (sum, line) => sum + line.unitPrice * line.entry.quantity,
-    0,
-  );
 
-  return {
-    items,
-    lines,
-    count: countEntries(items),
-    subtotal,
-    add,
-    update,
-    clear,
-  };
+  const clear = useCallback(() => mutateCommerceCart(() => []), []);
+  return { items, lines, pending, loading, count: countEntries(items), subtotal: lines.reduce((sum, line) => sum + line.unitPrice * line.entry.quantity, 0), add, update, clear };
 }

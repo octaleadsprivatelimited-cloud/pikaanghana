@@ -36,7 +36,7 @@ import {
 import { money } from "@/data/commerce";
 import { checkoutMobileInput } from "@/lib/checkout-autofill";
 import { usePostalLookup } from "@/lib/postal-lookup";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
 import { useLocation } from "@tanstack/react-router";
 import { PortalRedirect } from "./PortalRedirect";
 import { CustomerReturnsWorkspace } from "./customer-service/CustomerReturnsWorkspace";
@@ -811,7 +811,6 @@ export function CustomerPortal() {
     );
   return (
     <>
-      <Toaster richColors />
       <PortalShell
         title={active}
         subtitle="Track orders, manage your details and get help."

@@ -22,7 +22,8 @@ import { useStoreProducts } from "@/lib/store-products";
 import { useStorefrontConfig } from "@/lib/storefront-config";
 import { deliveryAnnouncement, deliveryEstimate } from "@/lib/delivery-policy";
 import { StorePage } from "./StoreHeader";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
+import { notifyBagAdded } from "@/lib/store-notifications";
 import { Route } from "@/routes/product.$productId";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ProductImageZoom } from "./ProductImageZoom";
@@ -61,6 +62,7 @@ export function ProductDetailPage() {
   const wishlist = useCommerceWishlist();
   const [gallerySelection, setGallerySelection] = useState({ key: "", url: "" });
   const [wishlistBusy, setWishlistBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
   useEffect(() => { setQty(1); }, [product?.id, requestedVariantId]);
   const selectedVariant = product?.variants?.find(
     (variant) =>
@@ -130,28 +132,28 @@ export function ProductDetailPage() {
     setWishlistBusy(true);
     try {
       const result = await wishlist.toggle(product.id);
-      toast.success(result.saved ? (result.synced ? "Saved to your wishlist" : "Saved on this device · sign in to sync") : "Removed from wishlist");
+      toast.success(result.saved ? (result.synced ? "Saved to your wishlist" : storefrontPreview ? "Saved on this device" : "Saved on this device · sign in to sync") : "Removed from wishlist");
     } catch {
       toast.error("Wishlist could not be updated. Please try again.");
     } finally {
       setWishlistBusy(false);
     }
   };
-  const add = () => {
-    if (
-      !selectedVariant ||
-      selectedVariant.stock < 1 ||
-      !cart.add(product.id, selectedVariant.id, qty)
-    ) {
+  const add = async () => {
+    if (adding || cart.pending) return false;
+    if (!selectedVariant || selectedVariant.stock < 1) {
       toast.error(selectionPrompt);
       return false;
     }
-    toast.success("Added to your bag");
-    return true;
+    setAdding(true);
+    try {
+      const saved = await cart.add(product.id, selectedVariant.id, qty);
+      if (saved) notifyBagAdded(product.name);
+      return saved;
+    } finally { setAdding(false); }
   };
   return (
     <Dialog><StorePage>
-      <Toaster richColors position="bottom-center" />
       <main className="product-page product-page-refined">
         <div className="breadcrumbs">
           <a href="/">Home</a>
@@ -203,7 +205,7 @@ export function ProductDetailPage() {
                       onClick={() => chooseOption(opt.name, v)}
                       className={selected[opt.name] === v ? "active" : ""}
                       aria-pressed={selected[opt.name] === v}
-                      disabled={!optionAvailable(opt.name, v)}
+                      disabled={adding || !optionAvailable(opt.name, v)}
                       key={v}
                     >
                       {v}
@@ -237,10 +239,10 @@ export function ProductDetailPage() {
               <button
                 className="add-bag"
                 onClick={add}
-                disabled={!selectedVariant || selectedVariant.stock < 1}
+                disabled={adding || cart.pending || !selectedVariant || selectedVariant.stock < 1}
               >
                 <ShoppingBag />
-                {!hasAvailableVariant ? "Sold out" : selectionPending ? selectionPrompt : "Add to bag"}
+                {adding ? "Adding…" : !hasAvailableVariant ? "Sold out" : selectionPending ? selectionPrompt : "Add to bag"}
               </button>
               <button className="save" aria-label={wishlist.saved.includes(product.id) ? "Remove from wishlist" : "Save to wishlist"} aria-pressed={wishlist.saved.includes(product.id)} disabled={wishlistBusy} onClick={() => void toggleWishlist()}>
                 <Heart fill={wishlist.saved.includes(product.id) ? "currentColor" : "none"} />
@@ -249,9 +251,11 @@ export function ProductDetailPage() {
             <a
               className="buy-now"
               href="/checkout"
-              aria-disabled={!storefrontPreview && (!selectedVariant || selectedVariant.stock < 1)}
+              aria-disabled={adding || cart.pending || !storefrontPreview && (!selectedVariant || selectedVariant.stock < 1)}
               onClick={(event) => {
-                if (!storefrontPreview && !add()) event.preventDefault();
+                if (storefrontPreview) return;
+                event.preventDefault();
+                void add().then(saved => { if (saved) void navigate({ to: "/checkout" }); });
               }}
             >
               {storefrontPreview ? "Ordering opens soon" : !hasAvailableVariant ? "Sold out" : selectionPending ? `${selectionPrompt} to buy` : "Buy it now"}

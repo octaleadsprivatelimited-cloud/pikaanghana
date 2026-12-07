@@ -205,7 +205,9 @@ export function saveAccessToken(token: string) {
 }
 
 export function clearAccessToken() {
+  const hadSession = Boolean(accessToken());
   sessionRevision++;
   guestSessionChecked = true;
   sessionStorage.removeItem("pikaanghana_commerce_access_token");
+  if (hadSession && typeof window !== "undefined") window.dispatchEvent(new Event("pikaanghana-commerce-auth"));
 }

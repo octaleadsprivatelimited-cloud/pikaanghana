@@ -1,10 +1,9 @@
-import { productRouteKey } from "@/lib/product-url";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import * as BagDialog from "@radix-ui/react-dialog";
+import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   ChevronDown,
-  Heart,
   Menu,
   Minus,
   Plus,
@@ -16,14 +15,14 @@ import {
   User,
   X,
 } from "lucide-react";
-import { openAnalyticsPreferences, trackCommerceEvent } from "@/lib/analytics";
-import { analyticsItemsForCart, analyticsItemsForProducts, productAnalyticsItem } from "@/lib/commerce-analytics";
+import { openAnalyticsPreferences } from "@/lib/analytics";
+import { analyticsItemsForCart, analyticsItemsForProducts } from "@/lib/commerce-analytics";
 import { useCommerceImpression } from "@/lib/commerce-analytics-hooks";
-import { priceIncludingTax } from "@/lib/catalog-price";
 import { Route } from "@/routes/index";
 import { categories, money, type Product } from "@/data/commerce";
 import { useStoreProducts } from "@/lib/store-products";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
+import { notifyBagAdded } from "@/lib/store-notifications";
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { additionalAnnouncement, deliveryAnnouncement } from "@/lib/delivery-policy";
 import { CampaignSlot } from "@/lib/promotions";
@@ -33,110 +32,14 @@ import { FloatingProductSearch } from "./FloatingProductSearch";
 import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { AnimatePresence, motion } from "motion/react";
 import { useEditorialMotion } from "./useEditorialMotion";
-import { ProductCardImage } from "./ProductCardImage";
+import { HomeProductCard } from "./HomeProductCard";
 import { NewsletterSignup } from "./NewsletterSignup";
 
 const Logo = () => <StoreBrand />;
 
-function ProductCard({
-  product,
-  onAdd,
-  liked,
-  onWishlist,
-}: {
-  product: Product;
-  onAdd: (p: Product, variantId: string) => void;
-  liked: boolean;
-  onWishlist: (productId: string) => void;
-}) {
-  const navigate = useNavigate();
-  const requiresVariantSelection =
-    (product.variants?.length || 0) > 1 ||
-    (product.options || []).some((option) => option.values.length > 1);
-  const chosenVariant =
-    product.variants?.find((variant) => variant.stock > 0) ||
-    product.variants?.[0];
-  const hasAvailableVariant = Boolean(product.variants?.some((variant) => variant.stock > 0));
-  const basePrice = chosenVariant?.price ?? product.price;
-  const baseMrp = chosenVariant?.mrp ?? product.mrp;
-  const selectProduct = () => {
-    const item = productAnalyticsItem(product);
-    if (item) trackCommerceEvent("select_item", { items: [item], item_list_name: "Home favourites" });
-  };
-  const openProduct = () => {
-    selectProduct();
-    return navigate({
-      to: "/product/$productId",
-      params: { productId: productRouteKey(product) },
-    });
-  };
-  return (
-    <article
-      className="product-card product-card-clickable"
-      role="link"
-      tabIndex={0}
-      aria-label={`View ${product.name}`}
-      onClick={(event) => {
-        if ((event.target as HTMLElement).closest("a, button")) return;
-        openProduct();
-      }}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          openProduct();
-        }
-      }}
-    >
-      <div className="product-art" style={{ background: product.tone }}>
-        {product.badge && <span className="tag">{product.badge}</span>}
-        <button
-          className={`heart ${liked ? "active" : ""}`}
-          onClick={() => onWishlist(product.id)}
-          aria-label="Save to wishlist"
-        >
-          <Heart />
-        </button>
-        {product.image ? (
-          <ProductCardImage product={product} />
-        ) : (
-          <span className="art-glyph">{product.glyph}</span>
-        )}
-        {!hasAvailableVariant ? (
-          <button className="quick" disabled>Sold out</button>
-        ) : requiresVariantSelection ? (
-          <Link
-            className="quick"
-            to="/product/$productId"
-            params={{ productId: productRouteKey(product) }}
-            onClick={selectProduct}
-          >
-            Choose options <ArrowRight />
-          </Link>
-        ) : (
-          <button
-            className="quick"
-            disabled={!chosenVariant || chosenVariant.stock < 1}
-            onClick={() => chosenVariant && chosenVariant.stock > 0 && onAdd(product, chosenVariant.id)}
-          >
-            Quick add <Plus />
-          </button>
-        )}
-      </div>
-      <div className="product-info">
-        <p>{product.category}</p>
-        <h3>{product.name}</h3>
-        <div className="price">
-          {money(priceIncludingTax(basePrice, product.taxRate))}{" "}
-          {baseMrp > basePrice && <s>{money(priceIncludingTax(baseMrp, product.taxRate))}</s>}
-        </div>
-      </div>
-    </article>
-  );
-}
-
 export function EcommerceHome() {
   const storefrontRoot = useRef<HTMLDivElement>(null);
+  const bagTrigger = useRef<HTMLButtonElement>(null);
   useEditorialMotion(storefrontRoot);
   const storefront = useStorefrontConfig(),
     products = useStoreProducts(Route.useLoaderData()),cart = useCommerceCart();
@@ -149,12 +52,10 @@ export function EcommerceHome() {
   const count=cart.count,subtotal=cart.subtotal;
   useCommerceImpression("view_item_list", analyticsItemsForProducts(products), "Home favourites");
   useCommerceImpression("view_cart", analyticsItemsForCart(cart.lines), undefined, cartOpen);
-  const add = (p: Product,variantId:string) => {
-    if (!cart.add(p.id,variantId)) {
-      toast.error("That option is currently unavailable");
-      return;
-    }
-    toast.success(`${p.name} added to bag`);
+  const add = async (p: Product, variantId: string) => {
+    const saved = await cart.add(p.id, variantId);
+    if (saved) notifyBagAdded(p.name);
+    return saved;
   };
   const toggleWishlist = async (productId: string) => {
     const removing = wishlist.saved.includes(productId);
@@ -165,7 +66,7 @@ export function EcommerceHome() {
           ? "Removed from wishlist"
           : result.synced
             ? "Saved to your wishlist"
-            : "Saved on this device · sign in to sync",
+            : storefrontPreview ? "Saved on this device" : "Saved on this device · sign in to sync",
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Wishlist could not be updated");
@@ -207,7 +108,6 @@ export function EcommerceHome() {
   };
   return (
     <div id="top" className="store-shell home-storefront" ref={storefrontRoot}>
-      <Toaster position="bottom-center" richColors />
       <CampaignSlot placement="HOME_HERO" />
       <div className="announcement">
         <span>{deliveryAnnouncement(storefront)}</span>
@@ -237,6 +137,7 @@ export function EcommerceHome() {
             <User />
           </Link>
           <button
+            ref={bagTrigger}
             aria-label={`Open bag with ${count} items`}
             onClick={() => setCartOpen(true)}
           >
@@ -340,23 +241,23 @@ export function EcommerceHome() {
           </div>
         </section>
         </section>
-        <section id="new" className="section products">
-          <div className="section-head" data-reveal>
-            <div><p className="eyebrow">The wardrobe edit</p><h2>Pieces you’ll reach for.</h2></div>
+        <section id="new" className="section home-products-section" aria-label="The wardrobe edit">
+          <div className="section-head home-products-heading" data-reveal>
+            <div><p className="eyebrow">The wardrobe edit</p><h2>Pieces you’ll reach for.</h2><p className="home-products-note">Sample styles · Illustrative prices</p></div>
             <Link to="/shop">Explore the collection <ArrowRight /></Link>
           </div>
-          <div className="product-grid">
+          <div className="home-product-grid">
             {products.map((p) => (
-              <ProductCard
+              <HomeProductCard
                 key={p.id}
                 product={p}
                 onAdd={add}
                 liked={wishlist.saved.includes(p.id)}
-                onWishlist={(id) => void toggleWishlist(id)}
+                onWishlist={toggleWishlist}
               />
             ))}
           </div>
-          <Link to="/shop" className="btn outline">
+          <Link to="/shop" className="btn outline home-products-browse">
             Browse all products <ArrowRight />
           </Link>
         </section>
@@ -504,22 +405,18 @@ export function EcommerceHome() {
           </span>
         </p>
       </footer>
-      {cartOpen && (
-        <>
-          <button
-            className="drawer-backdrop"
-            onClick={() => setCartOpen(false)}
-            aria-label="Close cart"
-          />
-          <aside className="cart-drawer">
+      <BagDialog.Root open={cartOpen} onOpenChange={setCartOpen}>
+        <BagDialog.Portal>
+          <BagDialog.Overlay className="drawer-backdrop" />
+          <BagDialog.Content className="cart-drawer" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); bagTrigger.current?.focus(); }}>
             <div className="drawer-head">
               <div>
-                <p>Your bag</p>
+                <BagDialog.Title asChild><p>Your bag</p></BagDialog.Title>
                 <span>
                   {count} {count === 1 ? "item" : "items"}
                 </span>
               </div>
-              <button onClick={() => setCartOpen(false)}>
+              <button aria-label="Close bag" onClick={() => setCartOpen(false)}>
                 <X />
               </button>
             </div>
@@ -562,19 +459,19 @@ export function EcommerceHome() {
                         {unresolved && (
                           <small role="alert">
                             This saved item is no longer available.{" "}
-                            <button onClick={() => cart.update(index, 0)}>
+                            <button disabled={cart.pending} onClick={() => { void cart.update(index, 0); }}>
                               Remove
                             </button>
                           </small>
                         )}
                         <div className="qty">
-                          <button onClick={() => cart.update(index, entry.quantity - 1)}>
+                          <button disabled={cart.pending} aria-label={`Decrease ${p.name} quantity`} onClick={() => { void cart.update(index, entry.quantity - 1); }}>
                             <Minus />
                           </button>
                           <span>{entry.quantity}</span>
                           <button
-                            onClick={() => cart.update(index, entry.quantity + 1)}
-                            disabled={unresolved || entry.quantity >= available}
+                            onClick={() => { void cart.update(index, entry.quantity + 1); }}
+                            disabled={cart.pending || unresolved || entry.quantity >= available}
                             aria-label={`Increase ${p.name} quantity`}
                           >
                             <Plus />
@@ -598,9 +495,9 @@ export function EcommerceHome() {
                 </Link>
               </div>
             )}
-          </aside>
-        </>
-      )}
+          </BagDialog.Content>
+        </BagDialog.Portal>
+      </BagDialog.Root>
     </div>
   );
 }
