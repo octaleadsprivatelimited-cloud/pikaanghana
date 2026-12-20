@@ -11,6 +11,9 @@ const home = {
 };
 
 describe("signed-in checkout autofill", () => {
+  it("keeps a phone-only account email empty without inventing an address", () => {
+    expect(checkoutAutofill({ name: "Mobile customer", email: null, mobile: "+919876543210" })).toEqual({ contact: { name: "Mobile customer", email: "", phone: "9876543210" } });
+  });
   it("fills Google profile name and email while leaving the address for the customer", () => {
     expect(checkoutAutofill(profile)).toEqual({ contact: {
       name: "Meera Rao", email: "meera@example.com", phone: "9876543210",

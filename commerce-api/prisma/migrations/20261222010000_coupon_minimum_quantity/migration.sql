@@ -1,0 +1,1 @@
+ALTER TABLE `Coupon` ADD COLUMN `minimumQuantity` INTEGER NOT NULL DEFAULT 0;

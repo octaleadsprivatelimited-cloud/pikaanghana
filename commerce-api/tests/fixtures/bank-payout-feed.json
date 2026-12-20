@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "transactions": [
+    { "reference": "LOCAL-BANK-CREDIT-0001", "bookedDate": "2025-01-06", "currency": "INR", "amountMinor": 8970 },
+    { "reference": "LOCAL-RZ-PAYOUT-0002", "bookedDate": "2025-01-06", "currency": "INR", "amountMinor": 20000 },
+    { "reference": "LOCAL-BANK-UNMATCHED-0003", "bookedDate": "2025-01-06", "currency": "INR", "amountMinor": -2000 },
+    { "reference": "LOCAL-SPLIT-COD-BANK-0001", "bookedDate": "2025-01-06", "currency": "INR", "amountMinor": 9301 }
+  ]
+}

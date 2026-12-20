@@ -22,7 +22,8 @@ describe("merchandise analytics values", () => {
   });
 
   it("does not count SSR preview products or unavailable cart options as live events", () => {
-    expect(analyticsItemsForProducts(previewProducts)).toEqual([]);
+    const deserializedProducts: typeof previewProducts = JSON.parse(JSON.stringify(previewProducts));
+    expect(analyticsItemsForProducts(deserializedProducts)).toEqual([]);
     expect(analyticsItemsForCart([
       { product, variant: product.variants![0], entry: { quantity: 3 }, unresolved: true },
       { product, entry: { quantity: 2 }, unresolved: false },

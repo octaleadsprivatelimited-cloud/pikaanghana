@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, CheckCircle2, Clock3, Download, Package, RefreshCw, RotateCcw } from "lucide-react";
-import { commerceApi, commerceDownload, CommerceApiError } from "@/lib/commerce-api";
+import { commerceApi, saveCommerceDownload, CommerceApiError } from "@/lib/commerce-api";
 import { customerTransactionPath, confirmedOrLatestPayment, settledRefundAmount, transactionState, type CustomerPayment } from "@/lib/transactions";
 import type { CustomerOrder } from "../portal/customer-service/types";
 import { StorePage } from "./StoreHeader";
@@ -38,10 +38,7 @@ export function TransactionPage({ orderNumber }: { orderNumber: string }) {
     if (!order) return;
     setDownloading(true);
     try {
-      const blob = await commerceDownload(`/api/v1/orders/${order.id}/invoice`);
-      const url = URL.createObjectURL(blob), link = document.createElement("a");
-      link.href = url; link.download = `invoice-${order.number}.pdf`; link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await saveCommerceDownload(`/api/v1/orders/${order.id}/invoice`, `invoice-${order.number}.pdf`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invoice could not be downloaded"); }
     finally { setDownloading(false); }
   };

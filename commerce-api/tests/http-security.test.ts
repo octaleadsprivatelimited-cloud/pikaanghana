@@ -2,6 +2,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import { baseSecurityHeaders, createDocumentNonce, documentSecurityHeaders, internalFailureSummary } from "../src/http-security.js";
 afterEach(() => vi.unstubAllEnvs());
 
+it("adds narrow reCAPTCHA sources only when mobile sign-in is enabled", () => {
+  vi.stubEnv("MOBILE_OTP_ENABLED", "false");
+  expect(documentSecurityHeaders(createDocumentNonce(), true)["Content-Security-Policy"]).not.toContain("https://www.google.com/recaptcha/");
+  vi.stubEnv("MOBILE_OTP_ENABLED", "true");
+  const policy = documentSecurityHeaders(createDocumentNonce(), true)["Content-Security-Policy"]!;
+  expect(policy).toContain("https://www.google.com/recaptcha/");
+  expect(policy).toContain("https://recaptcha.google.com/recaptcha/");
+  const scripts = policy.split("; ").find(value => value.startsWith("script-src "))!;
+  expect(scripts).not.toContain("unsafe-inline"); expect(scripts).not.toContain("unsafe-eval");
+  expect(scripts).not.toContain("https://www.google.com ");
+});
+
 it("uses unpredictable per-document nonces without granting arbitrary inline script execution", () => {
   const nonce = createDocumentNonce(), another = createDocumentNonce();
   expect(nonce).not.toBe(another);

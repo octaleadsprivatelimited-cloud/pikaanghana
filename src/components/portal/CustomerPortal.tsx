@@ -1,15 +1,18 @@
+import { GstOrderDocuments } from "./GstOrderDocuments";
 import { productPath } from "@/lib/product-url";
 import { removeWishlistProduct } from "@/lib/commerce-wishlist";
+import { WishlistActions } from "./WishlistActions";
+import { priceIncludingTax } from "@/lib/catalog-price";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
   CreditCard,
   Download,
-  Gift,
   Heart,
   LayoutDashboard,
   LifeBuoy,
+  MessageSquare,
   MapPin,
   Package,
   RefreshCw,
@@ -20,10 +23,13 @@ import {
   Wallet,
 } from "lucide-react";
 import { PortalShell } from "./PortalShell";
+import { RecordedCodReimbursement } from "./RecordedCodReimbursement";
+import { MobileCredentialForm } from "../store/MobileCredentialForm";
+import { OrderTrackingDetails, orderStatusText } from "../store/OrderTrackingDetails";
 import {
   commerceApi,
   CommerceApiError,
-  commerceDownload,
+  saveCommerceDownload,
   clearAccessToken,
   sessionExpiredEvent,
 } from "@/lib/commerce-api";
@@ -33,14 +39,20 @@ import {
   logoutPortalSession,
   type PortalSession,
 } from "@/lib/portal-auth";
-import { money } from "@/data/commerce";
 import { checkoutMobileInput } from "@/lib/checkout-autofill";
+import { hydrateCommerceCart } from "@/lib/cart-state";
 import { usePostalLookup } from "@/lib/postal-lookup";
 import { toast } from "sonner";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { PortalRedirect } from "./PortalRedirect";
+import { CustomerContactPreferences } from "./CustomerContactPreferences";
+import { CancelCustomerOrder } from "./CancelCustomerOrder";
+import "./admin-order-workspace.css";
+import { AccountDevices, AccountGiftCards } from "./AccountCommerceTools";
+import { AccountRewardsPanel } from "./CustomerRewards";
 import { CustomerReturnsWorkspace } from "./customer-service/CustomerReturnsWorkspace";
 import { CustomerSupportWorkspace } from "./customer-service/CustomerSupportWorkspace";
+import { CustomerNotices } from "./CustomerNotices";
 import type { CustomerOrder } from "./customer-service/types";
 import { collectedPayments, customerTransactionPath, settledRefundAmount, type CustomerPayment } from "@/lib/transactions";
 
@@ -52,13 +64,15 @@ const nav: [string, React.ReactNode][] = [
   ["Payments", <Wallet />],
   ["Returns", <RotateCcw />],
   ["Support", <LifeBuoy />],
+  ["Notifications", <MessageSquare />],
   ["Profile settings", <Settings />],
 ];
 type AccountUser = PortalSession;
 type AccountAuthMethods = {
   google: { linked: boolean; enabled: boolean };
+  mobileOtp?: { linked: boolean; enabled: boolean; mobile: string | null };
 };
-type DeletionCredential = { googleCredential: string };
+type DeletionCredential = { googleCredential: string } | { mobileCredential: string };
 
 const accountTabs = new Set(nav.map(([label]) => label));
 const date = (value: string) =>
@@ -74,11 +88,14 @@ const paymentMoney = (value: number, currency: string) =>
     maximumFractionDigits: 2,
   }).format(value);
 
-function CustomerOrdersPanel({ compact = false }: { compact?: boolean }) {
+export function CustomerOrdersPanel({ compact = false }: { compact?: boolean }) {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [downloadingId, setDownloadingId] = useState("");
+  const [reorderingId, setReorderingId] = useState("");
+  const [reorderFeedback, setReorderFeedback] = useState<{ orderId: string; message: string; error?: boolean; hasItems?: boolean } | null>(null);
   const load = async (refresh = false) => {
     if (refresh) setRefreshing(true);
     else setLoading(true);
@@ -95,26 +112,66 @@ function CustomerOrdersPanel({ compact = false }: { compact?: boolean }) {
   };
   useEffect(() => { void load(); }, []);
   const download = async (order: CustomerOrder) => {
+    setDownloadingId(order.id);
     try {
-      const blob = await commerceDownload(`/api/v1/orders/${order.id}/invoice`);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `invoice-${order.number}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
+      await saveCommerceDownload(`/api/v1/orders/${order.id}/invoice`, `invoice-${order.number}.pdf`);
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : "Invoice could not be downloaded");
+    } finally {
+      setDownloadingId("");
     }
   };
   const visibleOrders = compact ? orders.slice(0, 2) : orders;
+  const reorder = async (orderId: string) => {
+    if (reorderingId) return;
+    setReorderingId(orderId);
+    setReorderFeedback(null);
+    try {
+      const result = await commerceApi<{ items: Array<{ name: string; added: number; alreadyInBag: number; unavailable: number }> }>("/api/v1/cart/reorder", {
+        method: "POST", body: JSON.stringify({ orderId }),
+      });
+      await hydrateCommerceCart();
+      const added = result.items.reduce((sum, item) => sum + item.added, 0);
+      const hasItems = added > 0 || result.items.some(item => item.alreadyInBag > 0);
+      const missing = result.items.filter(item => item.unavailable > 0);
+      const resultMessage = added > 0 ? `${added} ${added === 1 ? "item" : "items"} added to your bag.` : hasItems ? "Available items are already in your bag." : "These items are currently unavailable.";
+      const unavailableMessage = hasItems && missing.length ? ` Unavailable quantities: ${missing.map(item => `${item.name} (${item.unavailable})`).join(", ")}.` : "";
+      setReorderFeedback({ orderId, message: resultMessage + unavailableMessage, hasItems });
+    } catch (reason) {
+      setReorderFeedback({ orderId, message: reason instanceof Error ? reason.message : "This order could not be added to your bag.", error: true });
+    } finally {
+      setReorderingId("");
+    }
+  };
   return <section className="customer-orders-workspace">
     <div className="panel customer-orders-heading"><div><h2>{compact ? "Recent orders" : "My orders"}</h2><p>Products, totals, payment and fulfilment in one place</p></div><button className="secondary" type="button" disabled={loading || refreshing} onClick={() => void load(true)}><RefreshCw className={refreshing ? "spin" : ""}/>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
     {loading ? <div className="panel module-empty"><RefreshCw className="spin"/><h3>Loading your orders…</h3></div> : error ? <div className="panel module-empty"><AlertCircle/><h3>Orders could not be loaded</h3><p>{error}</p><button className="secondary" type="button" onClick={() => void load()}>Try again</button></div> : !visibleOrders.length ? <div className="panel module-empty"><Package/><h3>You have not placed an order yet</h3><p>Your confirmed orders and invoices will appear here.</p><a className="primary" href="/shop">Start shopping</a></div> : visibleOrders.map((order) => <article className="panel customer-order-card" key={order.id}>
-      <header><div><small>Order</small><h3>#{order.number}</h3><span>{date(order.createdAt)}</span></div><span className={`status ${order.status.toLowerCase()}`}>{order.status.replaceAll("_", " ")}</span></header>
-      <div className="customer-order-lines">{order.lines.map((line) => <div key={`${line.variantId}-${line.sku}`}><span><b>{line.name}</b><small>{line.sku} · Qty {line.quantity}</small></span><strong>{paymentMoney(line.unitPrice * line.quantity, order.currency || "INR")}</strong></div>)}</div>
-      <div className="customer-order-summary"><span><small>Payment</small><b>{order.payment?.status?.replaceAll("_", " ") || "Cash on delivery"}</b></span><span><small>Delivery</small><b>{order.shipment?.status?.replaceAll("_", " ") || order.shippingSelection?.label || "Being prepared"}</b></span><span><small>Total</small><b>{paymentMoney(order.total, order.currency || "INR")}</b></span></div>
-      <footer><button className="secondary" type="button" onClick={() => void download(order)}><Download/>Invoice PDF</button><a className="secondary" href={customerTransactionPath(order.number)}>Transaction details</a><a className="primary" href="/track">Track order</a>{order.shipment?.trackingUrl ? <a className="secondary" href={order.shipment.trackingUrl} target="_blank" rel="noreferrer">Courier tracking</a> : null}</footer>
+      <header><div><small>Order</small><h3>#{order.number}</h3><span>{date(order.createdAt)}</span></div><span className={`status ${order.status.toLowerCase()}`}>{orderStatusText(order.status)}</span></header>
+      <div className="customer-order-lines">{order.lines.map((line) => <div key={`${line.variantId}-${line.sku}`}><span><b>{line.name}</b><small>{line.sku} · Qty {line.quantity}</small></span><strong>{paymentMoney(line.unitPrice * line.quantity + line.tax, order.currency || "INR")}</strong></div>)}</div>
+      <div className="customer-order-summary"><span><small>Payment</small><b>{order.payment?.status ? orderStatusText(order.payment.status) : order.payment ? "Awaiting payment status" : "Cash on delivery"}</b></span><span><small>Delivery</small><b>{order.shipment?.status ? orderStatusText(order.shipment.status) : orderStatusText(order.status)}</b></span><span><small>Total</small><b>{paymentMoney(order.total, order.currency || "INR")}</b></span></div>
+      <details className="customer-order-tracking">
+        <summary>Track order</summary>
+        {order.shippingSelection?.pickup && <p><strong>Pickup at {order.shippingSelection.pickup.label}</strong><br />{order.shippingSelection.pickup.address}<br />{order.shippingSelection.pickup.hours}</p>}
+        {order.estimatedDelivery && <p>Estimated delivery <time dateTime={order.estimatedDelivery.earliest}>{new Date(order.estimatedDelivery.earliest).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "UTC" })}</time>{order.estimatedDelivery.latest !== order.estimatedDelivery.earliest && <> to <time dateTime={order.estimatedDelivery.latest}>{new Date(order.estimatedDelivery.latest).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "UTC" })}</time></>}</p>}
+        <OrderTrackingDetails history={order.history} shipment={order.shipment} parcels={order.parcels} fulfillment={order.fulfillment} />
+      </details>
+      <RecordedCodReimbursement summary={order.manualReimbursement} />
+      {order.customerNote && <section className="customer-order-note"><h4>Note from pikaanghana</h4><p>{order.customerNote}</p></section>}
+      {order.returnEligibility?.eligible && order.returnEligibility.throughDate && <p className="customer-order-note">Request a return online through <time dateTime={order.returnEligibility.throughDate}>{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(`${order.returnEligibility.throughDate}T00:00:00+05:30`))}</time> (India time).</p>}
+      {order.returnEligibility?.needsReview && <p className="customer-order-note">{order.returnEligibility.reason} <a href="/account?tab=Support">Contact order support</a></p>}
+      <footer>
+        <button className="secondary" type="button" disabled={Boolean(downloadingId)} onClick={() => void download(order)}><Download/>{downloadingId === order.id ? "Downloading invoice…" : "Invoice PDF"}</button>
+        <GstOrderDocuments orderId={order.id} />
+        <a className="secondary" href={`/account?tab=Support&orderId=${encodeURIComponent(order.id)}`}>Contact order support</a>
+        <a className="secondary" href={customerTransactionPath(order.number)}>Transaction details</a>
+        {!compact && order.lines.length > 0 && <button className="secondary" type="button" disabled={Boolean(reorderingId)} onClick={() => void reorder(order.id)}>{reorderingId === order.id ? "Adding to bag…" : "Buy again"}</button>}
+        {!compact && order.canCancel && <CancelCustomerOrder id={order.id} number={order.number} onCancelled={() => {
+          setOrders(current => current.map(entry => entry.id === order.id ? { ...entry, status: "CANCELLED", canCancel: false } : entry));
+          void load(true);
+        }} />}
+        {order.returnEligibility?.eligible && order.returnEligibility.remainingItems.some(item => item.quantity > 0) && <a className="primary" href={`/account?tab=Returns&orderId=${encodeURIComponent(order.id)}`}><RotateCcw /> Request a return</a>}
+      </footer>
+      {reorderFeedback?.orderId === order.id && <p className="customer-reorder-feedback" role={reorderFeedback.error ? "alert" : "status"}>{reorderFeedback.message}{reorderFeedback.hasItems && <> <a href="/cart">View bag</a></>}</p>}
     </article>)}
     {compact && orders.length > visibleOrders.length ? <a className="customer-orders-all" href="/account?tab=My%20orders">View all orders</a> : null}
   </section>;
@@ -125,15 +182,17 @@ type WishlistProduct = {
   id: string;
   name: string;
   category: string;
+  taxRate?: number; priceIncludesTax?: boolean;
   media?: Array<{ url: string; alt?: string; type: string }>;
-  variants: Array<{ price: number; mrp: number; stock: number }>;
+  variants: Array<{ id: string; title?: string; price: number; mrp: number; stock: number }>;
 };
 
-function WishlistPanel() {
+export function WishlistPanel() {
   const [items, setItems] = useState<WishlistProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState("");
+  const [choices, setChoices] = useState<Record<string, string>>({});
   const load = async () => {
     setError("");
     try { setItems(await commerceApi<WishlistProduct[]>("/api/v1/wishlist")); }
@@ -152,8 +211,34 @@ function WishlistPanel() {
   };
   if (loading) return <section className="panel module-empty"><RefreshCw className="spin"/><h3>Loading your wishlist…</h3></section>;
   if (error) return <section className="panel module-empty"><AlertCircle/><h3>Wishlist could not be loaded</h3><p>{error}</p><button className="secondary" type="button" onClick={() => void load()}>Try again</button></section>;
-  if (!items.length) return <section className="panel module-empty"><Heart/><h3>Your wishlist is empty</h3><p>Save products from the shop to find them here.</p><a className="primary" href="/shop">Browse products</a></section>;
-  return <section className="customer-wishlist"><div className="panel-head panel"><div><h2>Saved products</h2><p>{items.length} item{items.length === 1 ? "" : "s"} synchronized with your account</p></div></div><div>{items.map((item) => { const variant = item.variants.find((entry) => entry.stock > 0) || item.variants[0]; const image = item.media?.find((entry) => entry.type === "IMAGE"); return <article className="panel" key={item.id}><a href={productPath(item)}>{image ? <img src={image.url} alt={image.alt || item.name}/> : <Heart/>}<small>{item.category}</small><h3>{item.name}</h3><b>{paymentMoney(variant?.price || 0, "INR")}</b></a><button type="button" disabled={removing === item.id} onClick={() => void remove(item.id)}><Trash2/>{removing === item.id ? "Removing…" : "Remove"}</button></article>; })}</div></section>;
+  if (!items.length) return <section className="panel module-empty"><Heart/><h3>Your wishlist is empty</h3><p>Save products from the shop to find them here.</p><a className="primary" href="/shop">Browse products</a><WishlistActions empty /></section>;
+  const moveToBag = async (productId: string, variantId: string) => {
+    setRemoving(productId);
+    try {
+      await commerceApi(`/api/v1/wishlist/${encodeURIComponent(productId)}/move-to-cart`, { method: "POST", body: JSON.stringify({ variantId }) });
+      setItems(current => current.filter(item => item.id !== productId));
+      await hydrateCommerceCart();
+      toast.success("Moved to your bag");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "The product could not be moved."); }
+    finally { setRemoving(""); }
+  };
+  return <section className="customer-wishlist">
+    <div className="panel-head panel"><div><h2>Saved products</h2><p>{items.length} item{items.length === 1 ? "" : "s"} synchronized with your account</p></div><WishlistActions /></div>
+    <div>{items.map(item => {
+      const available = item.variants.filter(entry => entry.stock > 0);
+      const selected = available.find(entry => entry.id === choices[item.id]) || (available.length === 1 ? available[0] : undefined);
+      const variant = selected || available[0] || item.variants[0];
+      const image = item.media?.find(entry => entry.type === "IMAGE");
+      return <article className="panel" key={item.id}>
+        <a href={productPath(item)}>{image ? <img src={image.url} alt={image.alt || item.name}/> : <Heart/>}<small>{item.category}</small><h3>{item.name}</h3><b>{paymentMoney(priceIncludingTax(variant?.price || 0, item.taxRate, item.priceIncludesTax), "INR")}</b></a>
+        {available.length > 1 && <label>Option<select value={selected?.id ?? ""} onChange={event => setChoices(current => ({ ...current, [item.id]: event.target.value }))}>
+          <option value="">Choose an option</option>{available.map(option => <option key={option.id} value={option.id}>{option.title || "Available option"}</option>)}
+        </select></label>}
+        {available.length > 0 && <button type="button" disabled={!selected || !!removing} onClick={() => { if (selected) void moveToBag(item.id, selected.id); }}>Move to bag</button>}
+        <button type="button" disabled={removing === item.id} onClick={() => void remove(item.id)}><Trash2/>{removing === item.id ? "Removing…" : "Remove"}</button>
+      </article>;
+    })}</div>
+  </section>;
 }
 
 function PaymentsPanel() {
@@ -300,6 +385,7 @@ function PaymentsPanel() {
 
 
 function Addresses() {
+  const [editingId, setEditingId] = useState("");
   const [postalCode, setPostalCode] = useState("");
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
@@ -308,7 +394,8 @@ function Addresses() {
     if (location.city && !postalEdits.current.has("city")) setCity(location.city);
     if (location.state && !postalEdits.current.has("state")) setState(location.state);
   });
-  const [addresses, setAddresses] = useState<Array<{ id: string; label: string; line1: string; line2?: string | null; phone?: string | null; city: string; state: string; postalCode: string; country: string; isDefault?: boolean }>>([]);
+  const [addresses, setAddresses] = useState<Array<{ id: string; label: string; line1: string; line2?: string | null; phone?: string | null; city: string; state: string; postalCode: string; country: string; isDefault?: boolean; isBillingDefault?: boolean }>>([]);
+  const editing = addresses.find(address => address.id === editingId);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState("");
@@ -318,12 +405,21 @@ function Addresses() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  const beginEdit = (address?: typeof addresses[number]) => {
+    setEditingId(address?.id || "");
+    postalEdits.current.clear();
+    if (address) { postalEdits.current.add("state"); postalEdits.current.add("city"); }
+    setCity(address?.city || "");
+    setState(address?.state || "");
+    setPostalCode(address?.postalCode || "");
+  };
   const remove = async (id: string) => {
     if (!window.confirm("Remove this saved address?")) return;
     setRemoving(id);
     try {
       await commerceApi(`/api/v1/account/addresses/${encodeURIComponent(id)}`, { method: "DELETE" });
       setAddresses((current) => current.filter((item) => item.id !== id));
+      if (editingId === id) beginEdit();
       toast.success("Address removed");
     } catch (reason) { toast.error(reason instanceof Error ? reason.message : "Address could not be removed"); }
     finally { setRemoving(""); }
@@ -331,6 +427,7 @@ function Addresses() {
   return (
     <>
       <form
+        key={editingId || "new"}
         className="panel form-panel"
         onSubmit={async (event) => {
           event.preventDefault();
@@ -339,23 +436,24 @@ function Addresses() {
           const data = new FormData(form);
           setSaving(true);
           try {
-            await commerceApi("/api/v1/account/addresses", {
-              method: "POST",
+            await commerceApi(editing ? `/api/v1/account/addresses/${encodeURIComponent(editing.id)}` : "/api/v1/account/addresses", {
+              method: editing ? "PUT" : "POST",
               body: JSON.stringify({
                 label: data.get("label"),
                 line1: data.get("line1"),
                 line2: data.get("line2") || "",
-                phone: data.get("phone"),
+                phone: data.get("phone") || undefined,
                 city: data.get("city"),
                 state: data.get("state"),
                 postalCode: data.get("postalCode"),
                 country: "IN",
                 isDefault: data.get("isDefault") === "on",
+                isBillingDefault: data.get("isBillingDefault") === "on",
               }),
             });
             toast.success("Address saved");
             form.reset();
-            setPostalCode(""); setCity(""); setState(""); postalEdits.current.clear();
+            beginEdit();
             await load();
           } catch (error) {
             toast.error(
@@ -368,14 +466,14 @@ function Addresses() {
       >
         <div className="panel-head">
           <div>
-            <h2>Add delivery address</h2>
-            <p>Used only for checkout and delivery</p>
+            <h2>{editing ? "Edit address" : "Add an address"}</h2>
+            <p>Save addresses for delivery and billing.</p>
           </div>
         </div>
         <div className="form-row">
           <label>
             Label
-            <input name="label" placeholder="Home" required />
+            <input name="label" placeholder="Home" defaultValue={editing?.label} maxLength={40} required />
           </label>
           <label>
             PIN code
@@ -385,12 +483,12 @@ function Addresses() {
         <p role="status">{postalLookup.message || "Enter your PIN code to suggest the city and state. You can edit the suggestions."}{postalLookup.message && !postalLookup.loading && !postalLookup.location ? <> <button type="button" onClick={postalLookup.retry}>Retry lookup</button></> : null}</p>
         <label>
           Street address
-          <input name="line1" autoComplete="address-line1" required />
+          <input name="line1" autoComplete="address-line1" defaultValue={editing?.line1} maxLength={200} required />
         </label>
-        <label>Apartment, suite or landmark (optional)<input name="line2" autoComplete="address-line2" /></label>
+        <label>Apartment, suite or landmark (optional)<input name="line2" autoComplete="address-line2" defaultValue={editing?.line2 || ""} maxLength={200} /></label>
         <label>
-          Mobile number (required)
-          <span className="indian-phone-input"><span>+91</span><input name="phone" type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" minLength={10} maxLength={20} onChange={event => { event.currentTarget.value = checkoutMobileInput(event.currentTarget.value); }} placeholder="10-digit mobile number" required /></span>
+          Mobile number (optional)
+          <span className="indian-phone-input"><span>+91</span><input name="phone" type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" minLength={10} maxLength={20} onChange={event => { event.currentTarget.value = checkoutMobileInput(event.currentTarget.value); }} placeholder="10-digit mobile number" defaultValue={checkoutMobileInput(editing?.phone || "")} /></span>
         </label>
         <div className="form-row">
           <label>
@@ -403,13 +501,17 @@ function Addresses() {
           </label>
         </div>
         <label className="check">
-          <input name="isDefault" type="checkbox" /> Make default
+          <input name="isDefault" type="checkbox" defaultChecked={editing?.isDefault} /> Default delivery address
         </label>
+        <label className="check">
+          <input name="isBillingDefault" type="checkbox" defaultChecked={editing?.isBillingDefault} /> Default billing address
+        </label>
+        {editing && <button type="button" className="secondary" onClick={() => beginEdit()} disabled={saving}>Cancel edit</button>}
         <button className="primary" disabled={saving}>{saving ? "Saving…" : "Save address"}</button>
       </form>
       <section className="panel customer-addresses">
         <div className="panel-head"><div><h2>Saved addresses</h2><p>Choose and maintain your delivery destinations</p></div><button type="button" onClick={() => void load()}><RefreshCw/>Refresh</button></div>
-        {loading ? <div className="module-empty compact"><RefreshCw className="spin"/><h3>Loading addresses…</h3></div> : addresses.length ? <div className="customer-address-grid">{addresses.map((address) => <article key={address.id}><div><MapPin/><span><b>{address.label}</b>{address.isDefault ? <em>Default</em> : null}</span></div><p>{address.line1}{address.line2 ? <><br/>{address.line2}</> : null}<br/>{address.city}, {address.state} {address.postalCode}<br/>{address.country}{address.phone ? <><br/>{address.phone}</> : null}</p><button type="button" disabled={removing === address.id} onClick={() => void remove(address.id)}><Trash2/>{removing === address.id ? "Removing…" : "Remove"}</button></article>)}</div> : <div className="module-empty compact"><MapPin/><h3>No saved addresses</h3><p>Add an address above for faster checkout.</p></div>}
+        {loading ? <div className="module-empty compact"><RefreshCw className="spin"/><h3>Loading addresses…</h3></div> : addresses.length ? <div className="customer-address-grid">{addresses.map((address) => <article key={address.id}><div><MapPin/><span><b>{address.label}</b>{address.isDefault && <em>Delivery default</em>}{address.isBillingDefault && <em>Billing default</em>}</span></div><p>{address.line1}{address.line2 ? <><br/>{address.line2}</> : null}<br/>{address.city}, {address.state} {address.postalCode}<br/>{address.country}{address.phone ? <><br/>{address.phone}</> : null}</p><button type="button" disabled={saving} onClick={() => beginEdit(address)}>Edit</button><button type="button" disabled={removing === address.id || saving} onClick={() => void remove(address.id)}><Trash2/>{removing === address.id ? "Removing…" : "Remove"}</button></article>)}</div> : <div className="module-empty compact"><MapPin/><h3>No saved addresses</h3><p>Add an address above for faster checkout.</p></div>}
       </section>
     </>
   );
@@ -431,7 +533,7 @@ function customerAuthError(error: unknown, fallback: string) {
     case "GOOGLE_AUTH_NOT_CONFIGURED":
       return "Google connection is not available for this store right now.";
     case "REAUTHENTICATION_REQUIRED":
-      return "Your identity could not be confirmed. Verify with your connected Google account and try again.";
+      return "Your identity could not be confirmed. Verify with a connected sign-in method and try again.";
     case "RATE_LIMITED":
       return "Too many attempts. Wait a minute and try again.";
     default:
@@ -439,9 +541,11 @@ function customerAuthError(error: unknown, fallback: string) {
   }
 }
 
-function GoogleCredentialButton({ disabled, onCredential }: {
+function GoogleCredentialButton({ disabled, onCredential, onBusyChange, label = "Verify with Google" }: {
   disabled: boolean;
   onCredential: (credential: string) => Promise<void>;
+  onBusyChange?: (busy: boolean) => void;
+  label?: string;
 }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -459,20 +563,21 @@ function GoogleCredentialButton({ disabled, onCredential }: {
     if (running.current || disabled) return;
     running.current = true;
     setBusy(true);
+    onBusyChange?.(true);
     setMessage("");
     try { await onCredential(await firebaseGoogleCredential()); }
     catch (error) { setMessage(firebaseAuthMessage(error)); }
-    finally { running.current = false; setBusy(false); }
+    finally { running.current = false; setBusy(false); onBusyChange?.(false); }
   };
   return <div className="account-google-control" aria-busy={busy}>
-    <button type="button" disabled={disabled || busy || !ready} onClick={() => void verify()}>{busy ? "Verifying Google account…" : "Verify with Google"}</button>
+    <button type="button" disabled={disabled || busy || !ready} onClick={() => void verify()}>{busy ? "Verifying Google account…" : label}</button>
     {!ready && !message && <p role="status">Preparing Google verification…</p>}
     {message && <p className="account-auth-error" role="alert">{message}</p>}
     {!ready && message && <button type="button" onClick={() => setAttempt(current => current + 1)}>Retry Google verification</button>}
   </div>;
 }
 
-function ProfileSettings() {
+export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile: { name: string }) => void } = {}) {
   const [authMethods, setAuthMethods] = useState<AccountAuthMethods | null>(
     null,
   );
@@ -483,6 +588,8 @@ function ProfileSettings() {
   const [deletionBusy, setDeletionBusy] = useState(false);
   const deletionBusyRef = useRef(false);
   const [deletionError, setDeletionError] = useState("");
+  const [showMobileLink, setShowMobileLink] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -496,7 +603,7 @@ function ProfileSettings() {
         setMethodsError(
           customerAuthError(
             error,
-            "Your Google sign-in status could not be loaded. Refresh and try again.",
+            "Your sign-in methods could not be loaded. Refresh and try again.",
           ),
         );
       })
@@ -554,19 +661,22 @@ function ProfileSettings() {
   const canVerifyWithGoogle = Boolean(
     authMethods?.google.linked && authMethods.google.enabled,
   );
+  const canVerifyWithMobile = Boolean(authMethods?.mobileOtp?.linked && authMethods.mobileOtp.enabled && authMethods.mobileOtp.mobile);
 
   return (
     <div className="account-settings-stack">
+      <CustomerContactPreferences onSaved={onProfileSaved} />
+      <AccountDevices />
       <section className="panel form-panel account-security">
         <div className="panel-head">
           <div>
-            <h2>Google sign-in</h2>
-            <p>Your account uses Google to sign in securely.</p>
+            <h2>Sign-in methods</h2>
+            <p>Manage the verified methods connected to your customer account.</p>
           </div>
         </div>
         {methodsLoading ? (
           <p className="account-auth-loading" role="status">
-            Loading Google sign-in status…
+            Loading sign-in methods…
           </p>
         ) : methodsError ? (
           <p className="account-auth-error" role="alert">
@@ -587,7 +697,7 @@ function ProfileSettings() {
                         ? "Connected and available for customer sign-in."
                         : "Connected; Google sign-in is currently paused by the store."
                       : authMethods.google.enabled
-                        ? "Sign out and sign in with Google using this account’s email."
+                        ? "Use your verified Google account to sign in. Contact support before combining separate accounts."
                         : "Google sign-in is not enabled for this store."}
                   </small>
                 </span>
@@ -597,7 +707,24 @@ function ProfileSettings() {
                   {authMethods.google.linked ? "Connected" : "Not connected"}
                 </em>
               </article>
+              <article>
+                <span className="account-google-mark" aria-hidden="true">SMS</span>
+                <span><strong>Mobile OTP</strong><small>{authMethods.mobileOtp?.linked ? `${authMethods.mobileOtp.mobile || "Your mobile number"} is connected${authMethods.mobileOtp.enabled ? "." : "; mobile sign-in is currently unavailable."}` : "A saved contact number is not a sign-in method until you verify and connect it."}</small></span>
+                <em className={authMethods.mobileOtp?.linked ? "is-on" : "is-off"}>{authMethods.mobileOtp?.linked ? "Connected" : "Not connected"}</em>
+              </article>
             </div>
+            {authMethods.google.enabled && !authMethods.google.linked && <GoogleCredentialButton label="Connect Google sign-in" disabled={deletionBusy || verificationBusy} onBusyChange={setVerificationBusy} onCredential={async credential => {
+              await commerceApi("/api/v1/account/auth/google/link", { method: "POST", body: JSON.stringify({ credential }) });
+              setAuthMethods(await commerceApi<AccountAuthMethods>("/api/v1/account/auth-methods"));
+              toast.success("Google sign-in connected");
+            }} />}
+            {authMethods.mobileOtp?.enabled && !authMethods.mobileOtp.linked && <button type="button" className="secondary" disabled={deletionBusy || verificationBusy} onClick={() => setShowMobileLink(value => !value)}>{showMobileLink ? "Cancel mobile connection" : "Connect mobile sign-in"}</button>}
+            {showMobileLink && <MobileCredentialForm disabled={deletionBusy || verificationBusy} onBusyChange={setVerificationBusy} actionLabel="Verify and connect mobile" onCredential={async credential => {
+              await commerceApi("/api/v1/account/auth/mobile/link", { method: "POST", body: JSON.stringify({ credential }) });
+              setAuthMethods(await commerceApi<AccountAuthMethods>("/api/v1/account/auth-methods"));
+              setShowMobileLink(false);
+              toast.success("Mobile sign-in connected");
+            }} />}
           </>
         ) : null}
       </section>
@@ -643,7 +770,8 @@ function ProfileSettings() {
               Type DELETE above, then verify using the connected Google account.
             </p>
             <GoogleCredentialButton
-              disabled={confirmation !== "DELETE" || deletionBusy}
+              disabled={confirmation !== "DELETE" || deletionBusy || verificationBusy}
+              onBusyChange={setVerificationBusy}
               onCredential={async (googleCredential) => {
                 const removed = await removeAccount({ googleCredential });
                 if (!removed) throw new Error("Account deletion was not completed.");
@@ -652,9 +780,14 @@ function ProfileSettings() {
           </div>
         )}
 
-        {!methodsLoading && !methodsError && !canVerifyWithGoogle && (
+        {canVerifyWithMobile && <div className="account-delete-mobile"><p className="account-auth-note">Type DELETE above, then verify the mobile number connected to this account.</p><MobileCredentialForm lockedMobile={authMethods?.mobileOtp?.mobile} disabled={confirmation !== "DELETE" || deletionBusy || verificationBusy} onBusyChange={setVerificationBusy} actionLabel="Verify and delete account" onCredential={async mobileCredential => {
+          const removed = await removeAccount({ mobileCredential });
+          if (!removed) throw new Error("Account deletion was not completed.");
+        }} /></div>}
+
+        {!methodsLoading && !methodsError && !canVerifyWithGoogle && !canVerifyWithMobile && (
           <p className="account-auth-error" role="alert">
-            Google identity verification is currently unavailable. Contact
+            Connected identity verification is currently unavailable. Contact
             store support before deleting your account.
           </p>
         )}
@@ -673,35 +806,10 @@ function Overview() {
     <>
       <div className="customer-hero">
         <div>
-          <p className="portal-eyebrow">pikaanghana rewards</p>
           <h2>Your account, in one place</h2>
-          <p>
-            Orders, returns, saved favourites and support stay synchronized
-            securely.
-          </p>
-          <div>
-            <i style={{ width: "64%" }} />
-          </div>
-          <span>Member</span>
-          <span>Next reward</span>
+          <p>Track deliveries, see your payment history and request returns.</p>
         </div>
-        <Gift />
-      </div>
-      <div className="customer-stats">
-        {[
-          [<Package />, "Live", "Order tracking"],
-          [<Heart />, "Saved", "Wishlist"],
-          [<Wallet />, money(0), "Store credit"],
-          [<LifeBuoy />, "Fast", "Customer care"],
-        ].map(([icon, value, label]) => (
-          <article className="panel" key={String(label)}>
-            {icon}
-            <div>
-              <b>{value}</b>
-              <span>{label}</span>
-            </div>
-          </article>
-        ))}
+        <Package aria-hidden="true" />
       </div>
       <CustomerOrdersPanel compact />
     </>
@@ -709,18 +817,16 @@ function Overview() {
 }
 
 export function CustomerPortal() {
-  const [active, setActive] = useState("My overview");
   const [account, setAccount] = useState<AccountUser | null>(null);
   const [sessionState, setSessionState] = useState<"checking" | "allowed" | "denied" | "signin" | "admin">("checking");
   const [sessionError, setSessionError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const location = useLocation();
-  useEffect(() => {
-    const requested = new URLSearchParams(location.searchStr).get("tab");
-    setActive(
-      requested && accountTabs.has(requested) ? requested : "My overview",
-    );
-  }, [location.searchStr]);
+  const navigate = useNavigate();
+  const search = new URLSearchParams(location.searchStr);
+  const requested = search.get("tab");
+  const active = requested && accountTabs.has(requested) ? requested : "My overview";
+  const returnOrderId = search.get("orderId") || "";
   useEffect(() => {
     let active = true;
     const sessionExpired = () => {
@@ -793,14 +899,16 @@ export function CustomerPortal() {
     ) : active === "Addresses" ? (
       <Addresses />
     ) : active === "Payments" ? (
-      <PaymentsPanel />
+      <><PaymentsPanel /><AccountGiftCards /><AccountRewardsPanel /></>
 
     ) : active === "Returns" ? (
-      <CustomerReturnsWorkspace />
+      <CustomerReturnsWorkspace key={returnOrderId} initialOrderId={returnOrderId} />
     ) : active === "Support" ? (
-      <CustomerSupportWorkspace />
+      <CustomerSupportWorkspace key={returnOrderId} initialOrderId={returnOrderId} />
+    ) : active === "Notifications" ? (
+      <CustomerNotices />
     ) : active === "Profile settings" ? (
-      <ProfileSettings />
+      <ProfileSettings onProfileSaved={profile => setAccount(current => current && { ...current, name: profile.name })} />
     ) : (
       <section className="panel module-empty">
         <h3>{active}</h3>
@@ -816,10 +924,10 @@ export function CustomerPortal() {
         subtitle="Track orders, manage your details and get help."
         nav={nav}
         active={active}
-        onNavigate={setActive}
+        onNavigate={(tab) => void navigate({ to: "/account", search: { tab } })}
         portalPath="/account"
         userName={account?.name || "Customer"}
-        userRole={account?.email || "Customer account"}
+        userRole={account?.email || account?.mobile || "Customer account"}
         onLogout={() => void signOut()}
         signingOut={signingOut}
       >

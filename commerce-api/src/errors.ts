@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import type { Logger } from "pino";
 import { internalFailureSummary } from "./http-security.js";
 export class AppError extends Error {
   constructor(
@@ -23,7 +24,7 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (bodyError) { const { status, ...safe } = bodyError; res.status(status).json({ success: false, error: safe }); return; }
   const known = error instanceof AppError;
   const status = known ? error.status : 500;
-  if (!known) _req.log?.error(internalFailureSummary(error));
+  if (!known) (_req as typeof _req & { log?: Logger }).log?.error(internalFailureSummary(error));
   res.status(status).json({
     success: false,
     error: {

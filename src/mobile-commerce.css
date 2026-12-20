@@ -1860,3 +1860,7 @@
   .store-header .brand { min-width: 0; gap: 8px; }
   .store-header .brand span { max-width: 150px; font-size: 12px; line-height: 1.3; white-space: normal; overflow: visible; text-overflow: clip; }
 }
+.checkout-form .checkout-billing-checkbox { display: flex; align-items: center; gap: 8px; }
+.checkout-form .checkout-billing-checkbox input { width: auto; min-height: 0; }
+.checkout-billing { min-width: 0; border: 1px solid var(--line); padding: 14px; margin: 0 0 16px; }
+.checkout-billing legend { padding: 0 6px; }

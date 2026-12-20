@@ -1,0 +1,19 @@
+.admin-placed-order { display: grid; gap: .8rem; padding: 1rem; }
+.admin-placed-order header, .admin-order-edit-line, .order-edit-quote dl div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; }
+.admin-placed-order fieldset { display: grid; gap: .65rem; border: 1px solid var(--p-line); padding: .75rem; min-width: 0; }
+.admin-placed-order form, .admin-placed-order label, .admin-order-contact-form label { display: grid; gap: .5rem; min-width: 0; }
+.admin-placed-order form > button { justify-self: start; }
+.admin-placed-order .order-edit-check { display: flex; align-items: center; }
+.admin-placed-order input:not([type="checkbox"]), .admin-placed-order select, .admin-order-contact-form textarea, .admin-bulk-orders select { width: 100%; border: 1px solid var(--p-line); border-radius: .35rem; padding: .4rem .5rem; }
+.admin-order-edit-line input { max-width: 5rem; }
+.order-edit-address, .order-edit-contact { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .6rem; }
+.order-edit-search-results { display: grid; gap: .5rem; }
+.order-edit-search-results li { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.order-edit-quote { display: grid; gap: .8rem; justify-items: start; }
+.order-edit-quote dl { width: 100%; display: grid; gap: .4rem; }
+.admin-order-contact-form { width: 100%; display: grid; justify-items: start; gap: .5rem; }
+.admin-order-contact-form label { width: 100%; }
+.admin-bulk-orders { display: grid; gap: .6rem; padding: .8rem; border-bottom: 1px solid var(--p-line); }
+.admin-bulk-orders label { display: flex; align-items: center; gap: .5rem; }
+.admin-bulk-orders li { padding: .3rem 0; }
+.admin-order-list .bulk-order-row { border-bottom: 1px solid var(--p-line); display: flex; align-items: center; gap: .4rem; padding: .25rem .55rem; }

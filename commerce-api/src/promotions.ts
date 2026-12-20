@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-const linkSchema=z.string().trim().max(300).refine(value=>value.startsWith("/")||/^https:\/\//.test(value),"Use an internal path or HTTPS URL");
+const linkSchema = z.string().trim().max(300).refine(value => {
+  if (/[\x00-\x1f\x7f\\]/.test(value)) return false;
+  if (value.startsWith("/")) return !value.startsWith("//");
+  try {
+    const url = new URL(value);
+    return value.startsWith("https://") && !url.username && !url.password;
+  } catch { return false; }
+}, "Use an internal path or HTTPS URL");
 const campaignBase=z.object({id:z.string().uuid(),name:z.string().trim().min(2).max(100),enabled:z.boolean(),startsAt:z.string().datetime().or(z.literal("")),endsAt:z.string().datetime().or(z.literal("")),audience:z.enum(["ALL","NEW_VISITORS","RETURNING_VISITORS"])}).refine(value=>!value.startsAt||!value.endsAt||new Date(value.endsAt)>new Date(value.startsAt),{message:"End time must follow start time"});
 export const promotionConfigSchema=z.object({
   welcomePopupEnabled:z.boolean().default(true),

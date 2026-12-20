@@ -62,3 +62,9 @@
   .shop-page .catalog-grid h2 { font-size: 14px; }
   .shop-page .catalog-grid article > a > p { font-size: 12px; }
 }
+.catalog-facets { display: grid; gap: 10px; }
+.catalog-facets label { display: grid; gap: 5px; }
+.catalog-facets select { border: 1px solid var(--line); width: 100%; padding: 8px; background: transparent; }
+.catalog-pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 16px; padding: 16px 0; }
+.catalog-pagination button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); }
+.catalog-pagination button:disabled { opacity: .5; cursor: default; }

@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import { notifyBagAdded } from "@/lib/store-notifications";
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { additionalAnnouncement, deliveryAnnouncement } from "@/lib/delivery-policy";
-import { CampaignSlot } from "@/lib/promotions";
+import { CampaignAnnouncement, CampaignSlot } from "@/lib/promotions";
 import { useCommerceCart } from "@/lib/commerce-cart";
 import { storefrontPreview } from "@/lib/storefront-preview";
 import { FloatingProductSearch } from "./FloatingProductSearch";
@@ -34,6 +34,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEditorialMotion } from "./useEditorialMotion";
 import { HomeProductCard } from "./HomeProductCard";
 import { NewsletterSignup } from "./NewsletterSignup";
+import { useStoreNavigation } from "./useStoreNavigation";
+import { ManagedCollectionTiles } from "./ManagedCollectionTiles";
+import { storeThemeDesign, useStoreTheme } from "@/lib/store-theme";
+import { ThemeFooterLinks, ThemeMenuLinks } from "./ThemeNavigation";
+import { StoreThemeHeroImage, StoreThemeHomeSections, StoreThemeSlideControls } from "./ThemeHomeContent";
 
 const Logo = () => <StoreBrand />;
 
@@ -41,12 +46,18 @@ export function EcommerceHome() {
   const storefrontRoot = useRef<HTMLDivElement>(null);
   const bagTrigger = useRef<HTMLButtonElement>(null);
   useEditorialMotion(storefrontRoot);
+  const initial = Route.useLoaderData();
   const storefront = useStorefrontConfig(),
-    products = useStoreProducts(Route.useLoaderData()),cart = useCommerceCart();
+    products = useStoreProducts(initial.products),cart = useCommerceCart();
   const wishlist = useCommerceWishlist();
+  const theme = useStoreTheme();
+  const [activeSlide, setActiveSlide] = useState(0);
+  const slideIndex = Math.min(activeSlide, Math.max(0, (theme?.slides.length || 0) - 1));
+  const slide = theme?.slides[slideIndex];
   const [menu, setMenu] = useState(false),
     [search, setSearch] = useState(false),
     [cartOpen, setCartOpen] = useState(false);
+  const navigation = useStoreNavigation(menu, () => setMenu(false));
   const categoryScroller = useRef<HTMLDivElement>(null);
   const categoryPausedUntil = useRef(0);
   const count=cart.count,subtotal=cart.subtotal;
@@ -73,10 +84,9 @@ export function EcommerceHome() {
     }
   };
   useEffect(() => {
-    if (!menu && !cartOpen) return;
+    if (!cartOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMenu(false);
         setCartOpen(false);
       }
     };
@@ -86,7 +96,7 @@ export function EcommerceHome() {
       document.body.classList.remove("mobile-overlay-open");
       window.removeEventListener("keydown", closeOnEscape);
     };
-  }, [menu, cartOpen]);
+  }, [cartOpen]);
   useEffect(() => {
     const scroller = categoryScroller.current;
     const mobile = window.matchMedia("(max-width: 800px)");
@@ -107,8 +117,9 @@ export function EcommerceHome() {
     categoryPausedUntil.current = Date.now() + 7000;
   };
   return (
-    <div id="top" className="store-shell home-storefront" ref={storefrontRoot}>
+    <div id="top" className="store-shell home-storefront" ref={storefrontRoot} {...storeThemeDesign(theme)}>
       <CampaignSlot placement="HOME_HERO" />
+      <CampaignAnnouncement />
       <div className="announcement">
         <span>{deliveryAnnouncement(storefront)}</span>
         <span>{additionalAnnouncement(storefront.announcement) || "Quality checked at every step"}</span>
@@ -117,15 +128,18 @@ export function EcommerceHome() {
       <header className="store-header home-header">
         <Logo />
         <nav aria-label="Store navigation">
-          <Link to="/shop">The collection</Link>
+          {theme?.header.length ? <ThemeMenuLinks items={theme.header} /> : <>
+          {!storefrontPreview ? <Link to="/collections">Collections</Link> : <Link to="/shop">The collection</Link>}
           <Link to="/shop">
             Shop <ChevronDown />
           </Link>
-          <a href="#journal">Style journal</a>
-          <a href="#values">Our promise</a>
+          {theme?.replaceDefaultHome ? <a href="/pages/about">About</a> : <>
+            <a href="#journal">Style journal</a><a href="#values">Our promise</a>
+          </>}
+          </>}
         </nav>
         <div className="header-actions">
-          <button className="header-search-action" aria-label="Search products" aria-expanded={search} aria-controls="home-product-search" onClick={() => setSearch(!search)}>
+          <button className="header-search-action" aria-label="Search products" aria-expanded={search} aria-controls="home-product-search" onClick={() => { setMenu(false); setSearch(!search); }}>
             <Search />
           </button>
           <Link
@@ -139,17 +153,19 @@ export function EcommerceHome() {
           <button
             ref={bagTrigger}
             aria-label={`Open bag with ${count} items`}
-            onClick={() => setCartOpen(true)}
+            onClick={() => { setMenu(false); setSearch(false); setCartOpen(true); }}
           >
             <ShoppingBag />
             <em>{count}</em>
           </button>
           <button
+            ref={navigation.triggerRef}
             aria-label={menu ? "Close navigation" : "Open navigation"}
             aria-expanded={menu}
+            aria-haspopup="dialog"
             aria-controls="mobile-store-navigation"
             className="icon-btn mobile-only"
-            onClick={() => setMenu((open) => !open)}
+            onClick={() => { setSearch(false); setMenu(open => !open); }}
           >
             {menu ? <X /> : <Menu />}
           </button>
@@ -169,10 +185,11 @@ export function EcommerceHome() {
               transition={{ duration: 0.2 }}
             />
             <motion.div
+              ref={navigation.panelRef}
               id="mobile-store-navigation"
               className="mobile-menu mobile-menu-dropdown"
               role="dialog"
-              aria-modal="true"
+              aria-modal="false"
               aria-label="Store navigation"
               initial={{ opacity: 0, y: -18, scaleY: 0.94 }}
               animate={{ opacity: 1, y: 0, scaleY: 1 }}
@@ -180,14 +197,14 @@ export function EcommerceHome() {
               transition={{ type: "spring", stiffness: 360, damping: 30 }}
               style={{ transformOrigin: "top" }}
             >
-              {[
+              {theme?.header.length ? <ThemeMenuLinks compact items={theme.header} onNavigate={() => setMenu(false)} /> : [
                 ["Shop the collection", "/shop"],
+                ...(!storefrontPreview ? [["Collections", "/collections"]] : []),
                 ["Kurtas & Sets", "/shop?category=Kurtas%20%26%20Sets"],
                 ["Sarees", "/shop?category=Sarees"],
                 ["Dresses", "/shop?category=Dresses"],
                 ["Co-ords", "/shop?category=Co-ords"],
-                ["Style journal", "#journal"],
-                ["Our promise", "#values"],
+                ...(theme?.replaceDefaultHome ? [] : [["Style journal", "#journal"], ["Our promise", "#values"]]),
               ].map(([label, href], index) => (
                 <motion.a
                   key={label}
@@ -211,16 +228,19 @@ export function EcommerceHome() {
         <section className="home-hero-scene" aria-label="The pikaanghana collection">
         <section className="hero home-hero">
           <div className="hero-art">
-            <picture>
-              <source media="(max-width: 800px)" srcSet="/images/pikaanghana-fashion-hero.png" />
-              <img src="/images/pikaanghana-fashion-hero.png" alt="Fashion editorial showing a rose kurta set with an ivory dupatta" fetchPriority="high" />
-            </picture>
-            <span className="hero-photo-caption">01 / The everyday edit</span>
+            <StoreThemeHeroImage slide={slide} defaultImage="/images/pikaanghana-fashion-hero.png" defaultAlt="Fashion editorial showing a rose kurta set with an ivory dupatta" />
+            {!slide && <span className="hero-photo-caption">01 / The everyday edit</span>}
           </div>
           <div className="hero-masthead">
             <div className="masthead-name" aria-hidden="true"><span data-wordmark-source>{storefront.storeName}</span></div>
           </div>
           <div className="hero-copy" data-reveal>
+            {slide ? <>
+              {slide.eyebrow && <p className="eyebrow">{slide.eyebrow}</p>}
+              <h1>{slide.heading}</h1>
+              {slide.body && <p>{slide.body}</p>}
+              {slide.link && <div><a className="btn dark" href={slide.link.href}>{slide.link.label} <ArrowRight /></a></div>}
+            </> : <>
             <p className="eyebrow">Everyday elegance · pikaanghana</p>
             <h1>
               Made for your<br />
@@ -234,13 +254,18 @@ export function EcommerceHome() {
               <Link className="btn dark" to="/shop">
                 Shop clothing <ArrowRight />
               </Link>
-              <a className="text-link home-hero-secondary" href="#values">
+              {!theme?.replaceDefaultHome && <a className="text-link home-hero-secondary" href="#values">
                 Why pikaanghana
-              </a>
+              </a>}
             </div>
+            </>}
           </div>
+          {theme && <StoreThemeSlideControls slides={theme.slides} active={slideIndex} onSelect={setActiveSlide} />}
         </section>
         </section>
+        {theme && <StoreThemeHomeSections theme={theme} products={products} collections={initial.collections ?? initial.featuredCollections} renderProduct={p =>
+          <HomeProductCard key={p.id} product={p} onAdd={add} liked={wishlist.saved.includes(p.id)} onWishlist={toggleWishlist} />} />}
+        {!theme?.replaceDefaultHome && <>
         <section id="new" className="section home-products-section" aria-label="The wardrobe edit">
           <div className="section-head home-products-heading" data-reveal>
             <div><p className="eyebrow">The wardrobe edit</p><h2>Pieces you’ll reach for.</h2><p className="home-products-note">Sample styles · Illustrative prices</p></div>
@@ -261,6 +286,10 @@ export function EcommerceHome() {
             Browse all products <ArrowRight />
           </Link>
         </section>
+        {initial.featuredCollections.length > 0 && <section className="section" aria-label="Featured collections">
+          <div className="section-head"><h2>Featured collections</h2><Link to="/collections">All collections <ArrowRight /></Link></div>
+          <ManagedCollectionTiles collections={initial.featuredCollections} />
+        </section>}
         <section className="trust-row" aria-label="pikaanghana guarantees">
           <div className="trust-track">
             <span><ShoppingBag /> Style for everyday moments</span>
@@ -355,6 +384,7 @@ export function EcommerceHome() {
           </p>
           {storefrontPreview ? <p>Newsletter sign-ups open when the store launches.</p> : <NewsletterSignup />}
         </section>
+        </>}
       </main>
       <footer>
         <div>
@@ -369,16 +399,20 @@ export function EcommerceHome() {
             <a href={`mailto:${storefront.supportEmail}`}>{storefront.supportEmail}</a>
           </p>
         </div>
-        <HomeFooterSection title="Shop">
+        {theme?.footer.length ? <>
+          <ThemeFooterLinks groups={theme.footer} renderGroup={(title, children) => <HomeFooterSection title={title}>{children}</HomeFooterSection>} />
+          <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
+        </> : <><HomeFooterSection title="Shop">
           <Link to="/shop" search={{ category: "Kurtas & Sets" }}>Kurtas & Sets</Link>
           <Link to="/shop" search={{ category: "Sarees" }}>Sarees</Link>
           <Link to="/shop" search={{ category: "Dresses" }}>Dresses</Link>
           <Link to="/shop" search={{ category: "Co-ords" }}>Co-ords</Link>
         </HomeFooterSection>
         <HomeFooterSection title="Company">
-          <a href="#values">Our promise</a>
-          <a href="#journal">Style journal</a>
-          <Link to="/privacy">Privacy</Link>
+          {!theme?.replaceDefaultHome && <><a href="#values">Our promise</a><a href="#journal">Style journal</a></>}
+          <a href="/pages/about">About</a>
+        <a href="/pages/faq">FAQ</a>
+        <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
           <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
         </HomeFooterSection>
@@ -392,7 +426,7 @@ export function EcommerceHome() {
           <a href="/account">Customer account</a>
           <a href="/admin">Store admin</a>
           <Link to="/account" search={{ tab: "Support" }}>Support</Link>
-        </HomeFooterSection>
+        </HomeFooterSection></>}
         <p className="developer-credit">
           <strong className="copyright-badge">
             © {new Date().getFullYear()} {(storefront.legalName || storefront.storeName).toUpperCase()}. All rights reserved.

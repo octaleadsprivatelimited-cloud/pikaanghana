@@ -1,0 +1,11 @@
+.manual-delivery-zones { display: grid; gap: 12px; min-width: 0; padding: 14px; margin-bottom: 12px; border: 1px solid var(--p-line); }
+.manual-delivery-zones > legend, .manual-delivery-zone > legend { padding-inline: 6px; font-weight: 600; }
+.manual-delivery-zones > p { font-size: 13px; line-height: 1.5; }
+.manual-delivery-zone { display: grid; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--p-line); }
+.manual-delivery-zone-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.manual-delivery-zone-actions > label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.manual-delivery-zone-actions input[type="checkbox"] { width: 16px; min-height: 0; height: 16px; }
+.manual-delivery-zones > button { justify-self: start; }
+@media (max-width: 640px) {
+  .manual-delivery-zones .form-row { grid-template-columns: 1fr; }
+}

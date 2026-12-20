@@ -25,7 +25,7 @@ const config: AppConfig = {
   INTEGRATION_ENCRYPTION_KEY: "test-encryption-key-that-is-at-least-32-chars", CORS_ORIGINS: "http://localhost:5190", TRUST_PROXY: "",
   UPLOAD_DIR: "uploads", PUBLIC_UPLOAD_BASE_URL: "http://localhost:4020/uploads",
 };
-let server: Server, base: string, store: CommerceStore, owner: StoredUser, other: StoredUser, ownerToken: string, otherToken: string, order: StoredOrder;
+let server: Server, base: string, store: CommerceStore, owner: StoredUser & { email: string }, other: StoredUser, ownerToken: string, otherToken: string, order: StoredOrder;
 const sign = (user: StoredUser) => signAccessToken({ sub: user.id, role: user.role, permissions: user.permissions, authVersion: user.authVersion || 0 }, config.JWT_SECRET);
 async function call(path: string, token?: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) {
   const response = await fetch(base + path, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -91,9 +91,25 @@ it("keeps contact details out of tracking URLs and exposes only minimal verified
   for (const contact of [owner.email.toUpperCase(), "9876543210", "+91 9876543210"]) {
     const response = await call("/api/v1/orders/track", undefined, "POST", { orderNumber: order.number, contact });
     expect(response.status).toBe(200); expect(response.body.data.number).toBe(order.number);
+    expect(response.body.data).not.toHaveProperty("invoiceId");
+    expect(response.body.data).not.toHaveProperty("supportOrderId");
     expect(response.text).not.toMatch(/private-owner@example|9876543210|Private Address|internal-staff|staff-only|trackingVerificationHash|invoiceSnapshot|userId|idempotencyKey/);
     expect(Object.keys(response.body.data.history[0]).sort()).toEqual(["at", "to"]);
   }
+});
+it("only offers an invoice and exact-order support links in authenticated owner tracking", async () => {
+  const path = "/api/v1/account/orders/track";
+  const payload = { orderNumber: order.number };
+  expect((await call(path, undefined, "POST", payload)).status).toBe(401);
+  expect((await call(path, otherToken, "POST", payload)).status).toBe(404);
+  expect((await call(path, ownerToken, "POST", { ...payload, contact: "ignored@example.test" })).status).toBe(400);
+  const result = await call(path, ownerToken, "POST", payload);
+  expect(result.status).toBe(200);
+  expect(result.headers.get("cache-control")).toContain("no-store");
+  expect(result.body.data).toMatchObject({ number: order.number, invoiceId: order.id, supportOrderId: order.id });
+  expect(result.text).not.toMatch(/private-owner@example|9876543210|Private Address|internal-staff|staff-only|trackingVerificationHash|invoiceSnapshot|userId|idempotencyKey/);
+  expect((await call(`/api/v1/orders/${result.body.data.invoiceId}/invoice`, ownerToken)).headers.get("content-type")).toContain("application/pdf");
+  expect((await call(`/api/v1/orders/${result.body.data.invoiceId}/invoice`, otherToken)).status).toBe(404);
 });
 it("revalidates revoked and disabled sessions on optional-login cart, coupons and checkout APIs", async () => {
   const user = store.createUser({ name: "Revoked", email: "revoked@example.com", role: "CUSTOMER", permissions: [] }), token = sign(user);
@@ -105,10 +121,14 @@ it("revalidates revoked and disabled sessions on optional-login cart, coupons an
 });
 it("returns safe checkout snapshots on initial and duplicate requests and rejects raw card data", async () => {
   const variant = store.listProducts()[0]!.variants[0]!;
-  const input = { lines: [{ variantId: variant.id, quantity: 1 }], postalCode: "500081", paymentProvider: "cod", contact: { name: owner.name, email: owner.email, phone: "9876543210" }, shippingAddress: { line1: "Private Address Fixture", city: "Hyderabad", state: "Telangana", country: "IN" } };
+  const input = { acceptedTerms: "2026-12-07", lines: [{ variantId: variant.id, quantity: 1 }], postalCode: "500081", paymentProvider: "cod", contact: { name: owner.name, email: owner.email, phone: "9876543210" }, shippingAddress: { line1: "Private Address Fixture", city: "Hyderabad", state: "Telangana", country: "IN" } };
   const headers = { "idempotency-key": crypto.randomUUID() };
+  const denied = await call("/api/v1/checkout", ownerToken, "POST", { ...input, acceptedTerms: undefined }, headers);
+  expect(denied.status).toBe(422);
+  expect(denied.body.error.code).toBe("CHECKOUT_TERMS_REQUIRED");
   const first = await call("/api/v1/checkout", ownerToken, "POST", input, headers), duplicate = await call("/api/v1/checkout", ownerToken, "POST", input, headers);
   expect(first.status).toBe(201); expect(duplicate.status).toBe(200); expect(duplicate.body.data.order.id).toBe(first.body.data.order.id);
+  expect(store.orders.get(first.body.data.order.id)?.invoiceSnapshot?.termsAccepted).toMatchObject({ version: "2026-12-07", at: expect.any(String) });
   for (const response of [first, duplicate]) expect(response.text).not.toMatch(/private-owner@example|9876543210|Private Address Fixture|invoiceSnapshot|trackingVerificationHash|idempotencyKey|userId/);
   for (const body of [{ ...input, cardNumber: "4111111111111111", cvv: "123" }, { ...input, contact: { ...input.contact, cardNumber: "4111111111111111" } }]) {
     const response = await call("/api/v1/checkout", ownerToken, "POST", body, { "idempotency-key": crypto.randomUUID() });

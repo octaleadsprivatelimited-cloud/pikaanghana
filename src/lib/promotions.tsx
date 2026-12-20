@@ -1,5 +1,5 @@
 import { productPath } from "./product-url";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { commerceApi } from "./commerce-api";
 import { canShowOfferOnPath, popupFrequencyAllows } from "./promotion-visibility";
@@ -105,6 +105,37 @@ export function CampaignSlot({ placement }: { placement: Banner["placement"] }) 
   const banners = config.banners.filter(item => item.enabled && item.placement === placement);
   return <>{(placement === "HOME_HERO" ? banners.slice(0, 1) : banners).map(item => <CampaignBanner item={item} modal={placement === "HOME_HERO"} key={item.id} />)}</>;
 }
+export function CampaignAnnouncement() {
+  const config = useContext(Context);
+  const pathname = useLocation({ select: location => location.pathname });
+  const item = config.announcementBars[0];
+  if (!item || !["/", "/shop"].includes(pathname)) return null;
+  return <div className="campaign-announcement" style={{ backgroundColor: item.backgroundColor, color: item.textColor }}>
+    <span>{item.message}</span>
+    {item.buttonLabel && <a href={item.buttonUrl}>{item.buttonLabel}</a>}
+  </div>;
+}
 export function recordProductSignal(productId:string,category:string){try{const ids=JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-products")||"[]") as string[],cats=JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-categories")||"[]") as string[];localStorage.setItem("pikaanghana-commerce-viewed-products",JSON.stringify([productId,...ids.filter(x=>x!==productId)].slice(0,30)));localStorage.setItem("pikaanghana-commerce-viewed-categories",JSON.stringify([category,...cats].slice(0,30)))}catch{/* Browsing signals are optional when storage is unavailable. */}}
-export function useRecommendations(limit=4){const [items,setItems]=useState<Array<{product:{id:string;slug:string;name:string;category:string;taxRate?:number;variants:Array<{price:number}>};reason:string}>>([]);useEffect(()=>{let viewedProductIds:string[]=[],categories:string[]=[];try{viewedProductIds=JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-products")||"[]");const current=window.location.pathname.match(/^\/product\/(.+)$/)?.[1];if(current&&!viewedProductIds.includes(current)){viewedProductIds=[current,...viewedProductIds];localStorage.setItem("pikaanghana-commerce-viewed-products",JSON.stringify(viewedProductIds.slice(0,30)))}categories=JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-categories")||"[]")}catch{/* Recommendations continue without local browsing history. */}commerceApi<typeof items>("/api/v1/storefront/recommendations",{method:"POST",body:JSON.stringify({viewedProductIds,cartProductIds:[],categories,limit})}).then(setItems).catch(()=>undefined)},[limit]);return useMemo(()=>items,[items])}
-export function PersonalizedRecommendations(){const items=useRecommendations(4),show=typeof window!=="undefined"&&window.location.pathname.startsWith("/product/");if(!show||!items.length)return null;return <section className="personalized-products"><small>Picked for you</small><h2>Inspired by what you viewed</h2><div>{items.map(item=><a href={productPath(item.product)} key={item.product.id}><span>{item.product.category}</span><strong>{item.product.name}</strong><small>{item.reason}</small><b>{money(priceIncludingTax(item.product.variants[0]?.price||0,item.product.taxRate))}</b></a>)}</div></section>}
+export function useRecommendations(limit = 4, cartProductIds: string[] = []) {
+  const [items, setItems] = useState<Array<{ product: { id: string; slug: string; name: string; category: string; taxRate?: number; priceIncludesTax?: boolean; variants: Array<{price: number}> }; reason: string }>>([]);
+  const cartKey = JSON.stringify([...new Set(cartProductIds)].slice(0, 20));
+  useEffect(() => {
+    let viewedProductIds: string[] = [], categories: string[] = [];
+    try {
+      viewedProductIds = JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-products") || "[]");
+      categories = JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-categories") || "[]");
+      const current = window.location.pathname.match(/^\/product\/(.+)$/)?.[1];
+      if (current && !viewedProductIds.includes(current)) {
+        viewedProductIds = [current, ...viewedProductIds].slice(0, 30);
+        localStorage.setItem("pikaanghana-commerce-viewed-products", JSON.stringify(viewedProductIds));
+      }
+    } catch { /* Recommendations remain available without local browsing history. */ }
+    let active = true;
+    void commerceApi<typeof items>("/api/v1/storefront/recommendations", {
+      method: "POST", body: JSON.stringify({ viewedProductIds, cartProductIds: JSON.parse(cartKey), categories, limit }),
+    }).then(result => { if (active) setItems(result); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [limit, cartKey]);
+  return items;
+}
+export function PersonalizedRecommendations(){const items=useRecommendations(4),show=typeof window!=="undefined"&&window.location.pathname.startsWith("/product/");if(!show||!items.length)return null;return <section className="personalized-products"><small>Picked for you</small><h2>Inspired by what you viewed</h2><div>{items.map(item=><a href={productPath(item.product)} key={item.product.id}><span>{item.product.category}</span><strong>{item.product.name}</strong><small>{item.reason}</small><b>{money(priceIncludingTax(item.product.variants[0]?.price||0, item.product.taxRate, item.product.priceIncludesTax))}</b></a>)}</div></section>}

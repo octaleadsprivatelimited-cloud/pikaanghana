@@ -1,54 +1,92 @@
-# Hostinger deployment
+# Hostinger deployment preparation
 
-Deploy the repository as a Node.js web app using GitHub, with Node 24 and the repository root as the app directory.
+Hostinger is the selected target for pikaanghana. This update prepares and tests the application locally; it does not publish code, replace a hosted website, enable Git auto-deployment or change DNS.
 
-- Install: `pnpm install --frozen-lockfile`
-- Build: `pnpm build:hostinger`
-- Entry point: `hostinger.mjs`
-- Start: `pnpm start`
-- Output directory: `.` (the entry point needs both `.output/` and `commerce-api/`)
+## Application settings
 
-The single process serves the React storefront and Express API on Hostinger's `PORT`. Do not set `VITE_COMMERCE_API_URL`: production browser requests use the same domain. The app requires a Hostinger MySQL database; Redis is optional and is not used for authentication or inventory correctness.
+Use a Hostinger Node.js application that supports the repository's Node **24.x** requirement. A static-only upload cannot run accounts, orders, refunds or the admin API.
 
-## Environment
+| Setting | Value |
+| --- | --- |
+| Repository | `octaleadsprivatelimited-cloud/pikaanghana` |
+| Branch | `codex/pikaanghana` |
+| Application directory | Repository root |
+| Package manager | pnpm, matching `package.json` |
+| Install command | `pnpm install --frozen-lockfile` |
+| Build command | `pnpm build` |
+| Start command | `pnpm start` |
+| Server entry, if requested | `hostinger.mjs` |
+| Intended public origin | `https://pikaanghana.com` |
+| Static assets | `.output/public` |
+| Server-rendering bundle | `.output/server/index.mjs` |
 
-Set these in Hostinger's environment settings, never in GitHub source:
+`pnpm build` delegates to `build:hostinger`: it installs/builds the API and builds Nitro's Node middleware with frontend-preview mode disabled. `pnpm start` sets production mode and starts the storefront, API and configured notification worker in one process. The application uses Hostinger's injected `PORT`, listens on `0.0.0.0` and binds before initializing MySQL. `/ready` stays HTTP 503 until initialization succeeds.
 
+Do not select `dist` as a static website output or run only the frontend bundle. Keep `hostinger.mjs`, `.output`, the compiled `commerce-api/dist`, Prisma migrations and the API runtime dependencies together in the application release.
+
+## Private production environment
+
+Set values in the application's private hosting settings, not Git or a public `VITE_*` variable.
+
+| Key | Configuration |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `APP_URL` | `https://pikaanghana.com` |
+| `CORS_ORIGINS` | Exact approved HTTPS storefront origins, separated by commas |
+| `USE_DATABASE` | `true` |
+| `DATABASE_URL` | Dedicated hosted MySQL connection; local Docker ports are not production credentials |
+| `JWT_SECRET` | Fresh private random secret, at least 32 characters |
+| `JWT_REFRESH_SECRET` | A separate fresh private random secret, at least 32 characters |
+| `INTEGRATION_ENCRYPTION_KEY` | Fresh private integration encryption key, at least 32 characters |
+| `PUBLIC_UPLOAD_BASE_URL` | `https://pikaanghana.com/uploads` for persistent local uploads |
+| `MEDIA_STORAGE_PROVIDER` | `local` for persistent Hostinger storage, or configured `s3` |
+| `VITE_COMMERCE_API_URL` | Empty; browsers use same-origin `/api/v1/*` |
+| `VITE_STOREFRONT_PREVIEW` | `false`; the Hostinger build explicitly sets this |
+
+The build explicitly uses `https://pikaanghana.com` for public metadata. Add `www` to CORS only if it is actually connected and approved. Keep `TRUST_PROXY` empty unless the exact trusted proxies are known; do not use a blanket trust setting. Do not set `VERCEL` or a Vercel `COMMERCE_API_URL` binding.
+
+As an alternative to a full URL, the database resolver accepts the complete set `DATABASE_HOST`, `DATABASE_USER`, `DATABASE_PASSWORD` and `DATABASE_NAME`, plus optional `DATABASE_PORT`. Use these exact names; `DB_HOST`/`DB_USER` aliases alone are not read. Hostinger's database setup can supply `DATABASE_URL` directly. Supply the database host appropriate to the application, not the local development database.
+
+Startup applies committed migrations using `prisma migrate deploy`; it never resets the database. `SEED_CATALOG` should remain unset for a real store. Its optional initial seed is limited to an empty product/order database and contains sample merchandise.
+
+Provider integration remains deferred at the user's request. Google and Firebase Phone login are prepared in source. Before enabling them, configure this store's Firebase web settings and authorized domains, keep `GOOGLE_AUTH_ENABLED` enabled as required, and explicitly set `MOBILE_OTP_ENABLED=true` only after Phone/SMS setup. Administrator sign-in still requires the verified `STORE_ADMIN_EMAIL` through Google. No bypass login is provided. Live payment, courier and email providers require the store's own configuration; production checks retain their normal restrictions. See [AUTH-AND-EMAIL.md](./AUTH-AND-EMAIL.md) for the exact configuration and 18 prepared email templates.
+
+## Uploads, backups and worker
+
+The default production upload directory is `~/.local/share/pikaanghana/<hostname>/uploads`, outside replaceable source releases. Verify that the account's storage persists there and include it with the database in backups. Override `UPLOAD_DIR` only with another verified persistent directory. A relative `uploads` directory inside a replaced release loses that protection.
+
+The optional S3-compatible adapter is documented in [README.md](./README.md). It requires a dedicated bucket, explicit credentials and a public image/CDN URL; selecting it does not create the bucket or verify connectivity. Previously published images are retained after references are removed.
+
+`hostinger.mjs` runs the notification worker in the same long-lived production process once MySQL is ready. A separate serverless scheduler is not required for this hosting path. Messages are still subject to the configured email provider and normal outbox processing.
+
+## Returns, refunds and customer/admin wiring
+
+- Customers use Account → Returns for delivered-order issues and Account → Support for payment, delivery or other problems. Guest customers can contact the configured support address. The existing no-change-of-mind restriction and consumer-rights wording remain in the policy template.
+- Staff review a request, approve it and record receipt before a return-linked refund. An approved refund amount is distinct from the whole order total. Pending/failed gateway results stay visible; only succeeded refunds count as money refunded.
+- COD reimbursement records confirm an external reimbursement already completed by staff. They do not transfer funds or create a gateway payment. Their limits exclude delivery and account for merchandise, GST, discounts and earlier records.
+- A received COD return with nothing due can be completed explicitly without a payment or zero-value reimbursement. Completed partial returns leave only unreturned purchased quantities available for another request.
+- Marketing manages coupons, scheduled announcements, offers, popups and a private subscriber export. Settings manages delivery charges, the free-delivery threshold and payment incentives.
+- The Shipping queue starts with packed orders and shows dispatch and delivery progress. Manual delivery uses the selected checkout policy and merchant-entered courier details. For Shiprocket, configure the store’s token, pickup PIN and pickup location in Integrations. Configure its callback at `https://pikaanghana.com/webhooks/delivery` and use the same dedicated security token in Shiprocket and the integration’s tracking webhook security token field.
+- Configure the store’s Cashfree integration for the intended environment and point payment/refund callbacks to `https://pikaanghana.com/webhooks/cashfree`. Payments can be reconciled from Admin → Payments. A captured prepaid order must be fully refunded before cancellation.
+- After an interrupted Cashfree order creation, use the order’s secure retry flow to recover its original gateway session before settling or cancelling it. If Shiprocket dispatch stops before AWB assignment, use the same order’s Resume dispatch action. Label generation and physical pickup are handled in Shiprocket.
+
+## Local verification before a future release
+
+```sh
+pnpm lint
+pnpm exec tsc --noEmit
+pnpm build
+pnpm --dir commerce-api test:db
+node --env-file=.env scripts/check-public-secrets.mjs
+node scripts/smoke-built-storefront.mjs
+node scripts/smoke-hostinger-startup.mjs
+pnpm test:dev
 ```
-NODE_ENV=production
-USE_DATABASE=true
-APP_URL=https://YOUR-TEMPORARY-DOMAIN
-DATABASE_URL=mysql://USER:URL_ENCODED_PASSWORD@HOST:3306/DATABASE
-JWT_SECRET=<unique random value of at least 32 characters>
-JWT_REFRESH_SECRET=<different random value of at least 32 characters>
-INTEGRATION_ENCRYPTION_KEY=<different random value of at least 32 characters>
-TRUST_PROXY=1
-```
 
-`CORS_ORIGINS` and `PUBLIC_UPLOAD_BASE_URL` default to APP_URL and APP_URL/uploads. Override only if needed. Do not copy development environment values or deploy development/demo accounts. Keep the encryption key stable across deployments so saved integration credentials remain readable.
+The database test command is for the dedicated local test database, never a production database. Local production-output smoke checks do not deploy to Hostinger or contact payment/courier services.
 
-The Hostinger entry point runs `prisma migrate deploy` before accepting requests. It applies committed migrations only; it never resets the database or uses development migrations. Keep backups before releases. Authentication failures stop startup with a sanitized error code.
+At the later deployment step, first identify the exact Hostinger website and existing content, preserve private environment keys and verify backups. Keep Git auto-deployment disconnected until publication is requested. After the release, check `/health`, `/ready`, actual product rendering, deep links, sign-in, permissions, checkout, returns/refunds, uploads and TLS on the approved domain. Domain ownership, DNS, certificates and real provider transactions have not been changed or verified by this local preparation.
 
-Alternatively, replace DATABASE_URL with all four `DATABASE_HOST`, `DATABASE_USER`, `DATABASE_PASSWORD`, and `DATABASE_NAME` fields (`DATABASE_PORT` defaults to 3306). Enter the password unchanged in the dedicated password field; the server URL-encodes it. All four fields must be supplied together and take precedence over DATABASE_URL. Use the database hostname shown by Hostinger for this hosting plan.
+## Legacy Vercel files
 
-For a new empty database, set `SEED_CATALOG=true` for its first start. This creates the initial products, coupon and role permissions only when there are no products or orders. Remove this flag after initialization. Set `STORE_ADMIN_EMAIL` to the client’s verified Google account; only that identity receives ADMIN access after verified Google sign-in. All other identities are customers. No manual role bootstrap or authenticator code is needed. The role-policy migration revokes existing sessions, clears obsolete role assignments and authenticator enrollment, and requires everyone to sign in again.
-
-## SEO and integrations
-
-`/sitemap.xml` uses APP_URL and active catalog products. `/robots.txt` points at that sitemap and excludes private/customer/admin flows. HTML includes canonical URLs, private-page noindex metadata, and product titles, descriptions, and JSON-LD. Set APP_URL to the new origin when moving to a custom domain.
-
-Customers and the sole administrator sign in only with Google through Firebase; no authenticator code is required. Email/password and mobile SMS OTP are disabled. Enable Google in Firebase Console and add the temporary Hostinger hostname under Authentication → Settings → Authorized domains. Add custom storefront hostnames there before switching domains.
-
-No Firebase project is hard-coded. Configure the client’s complete set of `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, and `FIREBASE_APP_ID`. Supply all four fields together; incomplete configuration keeps sign-in disabled. The backend returns the active public settings from `/api/v1/auth/providers`. It verifies Firebase ID tokens with the Admin SDK and requires Google as the sign-in provider. This token-verification flow does not require a service-account private key or OAuth client secret.
-
-Admin → Integrations → Authentication displays read-only deployment status. Legacy saved Google client-ID records are ignored; manage Firebase authentication in its console and the hosting configuration. Cashfree credentials remain editable in Admin → Integrations. Until Cashfree credentials are configured, online checkout is unavailable and COD remains available. Configure Cashfree signed webhooks before enabling online payments.
-
-## Order confirmation email
-
-In **Admin → Integrations → Communication → Resend**, configure an API key and a sender email on a verified Resend domain, then enable the **Live** integration. Set the legal business name, postal address, support contacts and optional GSTIN under **Store identity & branding** before accepting orders. Those details are saved with each order's confirmation; later settings changes do not rewrite an already queued message.
-
-The production Hostinger process starts the email worker automatically. It sends one confirmation for each accepted COD order or verified online payment, with items, customer and delivery details, charges and business information. Pending/failed payments do not send confirmations. The worker processes only `order.confirmed` email messages; it does not send historical SMS or unrelated queued notifications. Missing credentials or an unverified sender leave messages queued for retry. Verify delivery using a controlled order after configuring Resend; code deployment alone does not establish email delivery.
-
-## Deployment checks
-
-Check `/ready` reports `mysql` and `/api/v1/auth/providers` reports Firebase enabled for the intended project, then `/`, `/shop`, an active `/product/<id>`, `/login`, `/robots.txt`, `/sitemap.xml`, and a missing product (404). Confirm CSS/JS return 200, phone entry enforces ten digits with +91, and no frontend request points to localhost. Check browser console and Hostinger runtime logs. Verify real Google/Cashfree flows only after configuring their provider accounts.
+Vercel commands remain explicit compatibility tools in [VERCEL.md](./VERCEL.md), outside the default build and CI. Both local Vercel configuration files disable automatic Git deployments with `git.deploymentEnabled=false`. This local edit only takes effect on that service after a future push; it does not alter or remove the existing hosted preview now.

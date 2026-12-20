@@ -1,4 +1,5 @@
 import { storefrontPreview, previewData } from "./storefront-preview";
+import { workflowChangedEvent } from "../../commerce-api/src/commerce-workflow-contract";
 
 const API_URL = (
   import.meta.env.VITE_COMMERCE_API_URL ?? ""
@@ -87,21 +88,27 @@ async function commerceFetch(
   retryAfterRefresh = true,
 ) {
   const pathname = path.split("?", 1)[0];
-  const optionalSessionRequest = /^\/api\/v1\/(?:cart(?:\/|$)|checkout$|coupons\/validate$)/.test(pathname);
+  const optionalSessionRequest = /^\/api\/v1\/(?:cart(?:\/|$)|checkout(?:\/quote)?$|coupons\/validate$|payments\/providers$)/.test(pathname);
   // sessionStorage is empty in a newly opened tab, even while the secure
   // refresh cookie still represents a signed-in customer.
   if (optionalSessionRequest && !accessToken() && !guestSessionChecked)
     await refreshAccessToken();
-  const changesSessionCookie = pathname === "/api/v1/auth/google" || pathname === "/api/v1/auth/logout";
+  const changesSessionCookie = ["/api/v1/auth/google", "/api/v1/auth/mobile", "/api/v1/auth/logout"].includes(pathname);
   // Finish an older renewal before login/logout can replace its cookie. The
   // browser lock also covers other tabs; waiting here supports older browsers.
   if (changesSessionCookie && refreshInFlight)
     await refreshInFlight.catch(() => null);
   const token = accessToken();
-  const cartToken =
-    typeof window !== "undefined" && path.startsWith("/api/v1/cart")
-      ? localStorage.getItem("pikaanghana_commerce_cart_token")
-      : null;
+  let cartToken: string | null = null;
+  if (typeof window !== "undefined" && pathname.startsWith("/api/v1/cart")) {
+    try {
+      cartToken = localStorage.getItem("pikaanghana_commerce_cart_token");
+      if (!cartToken && !token && typeof crypto.randomUUID === "function") {
+        cartToken = crypto.randomUUID();
+        localStorage.setItem("pikaanghana_commerce_cart_token", cartToken);
+      }
+    } catch { /* The server supplies a token when storage is unavailable. */ }
+  }
   const request = () => fetch(`${API_URL}${path}`, {
     ...init,
     credentials: "include",
@@ -119,11 +126,13 @@ async function commerceFetch(
     ? await withSessionCookieLock(request)
     : await request();
   const nextCartToken = response.headers.get("x-cart-token");
-  if (typeof window !== "undefined" && nextCartToken)
-    localStorage.setItem("pikaanghana_commerce_cart_token", nextCartToken);
+  if (typeof window !== "undefined" && nextCartToken) {
+    try { localStorage.setItem("pikaanghana_commerce_cart_token", nextCartToken); } catch { /* The request has already completed. */ }
+  }
   const publicAuthRequest = [
     "/api/v1/auth/refresh",
     "/api/v1/auth/google",
+    "/api/v1/auth/mobile",
   ].includes(pathname);
   const sessionFailure = response.status === 401 && !publicAuthRequest &&
     ["AUTHENTICATION_REQUIRED", "INVALID_TOKEN"].includes(
@@ -154,6 +163,8 @@ export async function commerceApi<T>(path: string, init: RequestInit = {}) {
   }
   const response = await commerceFetch(path, init);
   const body = await response.json().catch(() => null);
+  if (body?.error?.code === "WORKFLOW_APPROVAL_REQUIRED" && typeof window !== "undefined")
+    window.dispatchEvent(new Event(workflowChangedEvent));
   if (!response.ok)
     throw new CommerceApiError(
       response.status,
@@ -163,7 +174,7 @@ export async function commerceApi<T>(path: string, init: RequestInit = {}) {
   return (body as ApiEnvelope<T>).data;
 }
 
-export async function commerceDownload(path: string) {
+async function fetchCommerceDownload(path: string) {
   if (storefrontPreview) throw new CommerceApiError(503, "STOREFRONT_PREVIEW", "Downloads are unavailable in this website preview.");
   const response = await commerceFetch(path);
   if (!response.ok) {
@@ -174,7 +185,23 @@ export async function commerceDownload(path: string) {
       body?.error?.message || "The file could not be downloaded",
     );
   }
-  return response.blob();
+  return response;
+}
+
+export async function commerceDownload(path: string) {
+  return (await fetchCommerceDownload(path)).blob();
+}
+
+export async function saveCommerceDownload(path: string, fallbackFilename: string) {
+  const response = await fetchCommerceDownload(path);
+  const header = response.headers.get("content-disposition") || "";
+  const filename = /filename="?([A-Za-z0-9_-]+\.pdf)"?(?:;|$)/i.exec(header)?.[1] || fallbackFilename;
+  const href = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1_000);
 }
 
 export type ApiProduct = {
@@ -195,6 +222,7 @@ export type ApiSearchSuggestion = {
   image: string | null;
   price: number;
   taxRate?: number;
+  priceIncludesTax?: boolean;
 };
 
 export function saveAccessToken(token: string) {

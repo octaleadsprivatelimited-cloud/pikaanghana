@@ -1,0 +1,1 @@
+ALTER TABLE `User` ADD COLUMN `contactMobile` VARCHAR(16) NULL;

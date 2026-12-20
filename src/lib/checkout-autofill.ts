@@ -1,4 +1,4 @@
-export type CheckoutProfile = { name: string; email: string; mobile?: string | null };
+export type CheckoutProfile = { name: string; email: string | null; contactEmail?: string | null; mobile?: string | null };
 export type SavedCheckoutAddress = {
   id: string;
   label: string;
@@ -10,6 +10,7 @@ export type SavedCheckoutAddress = {
   country: string;
   phone?: string | null;
   isDefault: boolean;
+  isBillingDefault?: boolean;
 };
 export type CheckoutContact = { name: string; email: string; phone: string };
 export type CheckoutAddress = { line1: string; line2: string; city: string; state: string; country: string };
@@ -36,7 +37,7 @@ export function checkoutAutofill(profile: CheckoutProfile, address?: SavedChecko
   return {
     contact: {
       name: profile.name.trim(),
-      email: profile.email.trim(),
+      email: (profile.contactEmail || profile.email || "").trim(),
       phone: savedCheckoutMobile(address?.phone) || savedCheckoutMobile(profile.mobile),
     },
     ...(address ? {
@@ -67,4 +68,11 @@ export function fillUntouchedFields<T extends Record<string, string>>(
 
 export function canAutofillDelivery(edited: ReadonlySet<string>) {
   return !deliveryFields.some((field) => edited.has(field));
+}
+
+export function defaultCheckoutBillingAddress(addresses: SavedCheckoutAddress[]) {
+  const match = addresses.find(address => address.isBillingDefault && address.country.toUpperCase() === "IN");
+  if (!match) return undefined;
+  const { id, line1, line2, city, state, postalCode } = match;
+  return { id, line1, line2: line2 || "", city, state, postalCode, country: "IN" };
 }

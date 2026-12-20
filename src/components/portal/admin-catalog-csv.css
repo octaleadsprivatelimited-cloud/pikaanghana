@@ -1,0 +1,10 @@
+.catalog-csv { margin-bottom: 14px; }
+.catalog-csv-content { padding: 16px; display: grid; gap: 12px; font-size: 13px; }
+.catalog-csv-content p { margin: 0; }
+.catalog-csv-content [role="alert"] { color: #8b2c34; }
+.catalog-csv-content > button { justify-self: start; }
+.catalog-csv-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.catalog-csv-actions label { display: grid; gap: 5px; min-width: 0; font-weight: 600; }
+.catalog-csv-actions input { max-width: 100%; }
+.catalog-csv-preview { margin: 0; padding: 8px 12px 8px 26px; border: 1px solid var(--line, #e0d9d1); max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
+.catalog-csv-preview li + li { margin-top: 6px; }

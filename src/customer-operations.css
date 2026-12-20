@@ -62,6 +62,41 @@
 .ops-heading > button {
   flex-shrink: 0;
 }
+.ops-return-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ops-create-return, .ops-create-return > label, .ops-create-return fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.ops-create-return > button {
+  justify-self: start;
+}
+.ops-create-return input, .ops-create-return select, .ops-create-return textarea {
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--ops-border);
+  border-radius: 7px;
+  padding: 8px;
+}
+.ops-create-return textarea {
+  resize: vertical;
+  min-height: 70px;
+}
+.ops-return-quantity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 10px;
+}
+.ops-return-quantity small {
+  display: block;
+  color: var(--ops-muted);
+}
 .ops-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

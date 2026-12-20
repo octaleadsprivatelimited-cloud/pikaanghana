@@ -46,7 +46,7 @@ try {
       "support:read",
       "support:update",
     ],
-    FINANCE: ["orders:read", "payments:read", "orders:refund", "audit:read"],
+    FINANCE: ["orders:read", "payments:read", "orders:refund", "orders:discount", "returns:read", "audit:read"],
     MARKETING: ["products:read", "marketing:update", "analytics:read"],
   };
   for (const [name, keys] of Object.entries(matrix)) {

@@ -1,0 +1,117 @@
+.admin-commerce-report {
+  margin-block-end: 18px;
+  min-width: 0;
+}
+
+.admin-commerce-report summary {
+  min-height: 44px;
+  padding: 14px 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-commerce-report summary svg {
+  display: inline-block;
+  width: 17px;
+  height: 17px;
+  margin-inline: 8px;
+  vertical-align: text-bottom;
+}
+
+.admin-commerce-report-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 0 18px 18px;
+}
+
+.admin-commerce-report-body p,
+.admin-commerce-report-filters label,
+.admin-commerce-report-counts {
+  font-size: .85rem;
+}
+
+.admin-commerce-report-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.admin-commerce-report-filters label {
+  display: grid;
+  flex: 1 1 150px;
+  min-width: 0;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.admin-commerce-report-filters :is(input, select) {
+  min-height: 44px;
+  width: 100%;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid var(--p-line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.admin-commerce-report :is(.primary, .secondary) {
+  min-height: 44px;
+}
+
+.admin-commerce-report-error {
+  color: #922620;
+}
+
+.admin-commerce-report-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.admin-commerce-report-metrics > div {
+  border: 1px solid var(--p-line);
+  border-radius: 6px;
+  padding: 9px 10px;
+  overflow-wrap: anywhere;
+}
+
+.admin-commerce-report-metrics dt {
+  font-size: .78rem;
+}
+
+.admin-commerce-report-metrics dd {
+  margin-top: 4px;
+  font-weight: 650;
+}
+
+.admin-commerce-report-counts,
+.admin-commerce-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.admin-commerce-report-counts > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-commerce-report-counts dd {
+  font-weight: 650;
+}
+
+.admin-commerce-report-table {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.admin-commerce-report-table :is(td, th) {
+  white-space: nowrap;
+}

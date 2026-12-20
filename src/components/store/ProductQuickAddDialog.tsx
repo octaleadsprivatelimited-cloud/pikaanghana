@@ -68,14 +68,14 @@ function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { pro
   return <div className="product-quick-add-body" aria-busy={pending}>
     <div className="product-quick-add-intro" data-has-photo={Boolean(photo)}>
       {photo && (failedPhotos.has(photo) ? <div className="product-quick-add-photo-fallback" role="img" aria-label="Product photo unavailable"><ImageOff aria-hidden="true" /></div> : <img src={photo} alt={chosen?.imageAlt || product.imageAlt || product.name} onError={() => setFailedPhotos(previous => new Set(previous).add(photo))} />)}
-      <div><p>{product.category}</p><Dialog.Title>{product.name}</Dialog.Title><strong>{money(priceIncludingTax(price, product.taxRate))}</strong><Dialog.Description>Choose your options before adding this piece to your bag.</Dialog.Description></div>
+      <div><p>{product.category}</p><Dialog.Title>{product.name}</Dialog.Title><strong>{money(priceIncludingTax(price, product.taxRate, product.priceIncludesTax))}</strong><Dialog.Description>Choose your options before adding this piece to your bag.</Dialog.Description></div>
     </div>
     <div className="product-quick-add-selections">
       {groups.map(group => <fieldset key={group.name} disabled={pending}>
         <legend>{group.name}{selected[group.name] && <span>{selected[group.name]}</span>}</legend>
         <div>{group.values.map(value => <button key={value} type="button" aria-pressed={selected[group.name] === value} disabled={!canChoose(group.name, value) && selected[group.name] !== value} onClick={() => choose(group.name, value)}>{value}</button>)}</div>
       </fieldset>)}
-      {groups.length === 0 && <fieldset disabled={pending}><legend>Choose an option</legend><div className="product-quick-add-variant-list">{variants.map(variant => <button key={variant.id} type="button" aria-pressed={variantId === variant.id} disabled={variant.stock < 1} onClick={() => { setVariantId(variant.id); setError(""); }}>{variantLabel(variant)} <strong>{money(priceIncludingTax(variant.price, product.taxRate))}</strong></button>)}</div></fieldset>}
+      {groups.length === 0 && <fieldset disabled={pending}><legend>Choose an option</legend><div className="product-quick-add-variant-list">{variants.map(variant => <button key={variant.id} type="button" aria-pressed={variantId === variant.id} disabled={variant.stock < 1} onClick={() => { setVariantId(variant.id); setError(""); }}>{variantLabel(variant)} <strong>{money(priceIncludingTax(variant.price, product.taxRate, product.priceIncludesTax))}</strong></button>)}</div></fieldset>}
     </div>
     <p className="product-quick-add-hint" aria-live="polite">{missing.length ? `Select ${missing.join(" and ")}.` : chosen ? available ? `${variantLabel(chosen)} · Available` : "This option is sold out. Choose another option." : "Select an available option."}</p>
     {error && <p className="product-quick-add-error" role="alert">{error}</p>}

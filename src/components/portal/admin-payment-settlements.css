@@ -1,0 +1,17 @@
+.admin-payment-settlements { min-width: 0; }
+.settlement-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.settlement-actions label, .settlement-fields label { display: grid; gap: 6px; }
+.settlement-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; border: 0; margin: 0; padding: 0; }
+.settlement-fields :where(input, select, textarea), .settlement-list-controls :where(input, select) {
+  width: 100%; min-height: 42px; border: 1px solid var(--p-line); border-radius: 6px; padding: 8px 10px; background: #fff; font: inherit;
+}
+.settlement-form, .settlement-review { min-width: 0; display: grid; gap: 12px; padding: 14px; border: 1px solid var(--p-line); border-radius: 10px; }
+.settlement-form h3, .settlement-review h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.settlement-form-lines { grid-column: 1 / -1; }
+.settlement-form-lines textarea { resize: vertical; font-family: ui-monospace, monospace; }
+.settlement-error { color: #a43131; }
+.settlement-table { max-width: 100%; overflow-x: auto; }
+.settlement-table table { width: 100%; min-width: 540px; }
+.settlement-table th[scope="row"] { overflow-wrap: anywhere; }
+.settlement-table :where(td, th) { padding: 6px 8px; text-align: left; }
+.payment-review-note { white-space: pre-wrap; overflow-wrap: anywhere; }

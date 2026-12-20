@@ -1,10 +1,11 @@
 export type VariantOption={name:string;values:string[]};
 export type Variant={id:string;sku:string;title?:string;options:Record<string,string>;price:number;mrp:number;stock:number;image?:string;imageAlt?:string};
 export type ProductType="standard"|"apparel"|"custom";
-export type Product = { id:string; slug?:string; name:string; category:string; taxRate?:number; price:number; mrp:number; badge?:string; tone:string; glyph:string;image?:string;imageAlt?:string;images?:Array<{url:string;alt:string}>;description?:string;brand?:string;specifications?:Record<string,string>;seoTitle?:string;seoDescription?:string;productType?:ProductType;options?:VariantOption[];variants?:Variant[] };
+export type Product = { id:string; slug?:string; name:string; category:string; taxRate?:number; priceIncludesTax?:boolean; price:number; mrp:number; badge?:string; tone:string; glyph:string;image?:string;imageAlt?:string;images?:Array<{url:string;alt:string}>;description?:string;brand?:string;createdAt?:string;specifications?:Record<string,string>;seoTitle?:string;seoDescription?:string;productType?:ProductType;options?:VariantOption[];variants?:Variant[];preview?:true;presentation?:import("../../commerce-api/src/product-presentation-contract").ProductPresentation;media?:Array<{url:string;alt:string;type:import("../../commerce-api/src/product-presentation-contract").ProductAssetKind;position:number;variantId?:string}> };
 export const products: Product[] = [
   {
     "id": "p1",
+    "preview": true,
     "slug": "rose-cotton-kurta-set",
     "name": "Rose Cotton Kurta Set",
     "category": "Kurtas & Sets",
@@ -163,6 +164,7 @@ export const products: Product[] = [
   },
   {
     "id": "p2",
+    "preview": true,
     "slug": "indigo-everyday-kurta",
     "name": "Indigo Everyday Kurta",
     "category": "Kurtas & Sets",
@@ -321,6 +323,7 @@ export const products: Product[] = [
   },
   {
     "id": "p3",
+    "preview": true,
     "slug": "sage-midi-dress",
     "name": "Sage Midi Dress",
     "category": "Dresses",
@@ -479,6 +482,7 @@ export const products: Product[] = [
   },
   {
     "id": "p4",
+    "preview": true,
     "slug": "blush-wrap-dress",
     "name": "Blush Wrap Dress",
     "category": "Dresses",
@@ -637,6 +641,7 @@ export const products: Product[] = [
   },
   {
     "id": "p5",
+    "preview": true,
     "slug": "sand-linen-co-ord-set",
     "name": "Sand Linen Co-ord Set",
     "category": "Co-ords",
@@ -795,6 +800,7 @@ export const products: Product[] = [
   },
   {
     "id": "p6",
+    "preview": true,
     "slug": "plum-relaxed-co-ord-set",
     "name": "Plum Relaxed Co-ord Set",
     "category": "Co-ords",
@@ -953,6 +959,7 @@ export const products: Product[] = [
   },
   {
     "id": "p7",
+    "preview": true,
     "slug": "ivory-cotton-saree",
     "name": "Ivory Cotton Saree",
     "category": "Sarees",
@@ -998,6 +1005,7 @@ export const products: Product[] = [
   },
   {
     "id": "p8",
+    "preview": true,
     "slug": "rose-festive-saree",
     "name": "Rose Festive Saree",
     "category": "Sarees",

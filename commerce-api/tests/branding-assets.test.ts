@@ -1,7 +1,7 @@
 import path from "node:path";
 import crypto from "node:crypto";
 import os from "node:os";
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, unlink } from "node:fs/promises";
 import type { Server } from "node:http";
 import sharp from "sharp";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -61,7 +61,7 @@ it("requires administrator access before processing an upload", async () => {
   expect((await upload("logo", customerToken)).status).toBe(403);
   expect(await readdir(directory)).toEqual([]);
 });
-it("publishes replacements and deletes the old upload only after all logo references are removed", async () => {
+it("publishes replacements while retaining previously published assets for shared and concurrent references", async () => {
   const first = await upload("logo"); expect(first.status).toBe(201);
   const original = first.body.data.logoUrl;
   expect(await exists(original)).toBe(true);
@@ -72,9 +72,15 @@ it("publishes replacements and deletes the old upload only after all logo refere
   expect(replacement.body.data.logoUrl).not.toBe(original);
   expect(await exists(original)).toBe(true);
   expect((await save({ ...await read(), footerLogoUrl: "" })).status).toBe(200);
-  expect(await exists(original)).toBe(false);
+  expect(await exists(original)).toBe(true);
   expect(await exists(replacement.body.data.logoUrl)).toBe(true);
-  expect((await save({ ...await read(), logoUrl: original })).status).toBe(409);
+  expect(replacement.body.data).toMatchObject({ assetCleanupPending: false, assetRetentionPolicy: "retain-published" });
+  // A retained published image can safely be selected again.
+  expect((await save({ ...await read(), logoUrl: original })).status).toBe(200);
+  await unlink(path.join(directory, path.basename(original)));
+  const missing = `${config.PUBLIC_UPLOAD_BASE_URL}/brand-${crypto.randomUUID()}.png`;
+  expect((await save({ ...await read(), logoUrl: missing })).status).toBe(409);
+  expect((await save({ ...await read(), logoUrl: replacement.body.data.logoUrl })).status).toBe(200);
   expect((await read()).logoUrl).toBe(replacement.body.data.logoUrl);
 });
 it("keeps the current logo on a corrupt upload and leaves no partial file", async () => {
@@ -83,7 +89,7 @@ it("keeps the current logo on a corrupt upload and leaves no partial file", asyn
   expect((await read()).logoUrl).toBe(before.logoUrl);
   expect(await readdir(directory)).toEqual(files);
 });
-it("keeps a product's shared image and deletes it after its last reference is removed", async () => {
+it("retains a product's shared image even when a stale instance sees no remaining reference", async () => {
   const first = await upload("footer"), original = first.body.data.footerLogoUrl;
   const product = store.listProducts()[0]!;
   const id = crypto.randomUUID();
@@ -93,11 +99,11 @@ it("keeps a product's shared image and deletes it after its last reference is re
   expect(await exists(original)).toBe(true);
   product.media = product.media.filter(media => media.id !== id);
   expect((await save(await read())).status).toBe(200);
-  expect(await exists(original)).toBe(false); expect(await exists(next.body.data.footerLogoUrl)).toBe(true);
+  expect(await exists(original)).toBe(true); expect(await exists(next.body.data.footerLogoUrl)).toBe(true);
 });
-it("updates favicon redirects and mobile manifests and retires replaced icons", async () => {
+it("updates favicon redirects and mobile manifests while retaining replaced icons", async () => {
   const first = await upload("favicon"); const next = await upload("favicon");
-  expect(first.status).toBe(201); expect(next.status).toBe(201); expect(await exists(first.body.data.faviconUrl)).toBe(false);
+  expect(first.status).toBe(201); expect(next.status).toBe(201); expect(await exists(first.body.data.faviconUrl)).toBe(true);
   const icon = await sharp(path.join(directory, path.basename(next.body.data.faviconUrl))).metadata();
   expect(icon.width).toBe(256); expect(icon.height).toBe(256);
   const redirect = await fetch(`${base}/api/v1/storefront/favicon`, { redirect: "manual" });

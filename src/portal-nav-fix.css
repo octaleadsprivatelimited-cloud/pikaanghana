@@ -595,6 +595,20 @@
   gap: 16px;
   max-width: 760px;
 }
+.account-contact-preferences fieldset { border: 0; display: grid; gap: 14px; margin: 0; min-width: 0; padding: 0; }
+.account-contact-preferences fieldset label { display: grid; gap: 6px; }
+.account-contact-preferences fieldset p { margin: 0; font-size: 12px; }
+.account-contact-preferences fieldset .account-preference-check { display: flex; align-items: center; gap: 8px; }
+.account-contact-preferences fieldset .account-preference-check input { width: auto; min-height: 0; }
+.account-contact-preferences fieldset button { justify-self: start; }
+.account-cookie-preferences { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 20px; }
+.customer-reorder-feedback { margin: 8px 0; font-size: 13px; line-height: 1.5; }
+.customer-reorder-feedback a { text-decoration: underline; }
+.admin-order-export { margin-bottom: 12px; padding: 14px; }
+.admin-order-export form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 12px; }
+.admin-order-export form p { flex: 0 0 100%; margin: 0; }
+.admin-order-export form label { display: grid; gap: 4px; }
+.admin-order-export input { min-height: 36px; border: 1px solid var(--p-line); padding: 4px 8px; }
 .account-security,
 .account-danger {
   max-width: 760px;
@@ -1118,3 +1132,48 @@
 .coupon-fields input,.coupon-fields select{box-sizing:border-box;min-width:0;max-width:100%}
 .coupon-product-picker{box-sizing:border-box;width:100%}
 @media(max-width:900px){.coupon-fields{grid-template-columns:minmax(0,1fr)}}
+
+/* Modal mobile navigation retains the desktop sidebar layout and portal theme. */
+.portal .portal-main, .portal .portal-main > main, .portal .portal-titlebar, .portal .ops-workspace, .portal .customer-service-workspace, .portal .admin-order-detail, .portal .admin-order-layout > * { min-width: 0; }
+.portal .portal-tools { position: relative; }
+.portal-search-message { position: absolute; z-index: 40; top: calc(100% + 8px); right: 0; width: min(320px, 80vw); padding: 12px; border: 1px solid var(--p-line, #ddd); border-radius: 9px; background: #fff; color: var(--p-ink, #1c0710); font-size: 12px; line-height: 1.5; box-shadow: 0 8px 25px #1c071014; }
+.portal .portal-mobile-backdrop { position: fixed; z-index: 1199; inset: 0; background: #1c071066; }
+.portal .portal-mobile-drawer { position: fixed; z-index: 1200; inset: 0 auto 0 0; display: flex; flex-direction: column; width: min(320px, 88vw); max-width: 100vw; height: 100dvh; padding: max(15px, env(safe-area-inset-top)) 12px max(15px, env(safe-area-inset-bottom)); background: #ebebeb; color: #202223; border-right: 1px solid #dfe3e8; box-shadow: 12px 0 35px #1c071033; outline: none; box-sizing: border-box; }
+.portal .portal-mobile-drawer .portal-mobile-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.portal .portal-mobile-drawer .portal-mobile-head > button { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; }
+.portal .portal-mobile-drawer .portal-mobile-head > button svg { width: 19px; height: 19px; }
+.portal .portal-mobile-drawer .portal-nav { flex: 1; min-height: 0; overflow-y: auto; }
+.portal .portal-mobile-drawer .portal-nav > a { justify-content: flex-start; min-height: 44px; }
+.portal .portal-mobile-drawer .portal-nav > a span, .portal .portal-mobile-drawer .portal-user > span { display: block; }
+.portal .portal-mobile-drawer .portal-user { justify-content: flex-start; flex-shrink: 0; }
+.portal .portal-mobile-drawer .portal-user > span { min-width: 0; overflow-wrap: anywhere; }
+.portal .portal-mobile-drawer :is(a, button):focus-visible { outline: 2px solid var(--store-accent, #622f2e); outline-offset: -2px; }
+.portal .ops-detail-card > .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 15px; padding: 11px 16px; white-space: normal; text-align: center; }
+.ops-manual-reimbursement { margin-top: 16px; min-width: 0; }
+.ops-manual-reimbursement label:not(.ops-receipt-confirmation) { display: flex; flex-direction: column; gap: 7px; font-size: 13px; line-height: 1.5; }
+.ops-manual-reimbursement :is(input:not([type="checkbox"]), textarea) { min-width: 0; width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px 12px; border: 1px solid var(--p-line, #ddd); border-radius: 7px; background: #fff; font-size: 14px; }
+.ops-manual-reimbursement textarea { min-height: 88px; resize: vertical; }
+.ops-manual-reimbursement button { min-height: 44px; white-space: normal; }
+@media(max-width:700px) {
+  .portal > .portal-desktop-sidebar { display: none; }
+  .portal .ops-detail-list > div, .portal .admin-refund-form, .portal .customer-return-form-grid { min-width: 0; }
+  .portal .ops-detail-list dd, .portal .admin-order-detail :is(p, dd, strong, b) { overflow-wrap: anywhere; }
+  .portal :is(.admin-refund-form, .customer-return-form-grid) :is(input, textarea, select) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .portal .admin-refund-mode { display: flex; flex-wrap: wrap; }
+  .portal .admin-refund-submit { white-space: normal; min-height: 44px; }
+}
+.portal .recorded-cod-reimbursement { padding: 16px; margin: 16px 0; border: 1px solid var(--border, #d8d4cd); border-radius: 10px; background: #f6f3ed; overflow-wrap: anywhere; }
+.portal .recorded-cod-reimbursement > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; }
+.portal .recorded-cod-reimbursement p, .portal .recorded-cod-reimbursement small { font-size: 12px; line-height: 1.6; margin: 6px 0 0; color: #5d5655; }
+.email-template-workspace { margin: 20px 0; min-width: 0; padding-bottom: 20px; }
+.email-template-workspace .panel-head h2 { display: flex; align-items: center; gap: 8px; }
+.email-template-workspace .panel-head h2 svg { width: 18px; }
+.email-template-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 14px; padding: 0 20px 16px; }
+.email-template-controls label { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: min(220px, 100%); font-size: 12px; }
+.email-template-controls select { min-height: 44px; border: 1px solid #d9d1ce; border-radius: 7px; padding: 10px; background: #fff; width: 100%; font-size: 14px; }
+.email-template-summary { margin: 0 20px 16px; overflow-wrap: anywhere; }
+.email-template-summary p, .email-template-summary small { font-size: 12px; line-height: 1.7; color: #70676a; }
+.email-template-workspace iframe { width: calc(100% - 40px); margin: 0 20px; height: 650px; display: block; border: 1px solid #ded6d2; border-radius: 8px; background: #f4f0e8; }
+.email-template-text { padding: 20px; margin: 0 20px; white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f0e8; border-radius: 8px; max-height: 650px; overflow: auto; font-size: 13px; line-height: 1.7; }
+.email-template-fields { margin: 16px 20px 0; font-size: 12px; overflow-wrap: anywhere; }
+.email-template-fields summary { cursor: pointer; min-height: 35px; }

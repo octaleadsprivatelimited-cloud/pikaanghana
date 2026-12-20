@@ -17,8 +17,25 @@ const schema = z.object({
   FIREBASE_API_KEY: z.string().optional(),
   FIREBASE_AUTH_DOMAIN: z.string().optional(),
   FIREBASE_APP_ID: z.string().optional(),
+  GOOGLE_AUTH_ENABLED: z.enum(["true", "false"]).optional(),
+  MOBILE_OTP_ENABLED: z.enum(["true", "false"]).optional(),
+  LOCAL_SETTLEMENT_INBOX: z.string().trim().min(1).max(1000).optional(),
+  LOCAL_SETTLEMENT_POLL_SECONDS: z.coerce.number().int().min(5).max(3600).optional(),
+  LOCAL_STAFF_ACCESS: z.enum(["true", "false"]).optional(),
   UPLOAD_DIR: z.string().default("uploads"),
-  PUBLIC_UPLOAD_BASE_URL: z.string().url().default("http://localhost:4020/uploads"),
+  PUBLIC_UPLOAD_BASE_URL: z.string().url().refine(value => {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
+  }).default("http://localhost:4020/uploads"),
+  MEDIA_STORAGE_PROVIDER: z.enum(["local", "s3"]).optional(),
+  S3_ENDPOINT: z.string().optional(),
+  S3_ACCESS_KEY: z.string().optional(),
+  S3_SECRET_KEY: z.string().optional(),
+  S3_SESSION_TOKEN: z.string().optional(),
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().optional(),
+  S3_KEY_PREFIX: z.string().optional(),
+  VERCEL: z.string().optional(),
 });
 export type AppConfig = z.infer<typeof schema>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {

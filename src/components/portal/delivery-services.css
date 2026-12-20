@@ -1,0 +1,18 @@
+.delivery-config, .delivery-config-group {
+  margin-block: .8rem;
+  border: 1px solid var(--line, #dfd5cf);
+  border-radius: .5rem;
+  padding: .75rem;
+}
+.delivery-config summary, .delivery-ops-panel summary { cursor: pointer; font-weight: 650; }
+.delivery-config fieldset { border: none; padding: 0; min-width: 0; }
+.delivery-config-group section { margin-block: .7rem; border-top: 1px solid var(--line, #dfd5cf); padding-block: .65rem; }
+.delivery-config label, .delivery-ops-panel label { display: block; line-height: 1.5; }
+.delivery-config input:not([type=checkbox]), .delivery-config select, .delivery-ops-panel input:not([type=checkbox]), .delivery-ops-panel select {
+  display: block; width: 100%; min-width: 0; margin-top: .25rem; padding: .5rem; border: 1px solid var(--line, #dfd5cf); border-radius: .3rem;
+}
+.delivery-ops-panel { padding: 1rem; }
+.delivery-ops-panel details, .delivery-ops-panel form { width: 100%; margin-block: .5rem; }
+.delivery-ops-panel li { margin-block: .45rem; }
+.delivery-config .form-row, .delivery-ops-panel .form-row { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .6rem; }
+.delivery-config-group .secondary, .delivery-ops-panel .secondary { margin-block: .4rem; }

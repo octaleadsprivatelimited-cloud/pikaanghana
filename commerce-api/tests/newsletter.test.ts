@@ -38,7 +38,8 @@ async function start(persistence?: PrismaPersistence | null, production = false)
         method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      return { status: response.status, body: await response.json() as any, headers: response.headers };
+      const responseBody = response.headers.get("content-type")?.includes("text/csv") ? await response.text() : await response.json();
+      return { status: response.status, body: responseBody, headers: response.headers };
     },
   };
 }
@@ -101,6 +102,20 @@ describe("newsletter consent and privacy", () => {
     for (let i = 0; i < 8; i++) expect((await request("/api/v1/newsletter/subscriptions", "POST", { email: "limited@example.com", consent: true })).status).toBe(200);
     const limited = await request("/api/v1/newsletter/subscriptions", "POST", { email: "limited@example.com", consent: true });
     expect(limited.status).toBe(429); expect(limited.headers.get("retry-after")).toBeTruthy();
+  });
+
+  it("exports only matching newsletter consent records to permitted staff", async () => {
+    const { request, adminToken, customerToken } = await start();
+    await request("/api/v1/newsletter/subscriptions", "POST", { email: "+test@newsletter.example", consent: true });
+    await request("/api/v1/newsletter/subscriptions", "POST", { email: "second@example.com", consent: true });
+    const path = "/api/v1/admin/newsletter/export?search=newsletter.example";
+    expect((await request(path)).status).toBe(401);
+    expect((await request(path, "GET", undefined, customerToken)).status).toBe(403);
+    const result = await request(path, "GET", undefined, adminToken);
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toBe("private, no-store");
+    expect(result.headers.get("content-disposition")).toContain("pikaanghana-newsletter.csv");
+    expect(result.body).toMatch(/^Email,Source,Consent recorded \(UTC\)\r\n"'\+test@newsletter\.example","homepage","\d{4}-[^\r\n]+"\r\n$/);
   });
 });
 

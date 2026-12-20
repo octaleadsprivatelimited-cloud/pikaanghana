@@ -58,6 +58,7 @@ async function workers() {
     refreshOrderByNumber: async (store: CommerceStore, number: string) => cacheOrder(store, orders.find(order => order.number === number)),
     refreshOrder: async (store: CommerceStore, id: string) => cacheOrder(store, orders.find(order => order.id === id)),
     readCustomerOrders: async (userId: string) => structuredClone(orders.filter(order => order.userId === userId)),
+    readReturnSelectionsForOrders: async () => [],
     trackingDetails: async () => null,
     createPaymentAttempt: vi.fn(async (orderId: string, provider: string, externalId: string, amount: number) => {
       const order = orders.find(candidate => candidate.id === orderId)!;
@@ -133,7 +134,7 @@ describe("request-local durable storefront reads", () => {
     const quote = await first("/api/v1/checkout/quote", "POST", input);
     expect(quote.status).toBe(200); expect(quote.body.data.subtotal).toBe(1000);
     expect(quote.body.data).not.toHaveProperty("inventory");
-    const checkout = { ...input, expectedTotal: quote.body.data.total, contact: { name: "Test Buyer", email: "local-buyer@example.com", phone: "9876543210" }, shippingAddress: { line1: "10 Test Street", city: "Hyderabad", state: "Telangana", country: "IN" } };
+    const checkout = { acceptedTerms: "2026-12-07", ...input, expectedTotal: quote.body.data.total, contact: { name: "Test Buyer", email: "local-buyer@example.com", phone: "9876543210" }, shippingAddress: { line1: "10 Test Street", city: "Hyderabad", state: "Telangana", country: "IN" } };
     const accepted = await Promise.all([first("/api/v1/checkout", "POST", checkout), second("/api/v1/checkout", "POST", checkout)]);
     expect(accepted.map(result => result.status)).toEqual([201, 201]);
     expect(new Set(orders.map(order => order.number)).size).toBe(2);
@@ -143,7 +144,7 @@ describe("request-local durable storefront reads", () => {
   it("finds a new order on another worker for secure payment retry, contact tracking, account history and private invoice", async () => {
     const { database, first, second, stores, persistence } = await workers();
     const variantId = database.listProducts()[0]!.variants[0]!.id;
-    const checkout = { lines: [{ variantId, quantity: 1 }], postalCode: "500081", paymentProvider: "development", contact: { name: "Test Buyer", email: "worker-buyer@example.com", phone: "9876543210" }, shippingAddress: { line1: "10 Test Street", city: "Hyderabad", state: "Telangana", country: "IN" } };
+    const checkout = { acceptedTerms: "2026-12-07", lines: [{ variantId, quantity: 1 }], postalCode: "500081", paymentProvider: "development", contact: { name: "Test Buyer", email: "worker-buyer@example.com", phone: "9876543210" }, shippingAddress: { line1: "10 Test Street", city: "Hyderabad", state: "Telangana", country: "IN" } };
     const created = await first("/api/v1/checkout", "POST", checkout, true);
     expect(created.status).toBe(201);
     const { order, paymentAttemptToken } = created.body.data;
@@ -168,7 +169,7 @@ describe("request-local durable storefront reads", () => {
   it("replays persisted checkout keys across workers and retains body-conflict checks after a competing acceptance", async () => {
     const { database, first, second, orders, persistence } = await workers();
     const variantId = database.listProducts()[0]!.variants[0]!.id;
-    const checkout = { lines: [{ variantId, quantity: 1 }], postalCode: "500081", paymentProvider: "cod", contact: { name: "Test Buyer", email: "idempotent@example.com", phone: "9876543210" }, shippingAddress: { line1: "10 Test Street", city: "Hyderabad", state: "Telangana", country: "IN" } };
+    const checkout = { acceptedTerms: "2026-12-07", lines: [{ variantId, quantity: 1 }], postalCode: "500081", paymentProvider: "cod", contact: { name: "Test Buyer", email: "idempotent@example.com", phone: "9876543210" }, shippingAddress: { line1: "10 Test Street", city: "Hyderabad", state: "Telangana", country: "IN" } };
     const headers = { "idempotency-key": crypto.randomUUID() };
     persistence.saveOrderAndReservations.mockImplementation(async order => {
       const prefix = order.idempotencyKey.split(".")[0]!;

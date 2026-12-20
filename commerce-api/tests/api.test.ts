@@ -64,7 +64,7 @@ beforeAll(async () => {
     googleVerifier: async () => ({
       sub: `google-${googleEmail}`,
       email: googleEmail,
-      email_verified: true,
+      email_verified: true, auth_time: Math.floor(Date.now() / 1000),
       name: "Google Customer",
       aud: config.FIREBASE_PROJECT_ID || "test-commerce",
       iss: "https://accounts.google.com",
@@ -382,8 +382,9 @@ describe("commerce API", () => {
       { method: "DELETE", headers: { authorization: `Bearer ${adminToken}` } },
     );
     expect(removed.status).toBe(200);
-    await expect(stat(mainPath)).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(stat(thumbnailPath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(removed.body.data).toMatchObject({ assetRetained: true, assetRetentionPolicy: "retain-published" });
+    await expect(stat(mainPath)).resolves.toBeDefined();
+    await expect(stat(thumbnailPath)).resolves.toBeDefined();
 
     const bad = new FormData();
     bad.append(
@@ -694,6 +695,7 @@ describe("commerce API", () => {
       findAuthUser: async ({ id }: { id: string }) => rollbackStore.users.get(id),
       connect: async () => undefined,
       hydrate: async (target: CommerceStore) => seedStore(target),
+      refreshAdminProduct: async (target: CommerceStore, id: string) => target.getProduct(id),
       saveProduct: async () => {
         throw failure;
       },
@@ -902,7 +904,7 @@ describe("commerce API", () => {
         "idempotency-key": key,
       },
       body: JSON.stringify({
-        lines: [{ variantId: variant.id, quantity }],
+        acceptedTerms: "2026-12-07", lines: [{ variantId: variant.id, quantity }],
         postalCode: "500081",
         contact: {
           name: "Test Customer",
@@ -1015,7 +1017,7 @@ describe("commerce API", () => {
     const product = store.listProducts().find((x) => x.status === "ACTIVE")!,
       variant = product.variants[0]!,
       payload = {
-        lines: [{ variantId: variant.id, quantity: 2 }],
+        acceptedTerms: "2026-12-07", lines: [{ variantId: variant.id, quantity: 2 }],
         postalCode: "500081",
         contact: {
           name: "Test Customer",
@@ -1157,7 +1159,7 @@ describe("commerce API", () => {
         method: "POST",
         headers: { "idempotency-key": `checkout-${crypto.randomUUID()}` },
         body: JSON.stringify({
-          lines: [{ variantId: variant.id, quantity: 1 }],
+          acceptedTerms: "2026-12-07", lines: [{ variantId: variant.id, quantity: 1 }],
           postalCode: "500081",
           contact: {
             name: "Test Customer",
@@ -1191,6 +1193,7 @@ describe("commerce API", () => {
         method: "POST",
         headers: { "idempotency-key": `checkout-${crypto.randomUUID()}` },
         body: JSON.stringify({
+          acceptedTerms: "2026-12-07",
           lines: [
             { variantId: available.id, quantity: 1 },
             { variantId: unavailable.id, quantity: 1 },
@@ -1445,7 +1448,7 @@ describe("commerce API", () => {
       method: "POST",
       headers: { "idempotency-key": `checkout-${crypto.randomUUID()}` },
       body: JSON.stringify({
-        lines: [{ variantId: pendingVariant.id, quantity: 1 }],
+        acceptedTerms: "2026-12-07", lines: [{ variantId: pendingVariant.id, quantity: 1 }],
         postalCode: "500081",
         contact: {
           name: "Pending Customer",
@@ -2052,6 +2055,8 @@ describe("commerce API", () => {
       "REPEAT",
       "HIGH_VALUE",
       "AT_RISK",
+      "INACTIVE",
+      "ABANDONED_CART",
     ]);
 
     const returnDetail = await request("/api/v1/admin/returns/bulk-return-104", {
@@ -2295,7 +2300,7 @@ describe("commerce API", () => {
         })
       ).status,
     ).toBe(401);
-    const blockedCustomer = await googleLogin(customer.email);
+    const blockedCustomer = await googleLogin(customer.email!);
     expect(blockedCustomer.status).toBe(403);
     const googleCustomer = store.findUser("google.customer@example.com")!;
     await request(`/api/v1/admin/customers/${googleCustomer.id}`, {
@@ -2327,7 +2332,7 @@ describe("commerce API", () => {
         })
       ).status,
     ).toBe(401);
-    const relogin = await googleLogin(customer.email);
+    const relogin = await googleLogin(customer.email!);
     expect(relogin.status).toBe(200);
     expect(
       (
@@ -2363,7 +2368,7 @@ describe("commerce API", () => {
       body: JSON.stringify({ confirmation: "DELETE" }),
     });
     expect(withoutReauthentication.status).toBe(400);
-    googleEmail = customer.email;
+    googleEmail = customer.email!;
     const deleted = await request("/api/v1/account", {
       method: "DELETE",
       headers: { authorization: `Bearer ${customerToken}` },

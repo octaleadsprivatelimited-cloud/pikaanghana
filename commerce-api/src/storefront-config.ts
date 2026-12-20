@@ -1,11 +1,21 @@
 import { z } from "zod";
 import { additionalAnnouncement } from "./delivery-policy.js";
+import { configuredDeliverySchema } from "./delivery-services.js";
 
 const optionalUrl = z.union([
   z.string().url().max(1000).refine(value => /^https?:\/\//i.test(value), "Use an HTTP or HTTPS image URL"),
   z.string().regex(/^\/(?!\/).*/).max(1000),
   z.literal(""),
 ]);
+
+const manualZoneSchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  postalPrefix: z.string().trim().regex(/^[1-9]\d{1,5}$/, "Enter the first 2–6 digits of an Indian PIN code"),
+  deliveryCharge: z.number().min(0).max(100000).multipleOf(0.01),
+  deliveryMinDays: z.number().int().min(1).max(60),
+  deliveryMaxDays: z.number().int().min(1).max(60),
+  acceptsCod: z.boolean(),
+}).strict().refine(zone => zone.deliveryMaxDays >= zone.deliveryMinDays, { path: ["deliveryMaxDays"], message: "Latest day must be on or after the earliest day" });
 
 export const storefrontConfigSchema = z.object({
   storeName: z.string().trim().min(2).max(100),
@@ -19,35 +29,51 @@ export const storefrontConfigSchema = z.object({
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  weightUnit: z.enum(["g", "kg"]).default("g"),
   currency: z.string().regex(/^[A-Z]{3}$/),
   locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/),
   supportEmail: z.union([z.string().email().max(254), z.literal("")]).default(""),
   supportPhone: z.string().trim().max(30).default(""),
+  supportWhatsApp: z.union([z.string().trim().regex(/^\+[1-9]\d{7,14}$/), z.literal("")]).default(""),
+  requireCheckoutAccount: z.boolean().default(false),
   freeShippingThreshold: z.number().min(0).max(100000000).multipleOf(0.01).default(999),
   manualDeliveryEnabled: z.boolean().default(false),
+  manualDeliveryZones: z.array(manualZoneSchema).max(30).default([]).refine(zones => new Set(zones.map(zone => zone.postalPrefix)).size === zones.length, "Use a different PIN prefix for each delivery zone"),
+  manualDeliveryZonesOnly: z.boolean().default(false),
+  configuredDelivery: configuredDeliverySchema.optional(),
   codEnabled: z.boolean().default(true),
+  codFee: z.number().min(0).max(100000).multipleOf(0.01).default(0),
+  requireCodConfirmation: z.boolean().default(false),
+  manualBankTransferEnabled: z.boolean().default(false),
+  manualBankInstructions: z.string().trim().max(500).default(""),
   onlinePaymentDiscountEnabled: z.boolean().default(false),
   onlinePaymentDiscountType: z.enum(["PERCENTAGE", "FIXED_AMOUNT"]).default("PERCENTAGE"),
   onlinePaymentDiscountValue: z.number().min(0).max(100000).multipleOf(0.01).default(0),
   deliveryCharge: z.number().min(0).max(100000).multipleOf(0.01).default(59),
   deliveryMinDays: z.number().int().min(1).max(60).default(3),
   deliveryMaxDays: z.number().int().min(1).max(60).default(6),
+  returnRequestWindowDays: z.number().int().min(0).max(365).default(0),
   announcement: z.string().trim().max(180).default("").transform(additionalAnnouncement),
   footerTagline: z.string().trim().max(240).default(""),
   seoTitle: z.string().trim().max(70).default(""),
   seoDescription: z.string().trim().max(170).default(""),
   primaryDomain: z.string().trim().toLowerCase().max(253).refine(value => !value || /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value), "Enter a valid hostname").default(""),
 }).refine(value => value.deliveryMaxDays >= value.deliveryMinDays, { path: ["deliveryMaxDays"], message: "Latest delivery day must be on or after the earliest day" })
+  .refine(value => !value.manualDeliveryZonesOnly || value.manualDeliveryZones.length > 0, { path: ["manualDeliveryZones"], message: "Add at least one delivery zone or use the default delivery rate for other PIN codes" })
   .refine(value => value.onlinePaymentDiscountType !== "PERCENTAGE" || value.onlinePaymentDiscountValue <= 100, { path: ["onlinePaymentDiscountValue"], message: "Percentage discount cannot exceed 100%" });
 
 export type StorefrontConfig = z.infer<typeof storefrontConfigSchema>;
 
 export const defaultStorefrontConfig: StorefrontConfig = {
-  storeName: "pikaanghana", legalName: "", businessGstin:"", businessAddress:"", logoUrl: "/favicon.svg", footerLogoUrl: "", faviconUrl: "/favicon.svg", analyticsPromptEnabled: false,
+  weightUnit: "g",
+  storeName: "pikaanghana", legalName: "", businessGstin:"", businessAddress:"", logoUrl: "", footerLogoUrl: "", faviconUrl: "/favicon.svg", analyticsPromptEnabled: false,
   primaryColor: "#1C0710", accentColor: "#622F2E", backgroundColor: "#F4F0E8",
   currency: "INR", locale: "en-IN", supportEmail: "support@pikaanghana.com",
-  supportPhone: "", freeShippingThreshold: 999, manualDeliveryEnabled: false, deliveryCharge: 59, deliveryMinDays: 3, deliveryMaxDays: 6, announcement: "",
-  codEnabled: true, onlinePaymentDiscountEnabled: false, onlinePaymentDiscountType: "PERCENTAGE", onlinePaymentDiscountValue: 0,
+  supportPhone: "", supportWhatsApp: "", requireCheckoutAccount: false, freeShippingThreshold: 999, manualDeliveryEnabled: false, deliveryCharge: 59, deliveryMinDays: 3, deliveryMaxDays: 6, announcement: "",
+  manualDeliveryZones: [], manualDeliveryZonesOnly: false,
+  returnRequestWindowDays: 0,
+  codEnabled: true, codFee: 0, requireCodConfirmation: false, manualBankTransferEnabled: false, manualBankInstructions: "",
+  onlinePaymentDiscountEnabled: false, onlinePaymentDiscountType: "PERCENTAGE", onlinePaymentDiscountValue: 0,
   footerTagline: "Thoughtful clothing for everyday moments.", seoTitle: "pikaanghana | Women's Clothing",
   seoDescription: "Shop kurtas, sarees, dresses and co-ord sets at pikaanghana. Find your everyday style.", primaryDomain: "pikaanghana.com",
 };

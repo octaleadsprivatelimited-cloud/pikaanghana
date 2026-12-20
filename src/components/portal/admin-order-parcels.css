@@ -1,0 +1,11 @@
+.admin-order-parcels{margin-block:16px;padding:12px;border:1px solid var(--p-line);border-radius:8px;display:grid;gap:12px;min-width:0}
+.admin-order-parcels header,.admin-order-parcels h3,.parcel-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.admin-order-parcels header{justify-content:space-between}
+.admin-order-parcels h3 svg{width:16px}
+.admin-order-parcels article{padding:10px;min-width:0;overflow-wrap:anywhere;border:1px solid var(--p-line);border-radius:6px}
+.admin-order-parcels article ul{margin:.35em 0 .6em;padding-inline-start:1.2em;list-style:disc}
+.admin-order-parcels fieldset{display:grid;gap:8px;padding:10px;min-width:0}
+.admin-order-parcels label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;overflow-wrap:anywhere}
+.admin-order-parcels input{width:100%;min-width:0;min-height:42px;padding:6px;border:1px solid var(--p-line);border-radius:4px}
+.admin-order-parcels button{max-width:100%;min-height:40px;justify-self:start}
+@media(max-width:480px){.admin-order-parcels label{grid-template-columns:minmax(0,1fr)}.admin-order-parcels button{min-height:44px}}

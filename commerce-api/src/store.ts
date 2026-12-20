@@ -1,11 +1,16 @@
 import crypto from "node:crypto";
 import { AppError } from "./errors.js";
+import { refundMinorUnits, requireRefundAmount } from "./refund-amounts.js";
 import { assertOrderTransition } from "./order-state.js";
+import type { CampaignAttribution } from "./local-campaigns-contract.js";
+import { manualReimbursementSource, newReimbursement, noReimbursementCompletions, noReimbursementCompletionSource, orderReimbursementSummary, reimbursementRecords, validateNoReimbursementCompletion, validateReimbursement, type ManualReimbursementInput, type NoReimbursementCompletionInput } from "./manual-reimbursements.js";
 export type StoredUser = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   mobile?: string;
+  contactMobile?: string | null;
+  contactEmail?: string | null;
   role: string;
   permissions: string[];
   totpSecretEncrypted?: string;
@@ -14,6 +19,10 @@ export type StoredUser = {
   note?: string;
   marketingConsent?: boolean;
   marketingConsentUpdatedAt?: string;
+  smsMarketingConsent?: boolean;
+  smsMarketingConsentUpdatedAt?: string;
+  profileImage?: string | null;
+  customerMetafields?: Record<string, string>;
   disabledAt?: string;
   authVersion?: number;
   createdAt?: string;
@@ -30,8 +39,13 @@ export type StoredVariant = {
   reserved: number;
   attributes: Record<string, string>;
   weightGrams: number;
+  barcode?: string | null;
+  dimensions?: { lengthMm: number; widthMm: number; heightMm: number } | null;
+  unitCost?: number | null;
+  lowStockAt?: number;
+  inventoryVersion?: number;
 };
-export type StoredProduct = {
+export type StoredProduct = import("./product-presentation-contract.js").ProductPresentationFields & {
   id: string;
   name: string;
   slug: string;
@@ -44,12 +58,12 @@ export type StoredProduct = {
   specifications: Record<string, string>;
   seoTitle?: string;
   seoDescription?: string;
-  media: Array<{ id: string; url: string; alt: string; type: "IMAGE" | "VIDEO"; position: number; variantId?: string }>;
+  media: Array<{ id: string; url: string; alt: string; type: import("./product-presentation-contract.js").ProductAssetKind; position: number; variantId?: string }>;
   variants: StoredVariant[];
   createdAt: string;
   updatedAt: string;
 };
-export type StoredShippingSelection = {
+export type StoredShippingSelection = import("./delivery-service-contract.js").DeliveryRateExtras & {
   provider: string;
   service: string;
   label: string;
@@ -79,6 +93,8 @@ export type StoredShipment = {
   trackingUrl?: string;
   status: string;
   createdAt: string;
+  codExpectedMinor?: number;
+  items?: Array<{ orderItemId: string; name: string; sku: string; quantity: number }>;
   events: Array<{
     status: string;
     location?: string;
@@ -101,8 +117,11 @@ export type StoredOrder = {
   id: string;
   number: string;
   userId?: string;
+  couponCode?: string;
   status: string;
+  workspace?: import("./order-workspace.js").OrderWorkspace;
   lines: Array<{
+    orderItemId?: string;
     variantId: string;
     name: string;
     sku: string;
@@ -119,7 +138,11 @@ export type StoredOrder = {
   trackingVerificationHash?: string;
   shippingSelection?: StoredShippingSelection;
   shipment?: StoredShipment;
+  parcels?: StoredShipment[];
   invoiceSnapshot?: {
+    campaign?: CampaignAttribution;
+    redacted?: boolean;
+    returnRequestWindowDays?: number;
     contact?: { name?: string; email?: string; phone?: string };
     shipping?: {
       line1?: string;
@@ -129,10 +152,29 @@ export type StoredOrder = {
       postalCode?: string;
       country?: string;
     };
+    billing?: {
+      line1?: string;
+      line2?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+      country?: string;
+    };
     gstin?: string;
+    gst?: import("./gst-contract.js").GstSnapshot;
+    invoiceIdentity?: import("./gst-contract.js").FiscalIdentity;
+    deliveryInstructions?: string;
+    termsAccepted?: { version: string; at: string };
     paymentMethod?: string;
-    discounts?: { coupon: number; couponFreeShipping?: boolean; onlinePayment: number; onlineOffer?: { type: "PERCENTAGE" | "FIXED_AMOUNT"; value: number } };
+    giftCard?: { id: string; suffix: string; amountMinor: number };
+    codFee?: number;
+    codConfirmationRequired?: boolean;
+    codConfirmation?: { at: string; method: string };
+    manualPaymentInstructions?: string;
+    shippingWeightGrams?: number;
+    discounts?: { coupon: number; couponFreeShipping?: boolean; couponCombinesWithOnlineOffer?: boolean; onlinePayment: number; onlineOffer?: { type: "PERCENTAGE" | "FIXED_AMOUNT"; value: number }; automatic?: import("./automatic-discounts.js").AutomaticDiscount | null; automaticShippingBasis?: number };
     shippingSelection?: StoredShippingSelection;
+    manualReimbursement?: ReturnType<typeof orderReimbursementSummary>;
   };
   payment?: StoredPayment | null;
   inventoryState?: "RESERVED" | "COMMITTED" | "RELEASED";
@@ -142,6 +184,7 @@ export type StoredOrder = {
     at: string;
     actor?: string;
     source?: string;
+    metadata?: Record<string, unknown>;
   }>;
   createdAt: string;
 };
@@ -156,34 +199,41 @@ export type StoredIntegration = {
   publicConfig: Record<string, unknown>;
   updatedAt: string;
 };
+export type StoredCoupon = {
+  code: string;
+  type: "PERCENTAGE" | "FIXED_AMOUNT" | "FREE_SHIPPING" | "BUY_X_GET_Y";
+  value: number;
+  minimumSpend: number;
+  minimumQuantity?: number;
+  maximumDiscount?: number;
+  startsAt: number;
+  endsAt: number;
+  enabled: boolean;
+  usageLimit?: number;
+  perUserLimit: number;
+  used: number;
+  appliesTo?: "ALL_PRODUCTS" | "SELECTED_PRODUCTS" | "SELECTED_COLLECTIONS";
+  productIds?: string[];
+  collectionIds?: string[];
+  customerIds?: string[];
+  customerTags?: string[];
+  firstOrderOnly?: boolean;
+  combinesWithOnlineOffer?: boolean;
+  buyQuantity?: number;
+  rewardQuantity?: number;
+  rewardCycleLimit?: number;
+};
 export class CommerceStore {
   users = new Map<string, StoredUser>();
   products = new Map<string, StoredProduct>();
   orders = new Map<string, StoredOrder>();
   integrations = new Map<string, StoredIntegration>();
   webhookIds = new Set<string>();
-  sessions = new Map<string, { userId: string; expiresAt: number }>();
+  sessions = new Map<string, { userId: string; expiresAt: number; familyId?: string; device?: string }>();
   auditLogs: Array<Record<string, unknown>> = [];
   carts = new Map<string, Map<string, number>>();
   wishlists = new Map<string, Set<string>>();
-  coupons = new Map<
-    string,
-    {
-      code: string;
-      type: "PERCENTAGE" | "FIXED_AMOUNT" | "FREE_SHIPPING";
-      value: number;
-      minimumSpend: number;
-      maximumDiscount?: number;
-      startsAt: number;
-      endsAt: number;
-      enabled: boolean;
-      usageLimit?: number;
-      perUserLimit: number;
-      used: number;
-      appliesTo?: "ALL_PRODUCTS" | "SELECTED_PRODUCTS";
-      productIds?: string[];
-    }
-  >();
+  coupons = new Map<string, StoredCoupon>();
   returns = new Map<
     string,
     {
@@ -191,6 +241,8 @@ export class CommerceStore {
       orderId: string;
       userId?: string;
       reason: string;
+      reasonCode?: string | null;
+      reasonLabel?: string | null;
       notes?: string;
       status: string;
       createdAt: string;
@@ -220,21 +272,24 @@ export class CommerceStore {
       createdAt: string;
     }>
   >();
-  findUser(email: string) {
+  findUser(email: string | null) {
+    if (!email) return undefined;
     return [...this.users.values()].find(
-      (x) => x.email.toLowerCase() === email.toLowerCase(),
+      (x) => x.email?.toLowerCase() === email.toLowerCase(),
     );
   }
   findUserByMobile(mobile:string){return [...this.users.values()].find(user=>user.mobile===mobile)}
-  createUser(input: Omit<StoredUser, "id">) {
+  createUser<T extends Omit<StoredUser, "id">>(input: T) {
     if (this.findUser(input.email))
       throw new AppError(
         409,
         "EMAIL_EXISTS",
         "An account already exists for this email",
       );
+    if (input.mobile && this.findUserByMobile(input.mobile))
+      throw new AppError(409, "MOBILE_EXISTS", "An account already exists for this mobile number");
     const now = new Date().toISOString();
-    const user: StoredUser = {
+    const user: StoredUser & Pick<T, "email"> = {
       ...input,
       tags: input.tags || [],
       marketingConsent: input.marketingConsent || false,
@@ -260,6 +315,7 @@ export class CommerceStore {
   ) {
     const variantIds = new Set<string>();
     const skus = new Set<string>();
+    const barcodes = new Set<string>();
     for (const variant of input.variants) {
       const normalizedSku = variant.sku.trim().toLowerCase();
       if (variantIds.has(variant.id) || skus.has(normalizedSku))
@@ -270,6 +326,12 @@ export class CommerceStore {
         );
       variantIds.add(variant.id);
       skus.add(normalizedSku);
+      if (variant.barcode) {
+        const barcode = variant.barcode.toLowerCase();
+        if (barcodes.has(barcode) || [...this.products.values()].some(product => product.id !== id && product.variants.some(candidate => candidate.barcode?.toLowerCase() === barcode)))
+          throw new AppError(409, "BARCODE_EXISTS", "Each variant barcode must be unique");
+        barcodes.add(barcode);
+      }
       const idOwner = [...this.products.values()].find(
         (product) =>
           product.id !== id &&
@@ -356,12 +418,13 @@ export class CommerceStore {
   }
   createOrder(
     order: Omit<StoredOrder, "id" | "number" | "createdAt" | "history">,
+    prefix = "PG",
   ) {
     const createdAt = new Date().toISOString(), id = crypto.randomUUID();
     const result = {
       ...order,
       id,
-      number: `PG-${id.replaceAll("-", "").slice(0, 20).toUpperCase()}`,
+      number: `${prefix}-${id.replaceAll("-", "").slice(0, 20).toUpperCase()}`,
       createdAt,
       history: [{ to: order.status, at: createdAt }],
     };
@@ -371,6 +434,7 @@ export class CommerceStore {
   transitionOrder(id: string, to: string, actor?: string, source = "ADMIN") {
     const order = this.orders.get(id);
     if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+    if (order.status === to) return order;
     assertOrderTransition(order.status, to);
     const from = order.status;
     if (to === "PAID") this.commitOrderInventory(order);
@@ -464,6 +528,36 @@ export class CommerceStore {
       this.getVariant(variantId).variant.stock += quantity;
     order.inventoryState = "RELEASED";
   }
+  recordManualReimbursement(returnId: string, input: ManualReimbursementInput, key: string, actorId: string) {
+    const request = this.returns.get(returnId);
+    if (!request) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
+    const order = this.orders.get(request.orderId);
+    if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+    const records = reimbursementRecords(order.history);
+    const decision = validateReimbursement(order, request, records, newReimbursement(order.id, request.id, key, input, actorId));
+    if (decision.duplicate) return { duplicate: true, orderId: order.id };
+    const before = order.status;
+    if (decision.returnComplete) { request.status = "REFUNDED"; request.updatedAt = decision.record.recordedAt; }
+    if (decision.orderComplete) order.status = "REFUNDED";
+    order.invoiceSnapshot = { ...order.invoiceSnapshot, manualReimbursement: orderReimbursementSummary(order.total, [...records, decision.record]) };
+    order.history.push({ from: before, to: order.status, source: manualReimbursementSource, at: decision.record.recordedAt, actor: actorId, metadata: { ...decision.record } });
+    this.auditLogs.push({ id: crypto.randomUUID(), actor: actorId, action: "return.manual_reimbursement_recorded", resource: "return_request", resourceId: request.id,
+      after: { recordId: decision.record.id, amount: input.amount, currency: "INR", reference: input.reference, reason: input.reason, confirmedReimbursed: true }, createdAt: decision.record.recordedAt });
+    return { duplicate: false, orderId: order.id };
+  }
+  completeReturnWithoutReimbursement(returnId: string, input: NoReimbursementCompletionInput, key: string, actorId: string) {
+    const request = this.returns.get(returnId);
+    if (!request) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
+    const order = this.orders.get(request.orderId);
+    if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+    const decision = validateNoReimbursementCompletion(order, request, reimbursementRecords(order.history), noReimbursementCompletions(order.history), input, key, actorId);
+    if (decision.duplicate) return { duplicate: true, orderId: order.id };
+    request.status = "COMPLETED"; request.updatedAt = decision.record.recordedAt;
+    order.history.push({ from: order.status, to: order.status, source: noReimbursementCompletionSource, at: decision.record.recordedAt, actor: actorId, metadata: { ...decision.record } });
+    this.auditLogs.push({ id: crypto.randomUUID(), actor: actorId, action: "return.completed_no_reimbursement", resource: "return_request", resourceId: request.id,
+      after: { recordId: decision.record.id, reason: input.reason, confirmedNoReimbursementDue: true }, createdAt: decision.record.recordedAt });
+    return { duplicate: false, orderId: order.id };
+  }
   beginRefund(
     orderId: string,
     amount: number,
@@ -472,12 +566,8 @@ export class CommerceStore {
     actor?: string,
     requestedReturnId?: string,
   ) {
-    if (!Number.isFinite(amount) || amount <= 0)
-      throw new AppError(
-        422,
-        "REFUND_AMOUNT_INVALID",
-        "Refund amount must be a finite positive number",
-      );
+    const amountMinor = requireRefundAmount(amount);
+    amount = amountMinor / 100;
     const order = this.orders.get(orderId);
     if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
     const payment = order.payment;
@@ -561,8 +651,8 @@ export class CommerceStore {
     const capturedAmount = payment.amount ?? order.total;
     const committed = payment.refunds
       .filter((refund) => ["PENDING", "SUCCEEDED"].includes(refund.status))
-      .reduce((sum, refund) => sum + refund.amount, 0);
-    if (amount > capturedAmount - committed + Number.EPSILON)
+      .reduce((sum, refund) => sum + refundMinorUnits(refund.amount), 0);
+    if (amountMinor > refundMinorUnits(capturedAmount) - committed)
       throw new AppError(
         422,
         "REFUND_AMOUNT_INVALID",
@@ -615,10 +705,10 @@ export class CommerceStore {
     refund.externalId = externalId;
     refund.status = "SUCCEEDED";
     const capturedAmount = payment.amount ?? order.total;
-    const refundedAmount = (payment.refunds || [])
+    const refundedMinor = (payment.refunds || [])
       .filter((item) => item.status === "SUCCEEDED")
-      .reduce((sum, item) => sum + item.amount, 0);
-    payment.refundedAmount = Math.min(capturedAmount, refundedAmount);
+      .reduce((sum, item) => sum + refundMinorUnits(item.amount), 0);
+    payment.refundedAmount = Math.min(refundMinorUnits(capturedAmount), refundedMinor) / 100;
     payment.status =
       payment.refundedAmount >= capturedAmount
         ? "REFUNDED"
@@ -629,14 +719,8 @@ export class CommerceStore {
         linkedReturn.status = "REFUNDED";
         linkedReturn.updatedAt = new Date().toISOString();
       }
-      if (order.status === "REFUND_PENDING")
-        this.transitionOrder(
-          order.id,
-          payment.status === "REFUNDED" ? "REFUNDED" : "RETURNED",
-          actor,
-          "REFUND",
-        );
     }
+    this.reconcileRefundOrder(order, refund, actor);
     this.auditLogs.unshift({
       id: crypto.randomUUID(),
       action: "payment.refunded",
@@ -658,9 +742,19 @@ export class CommerceStore {
     const refund = order?.payment?.refunds?.find((item) => item.id === refundId);
     if (refund?.status === "PENDING") {
       refund.status = "FAILED";
-      if (refund.returnRequestId && order?.status === "REFUND_PENDING")
-        this.transitionOrder(order.id, "RETURNED", undefined, "REFUND");
+      if (order) this.reconcileRefundOrder(order, refund);
     }
+  }
+  private reconcileRefundOrder(order: StoredOrder, refund: StoredRefund, actor?: string) {
+    const refunds = order.payment?.refunds || [];
+    const returnedFlow = Boolean(refund.returnRequestId) || refunds.some(item => item.returnRequestId);
+    if (!returnedFlow || !["RETURNED", "REFUND_PENDING", "REFUNDED"].includes(order.status)) return;
+    const next = refunds.some(item => item.status === "PENDING") ? "REFUND_PENDING" : order.payment?.status === "REFUNDED" ? "REFUNDED" : "RETURNED";
+    if (next === order.status) return;
+    if (order.status === "RETURNED" && next === "REFUNDED") {
+      this.transitionOrder(order.id, "REFUND_PENDING", actor, "REFUND");
+    }
+    this.transitionOrder(order.id, next, actor, "REFUND");
   }
   reserveMany(lines: Array<{ variantId: string; quantity: number }>) {
     const totals = new Map<string, number>();

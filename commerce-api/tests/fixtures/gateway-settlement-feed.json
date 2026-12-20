@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "statements": [
+    {
+      "provider": "cashfree",
+      "reference": "LOCAL-CF-PAYOUT-0001",
+      "bankReference": "LOCAL-BANK-CREDIT-0001",
+      "payoutDate": "2025-01-03",
+      "bankMinor": 8970,
+      "feeMinor": 530,
+      "entries": [
+        { "kind": "CAPTURE", "reference": "LOCAL-CF-CAPTURE-0001", "amountMinor": 12000 },
+        { "kind": "REFUND", "reference": "LOCAL-CF-REFUND-0001", "amountMinor": 2500 }
+      ]
+    },
+    {
+      "provider": "razorpay",
+      "reference": "LOCAL-RZ-PAYOUT-0002",
+      "payoutDate": "2025-01-04",
+      "bankMinor": 20000,
+      "feeMinor": 500,
+      "entries": [
+        { "kind": "CAPTURE", "reference": "LOCAL-RZ-CAPTURE-0002", "amountMinor": 20500 }
+      ]
+    }
+  ]
+}

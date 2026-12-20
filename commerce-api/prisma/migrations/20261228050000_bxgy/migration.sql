@@ -1,0 +1,5 @@
+ALTER TABLE `Coupon`
+    MODIFY `type` ENUM('PERCENTAGE', 'FIXED_AMOUNT', 'FREE_SHIPPING', 'BUY_X_GET_Y') NOT NULL,
+    ADD COLUMN `buyQuantity` INTEGER NULL,
+    ADD COLUMN `rewardQuantity` INTEGER NULL,
+    ADD COLUMN `rewardCycleLimit` INTEGER NULL;

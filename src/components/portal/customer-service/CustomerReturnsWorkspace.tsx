@@ -19,7 +19,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { commerceApi } from "@/lib/commerce-api";
+import { CommerceApiError, commerceApi } from "@/lib/commerce-api";
+import { ReturnPhotoControls, ReturnPickupSummary } from "./ReturnLogistics";
+import { LocalReturnCarrier } from "./LocalReturnCarrier";
+import { downloadCommerceDocument } from "../AdminOrderEvidence";
+import type { ReturnReasonOption } from "../../../../commerce-api/src/return-reason-contract";
+import { ExchangeOptionPicker } from "../ExchangeOptionPicker";
 import {
   CustomerServiceState,
   CustomerStatus,
@@ -33,35 +38,36 @@ import type {
   CustomerReturnStatus,
 } from "./types";
 
-const activeReturnStatuses = new Set<CustomerReturnStatus>([
-  "REQUESTED",
-  "APPROVED",
-  "RECEIVED",
-  "REFUNDED",
-]);
-
 const returnGuidance: Record<CustomerReturnStatus, string> = {
   REQUESTED: "Your request is waiting for the store team to review it.",
   APPROVED: "Your return is approved. Follow the store’s return instructions.",
   REJECTED: "The store could not approve this request. See the note below, if provided.",
   RECEIVED: "The returned items have reached the store and are being checked.",
   REFUNDED: "The store has completed the refund for this return.",
+  COMPLETED: "Return completed. No reimbursement was due for the returned merchandise.",
 };
 
-export function CustomerReturnsWorkspace() {
+export function CustomerReturnsWorkspace({ initialOrderId = "" }: { initialOrderId?: string } = {}) {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [returns, setReturns] = useState<CustomerReturn[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<CustomerServiceError | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [showCreate, setShowCreate] = useState(Boolean(initialOrderId));
+  const [selectedOrderId, setSelectedOrderId] = useState(initialOrderId);
   const [reason, setReason] = useState("");
+  const [reasonCode, setReasonCode] = useState("");
+  const [reasonOptions, setReasonOptions] = useState<Array<Pick<ReturnReasonOption, "code" | "label">>>([]);
+  const [reasonError, setReasonError] = useState("");
+  const [replacement, setReplacement] = useState(false);
+  const [replacementVariantId, setReplacementVariantId] = useState("");
   const [wholeOrder, setWholeOrder] = useState(true);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [photos, setPhotos] = useState<File[]>([]);
   const requestVersion = useRef(0);
+  const returnOperation = useRef<{ body: string; key: string } | null>(null);
   const orderSelectRef = useRef<HTMLSelectElement>(null);
 
   const load = useCallback(async (initial = false) => {
@@ -70,11 +76,15 @@ export function CustomerReturnsWorkspace() {
     else setRefreshing(true);
     setError(null);
     try {
-      const [orderData, returnData] = await Promise.all([
+      const [orderData, returnData, reasons] = await Promise.all([
         commerceApi<CustomerOrder[]>("/api/v1/account/orders"),
         commerceApi<CustomerReturn[]>("/api/v1/account/returns"),
+        commerceApi<Array<Pick<ReturnReasonOption, "code" | "label">>>("/api/v1/account/returns/reasons").catch(() => null),
       ]);
       if (version !== requestVersion.current) return;
+      setReasonOptions(reasons ?? []);
+      setReasonError(reasons?.length ? "" : "Return reasons could not be loaded. Refresh to try again.");
+      setReasonCode(current => reasons?.some(reason => reason.code === current) ? current : "");
       setOrders(
         [...orderData].sort((left, right) =>
           right.createdAt.localeCompare(left.createdAt),
@@ -105,101 +115,106 @@ export function CustomerReturnsWorkspace() {
     };
   }, [load]);
 
-  const activeOrderIds = useMemo(
-    () =>
-      new Set(
-        returns
-          .filter((item) => activeReturnStatuses.has(item.status))
-          .map((item) => item.orderId),
-      ),
-    [returns],
-  );
   const eligibleOrders = useMemo(
-    () =>
-      orders.filter(
-        (order) =>
-          order.status === "DELIVERED" && !activeOrderIds.has(order.id),
-      ),
-    [activeOrderIds, orders],
+    () => orders.filter(order => order.returnEligibility?.eligible && order.returnEligibility.remainingItems.some(item => item.quantity > 0)),
+    [orders],
   );
   const selectedOrder = eligibleOrders.find(
     (order) => order.id === selectedOrderId,
   );
+  const deadlineReview = orders.find(order => order.id === selectedOrderId)?.returnEligibility;
+  const formOpen = showCreate && Boolean(selectedOrder);
+  const remainingLines = (selectedOrder?.returnEligibility?.remainingItems || []).flatMap(item => {
+    const line = selectedOrder?.lines.find(entry => entry.variantId === item.variantId);
+    return line && item.quantity > 0 ? [{ ...line, quantity: item.quantity }] : [];
+  });
+  const selectedItems = remainingLines.map(line => ({ variantId: line.variantId, quantity: Math.min(line.quantity,
+    wholeOrder ? line.quantity : Math.max(0, Math.floor(quantities[line.variantId] || 0))),
+  })).filter(line => line.quantity > 0);
   const activeCount = returns.filter((item) =>
     ["REQUESTED", "APPROVED", "RECEIVED"].includes(item.status),
   ).length;
   const completedCount = returns.filter(
-    (item) => item.status === "REFUNDED",
+    (item) => item.status === "REFUNDED" || item.status === "COMPLETED",
   ).length;
 
   useEffect(() => {
-    if (!eligibleOrders.length) {
-      setSelectedOrderId("");
-      return;
-    }
-    if (!eligibleOrders.some((order) => order.id === selectedOrderId))
-      setSelectedOrderId(eligibleOrders[0].id);
-  }, [eligibleOrders, selectedOrderId]);
+    if (formOpen) orderSelectRef.current?.focus();
+  }, [formOpen]);
 
   const openCreate = () => {
+    setSelectedOrderId(eligibleOrders[0]?.id || "");
+    setReason("");
+    setReasonCode("");
+    setReplacement(false);
+    setReplacementVariantId("");
+    setWholeOrder(true);
+    setQuantities({});
     setSubmitError("");
     setShowCreate(true);
-    window.setTimeout(() => orderSelectRef.current?.focus(), 0);
   };
 
   const resetCreate = () => {
     setShowCreate(false);
     setReason("");
+    setReasonCode("");
+    setReplacement(false);
+    setReplacementVariantId("");
     setWholeOrder(true);
     setQuantities({});
     setSubmitError("");
+    setPhotos([]);
   };
 
   const submitReturn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedOrder) {
-      setSubmitError("Choose an eligible delivered order.");
+      setSubmitError("Choose an order with remaining eligible items.");
       return;
     }
     const cleanReason = reason.trim();
+    if (!reasonOptions.some(option => option.code === reasonCode)) {
+      setSubmitError("Choose a return reason.");
+      return;
+    }
     if (cleanReason.length < 5) {
       setSubmitError("Please tell us the reason in at least 5 characters.");
       return;
     }
-    const selectedItems = selectedOrder.lines
-      .map((line) => ({
-        variantId: line.variantId,
-        quantity: Math.min(
-          line.quantity,
-          Math.max(0, Math.floor(quantities[line.variantId] || 0)),
-        ),
-      }))
-      .filter((line) => line.quantity > 0);
-    if (!wholeOrder && !selectedItems.length) {
+    if (!selectedItems.length) {
       setSubmitError("Choose at least one item and quantity to return.");
       return;
     }
+    if (replacement && !replacementVariantId) { setSubmitError("Choose a replacement variant."); return; }
 
     setSubmitting(true);
     setSubmitError("");
     try {
+      const body = JSON.stringify({ orderId: selectedOrder.id, reason: cleanReason, reasonCode, items: selectedItems, ...(replacement ? { replacementVariantId } : {}) });
+      if (returnOperation.current?.body !== body) returnOperation.current = { body, key: crypto.randomUUID() };
       const created = await commerceApi<CustomerReturn>(
         "/api/v1/account/returns",
         {
           method: "POST",
-          body: JSON.stringify({
-            orderId: selectedOrder.id,
-            reason: cleanReason,
-            ...(!wholeOrder ? { items: selectedItems } : {}),
-          }),
+          body,
+          headers: { "Idempotency-Key": returnOperation.current.key },
         },
       );
+      let uploadFailures = 0;
+      for (const photo of photos) {
+        const upload = new FormData();
+        upload.set("image", photo);
+        try { await commerceApi(`/api/v1/account/returns/${created.id}/photos`, { method: "POST", body: upload }); }
+        catch { uploadFailures++; }
+      }
+      if (uploadFailures) toast.error("Your return was saved. Add any missing photos in its details.");
       setReturns((current) => [
         created,
         ...current.filter((item) => item.id !== created.id),
       ]);
       resetCreate();
-      toast.success(`Return requested for order #${selectedOrder.number}`);
+      returnOperation.current = null;
+      toast.success(`${replacement ? "Replacement" : "Return"} requested for order #${selectedOrder.number}`);
       void load(false);
     } catch (value) {
       const nextError = toCustomerServiceError(
@@ -207,6 +222,7 @@ export function CustomerReturnsWorkspace() {
         "Your return request could not be submitted.",
       );
       setSubmitError(nextError.message);
+      if (value instanceof CommerceApiError && value.code === "RETURN_REASON_UNAVAILABLE") void load(false);
     } finally {
       setSubmitting(false);
     }
@@ -234,8 +250,8 @@ export function CustomerReturnsWorkspace() {
             className="primary"
             type="button"
             onClick={openCreate}
-            disabled={!eligibleOrders.length || showCreate}
-            aria-expanded={showCreate}
+            disabled={!eligibleOrders.length || formOpen || submitting}
+            aria-expanded={formOpen}
             aria-controls="customer-return-form"
           >
             <Plus /> Start a return
@@ -255,14 +271,14 @@ export function CustomerReturnsWorkspace() {
           <article className="panel">
             <CheckCircle2 />
             <span>
-              <small>Refunded</small>
+              <small>Completed</small>
               <b>{completedCount}</b>
             </span>
           </article>
           <article className="panel">
             <PackageCheck />
             <span>
-              <small>Delivered orders</small>
+              <small>Eligible orders</small>
               <b>{eligibleOrders.length}</b>
             </span>
           </article>
@@ -279,6 +295,12 @@ export function CustomerReturnsWorkspace() {
             Try again
           </button>
         </div>
+      )}
+
+      {!loading && !error && showCreate && !selectedOrder && (
+        <p className="customer-service-note" role="status">
+          {deadlineReview?.needsReview ? <>{deadlineReview.reason} <Link to="/account" search={{ tab: "Support" }}>Contact order support</Link></> : "The selected order is no longer eligible for a new return. Check its return history below or choose another eligible order."}
+        </p>
       )}
 
       {showCreate && selectedOrder && (
@@ -308,7 +330,7 @@ export function CustomerReturnsWorkspace() {
           </p>
           <div className="customer-return-form-grid">
             <label>
-              Delivered order
+              Eligible order
               <span className="customer-service-select">
                 <select
                   ref={orderSelectRef}
@@ -316,6 +338,7 @@ export function CustomerReturnsWorkspace() {
                   onChange={(event) => {
                     setSelectedOrderId(event.target.value);
                     setQuantities({});
+                    setReplacementVariantId("");
                   }}
                   disabled={submitting}
                 >
@@ -328,8 +351,19 @@ export function CustomerReturnsWorkspace() {
                 <ChevronDown aria-hidden="true" />
               </span>
             </label>
-            <label className="customer-return-reason">
+            <label>
               Reason for return
+              <span className="customer-service-select">
+                <select name="reasonCode" value={reasonCode} onChange={event => setReasonCode(event.target.value)} required disabled={submitting || !reasonOptions.length}>
+                  <option value="">Choose a reason</option>
+                  {reasonOptions.map(option => <option key={option.code} value={option.code}>{option.label}</option>)}
+                </select>
+                <ChevronDown aria-hidden="true" />
+              </span>
+              {reasonError && <small role="alert">{reasonError}</small>}
+            </label>
+            <label className="customer-return-reason">
+              Return details
               <textarea
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
@@ -344,6 +378,15 @@ export function CustomerReturnsWorkspace() {
             </label>
           </div>
 
+          <label className="customer-return-reason">Photos (optional)
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" multiple disabled={submitting} onChange={event => {
+              const selection = [...(event.target.files || [])];
+              if (selection.length > 4 || selection.some(file => file.size > 6 * 1024 * 1024)) {
+                toast.error("Choose up to four photos, each 6 MB or smaller."); event.target.value = ""; setPhotos([]); return;
+              }
+              setPhotos(selection);
+            }} />
+          </label>
           <fieldset className="customer-return-items">
             <legend>Items to return</legend>
             <label className="customer-service-check">
@@ -354,13 +397,13 @@ export function CustomerReturnsWorkspace() {
                 disabled={submitting}
               />
               <span>
-                <b>Return the entire order</b>
-                <small>All purchased quantities will be included.</small>
+                <b>Return all remaining eligible items</b>
+                <small>Only quantities still eligible for return will be included.</small>
               </span>
             </label>
             {!wholeOrder && (
               <div className="customer-return-lines">
-                {selectedOrder.lines.map((line) => (
+                {remainingLines.map((line) => (
                   <label key={line.variantId}>
                     <span>
                       <b>{line.name}</b>
@@ -394,6 +437,8 @@ export function CustomerReturnsWorkspace() {
               </div>
             )}
           </fieldset>
+          <label className="customer-service-check"><input type="checkbox" checked={replacement} onChange={event => { setReplacement(event.target.checked); setReplacementVariantId(""); }} disabled={submitting} /><span><b>Request a replacement for the reported issue</b><small>The store will confirm stock, any price difference and delivery after review.</small></span></label>
+          {replacement && <ExchangeOptionPicker endpoint={`/api/v1/account/orders/${encodeURIComponent(selectedOrder.id)}/exchange-options`} selection={selectedItems} value={replacementVariantId} onChange={setReplacementVariantId} disabled={submitting} />}
 
           {submitError && (
             <p className="customer-service-form-error" role="alert">
@@ -409,9 +454,9 @@ export function CustomerReturnsWorkspace() {
             >
               Cancel
             </button>
-            <button className="primary" type="submit" disabled={submitting}>
+            <button className="primary" type="submit" disabled={submitting || !reasonCode || (replacement && !replacementVariantId)}>
               {submitting ? <RefreshCw className="spin" /> : <RotateCcw />}
-              {submitting ? "Sending request…" : "Submit return request"}
+              {submitting ? "Sending request…" : replacement ? "Submit replacement request" : "Submit return request"}
             </button>
           </footer>
         </form>
@@ -421,7 +466,7 @@ export function CustomerReturnsWorkspace() {
         <div className="customer-service-note">
           <PackageCheck />
           <span>
-            <b>No delivered order is currently eligible</b>
+            <b>No remaining items are currently eligible</b>
             <p>
               Product issues can be submitted here after delivery for review. Orders with an active return
               are already shown in the history below.
@@ -487,7 +532,21 @@ function ReturnCard({
         </span>
         <CustomerStatus value={item.status} />
       </header>
-      <p className="customer-return-guidance">{returnGuidance[item.status]}</p>
+      <p className="customer-return-guidance">{item.exchange && item.status === "COMPLETED" ? `Replacement ${item.exchange.status.toLowerCase()}.` : returnGuidance[item.status]}</p>
+      {item.pickup && <ReturnPickupSummary pickup={item.pickup} />}
+      {["APPROVED", "RECEIVED", "REFUNDED", "COMPLETED"].includes(item.status) && <LocalReturnCarrier key={`carrier:${item.id}`} id={item.id} approved={item.status === "APPROVED"} />}
+      {item.refund && <p>Refund {item.refund.status.toLowerCase()} · {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(item.refund.amount)}</p>}
+      {["APPROVED", "RECEIVED", "REFUNDED"].includes(item.status) && <button className="secondary" type="button" onClick={() => void downloadCommerceDocument(`/api/v1/account/returns/${item.id}/label`, "return-label.pdf").catch(error => toast.error(error.message))}>Download return label</button>}
+      {item.status === "REFUNDED" && <button className="secondary" type="button" onClick={() => void downloadCommerceDocument(`/api/v1/account/returns/${item.id}/refund-confirmation`, "refund-confirmation.pdf").catch(error => toast.error(error.message))}>Download refund confirmation</button>}
+      <ReturnPhotoControls key={`${item.id}:${item.photos?.length || 0}`} returnId={item.id} initialPhotos={item.photos || []} canUpload={["REQUESTED", "APPROVED"].includes(item.status)} />
+      {item.exchange && <div className="customer-service-team-note">
+        <b>Replacement · {item.exchange.status.toLowerCase()}</b>
+        <p>{item.exchange.name} · {item.exchange.sku} · Qty {item.exchange.quantity}</p>
+        {item.exchange.updatedAt && <p>Updated <time dateTime={item.exchange.updatedAt}>{formatAccountDate(item.exchange.updatedAt)}</time></p>}
+        {item.exchange.differenceMinor !== null && item.exchange.status !== "CANCELLED" && <p>{item.exchange.differenceMinor === 0 ? "No price difference." : `${new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Math.abs(item.exchange.differenceMinor) / 100)} ${item.exchange.differenceMinor > 0 ? "additional payment" : "to reimburse"}.`}</p>}
+        {item.exchange.courier && <p>{item.exchange.courier}{item.exchange.trackingNumber ? ` · ${item.exchange.trackingNumber}` : ""}{item.exchange.trackingUrl && <a href={item.exchange.trackingUrl} target="_blank" rel="noreferrer"> Track replacement</a>}</p>}
+      </div>}
+      {item.reimbursement && <p className="customer-service-note">Manual reimbursement recorded: {new Intl.NumberFormat("en-IN", { style: "currency", currency: item.reimbursement.currency }).format(item.reimbursement.amount)}{item.reimbursement.status === "PARTIAL" ? " · Partially recorded" : " · Completed"}.</p>}
       <blockquote>{item.reason}</blockquote>
       {item.items.length > 0 && (
         <div className="customer-return-card-lines">

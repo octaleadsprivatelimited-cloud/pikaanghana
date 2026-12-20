@@ -4,7 +4,7 @@ Independent client storefront for **pikaanghana**, with domain **pikaanghana.com
 
 ## Stack and features
 
-The active Vercel deployment is a temporary frontend-only preview at [pikaanghana.vercel.app](https://pikaanghana.vercel.app). It displays the eight bundled sample garments, with search, product options, a device-local bag and wishlist. Ordering, payments, sign-in, account changes and order tracking are unavailable until the backend is connected. This preview needs no MySQL or backend environment variables. See [VERCEL.md](./VERCEL.md) for the active profile and the future full commerce configuration.
+**Hostinger is the deployment target.** `pnpm build` prepares the full storefront and commerce API; `pnpm start` runs them together in production through `hostinger.mjs`. Preparation is local only: no website has been uploaded, overwritten or connected to the domain in this pass. See [HOSTINGER.md](./HOSTINGER.md) for the build settings, persistent storage and production environment requirements.
 
 React 19, TypeScript, Vite with Nitro server rendering, TanStack Router/Query, Tailwind, Node.js 24, Express, Prisma, MySQL 8.4 and Redis. TanStack Start and its server-function endpoints have been removed. Includes responsive storefront, collection/search/price filtering, size and colour variants, per-variant inventory, wishlist, bag, checkout, coupons for all or selected products, orders, invoices, tracking, customer support, customer accounts and the full admin workspace. Existing Cashfree, Shiprocket, email and consent-based GA4/Clarity/advertising integration capabilities are preserved. Customer reviews are disabled.
 
@@ -27,15 +27,41 @@ After dependencies are installed, double-click `START-WEBSITE.command` to start 
 
 Local development runs the full MySQL-backed application, independently of the temporary Vercel preview. Guest cash-on-delivery checkout and contact-verified order tracking can be tested locally with the development delivery provider. Development startup does not run the production notification worker.
 
-Firebase setup is deferred. Customer and administrator sign-in remain disabled until its configuration is supplied; account and admin APIs retain their authentication and permission checks. Authentication and protected commerce workflows are exercised with isolated identity fixtures in the automated tests.
+Provider integration is deferred. Google and mobile OTP login, explicit account linking and fresh identity verification are prepared in source; they stay unavailable until this store's Firebase configuration and method flags are supplied. Administrator access still requires the designated verified Google identity. Authentication and protected workflows use isolated fixtures in local tests. See [AUTH-AND-EMAIL.md](./AUTH-AND-EMAIL.md).
 
-Newsletter signup records explicit consent in MySQL and provides a private, paginated subscriber workspace under Admin → Marketing → Newsletter. Repeat signup preserves the original consent record. Recording a subscription does not send an email.
+Newsletter signup records explicit consent in MySQL. Authorized staff can search, remove, and export matching consent records under Admin → Marketing → Newsletter. Repeat signup preserves the original consent record.
+
+Eighteen HTML/plain-text email templates cover account, order, payment, return, refund and support updates, with private sample previews under Admin → Integrations → Communication. Committed order, return, refund and customer-facing support events queue their own messages for the configured email worker. See [AUTH-AND-EMAIL.md](./AUTH-AND-EMAIL.md) for which events are connected.
+
+## Customer and administrator workflows
+
+See [checklist workflows](./docs/checklist-workflows.md) for managed pages, CSV tools, profile and data export, and Buy again. The [implementation matrix](./FEATURE-IMPLEMENTATION-MATRIX.md) tracks all workbook requirements against the current code.
+
+Customer orders, invoices, wishlist, addresses, returns and support use authenticated APIs. Customers can see a shipment timeline from their account or verify their checkout contact in guest tracking. Eligible orders open their own return form. Admin → Shipping shows a packed-order dispatch queue and shipment progress. Completed partial returns leave the remaining purchased quantities available for a later return.
+
+For a received COD return, authorized staff can record an external reimbursement **already completed** using its amount, reference, reason and confirmation. This creates an audited, retry-safe record rather than moving money or inventing a gateway payment. Reimbursement limits use the returned merchandise and GST less the allocated discount; delivery charges are excluded. Customer order/return summaries show the amount without exposing private staff notes or references.
+
+A received COD return with nothing due can instead be explicitly completed with a reason and confirmation. Its status becomes `COMPLETED`, with a separate nonmonetary audit record and no payment or reimbursement entry. This also releases the remaining purchased quantities for a later return request.
+
+Admin → Marketing manages coupons, scheduled announcements, banners and popups. Campaigns can target new or returning visitors. The bag, quote and checkout check coupon eligibility. Checkout validates the delivery charge, free-delivery threshold, COD availability and online-payment incentive against current server settings.
+
+The mobile account/admin menu traps focus and supports Escape. Unknown pages and admin sections return HTTP 404 with a responsive shop search and recovery links. Page branding shows the centered store name without the default P badge; the browser favicon remains separate.
+
+## Product and branding image storage
+
+Local development uses `MEDIA_STORAGE_PROVIDER=local` with `UPLOAD_DIR` and `PUBLIC_UPLOAD_BASE_URL`. Product uploads are converted to WebP with a thumbnail; logo and favicon uploads are converted to PNG. Authentication, permissions, image-content validation and upload limits apply before publication.
+
+For future hosting without a persistent disk, select `MEDIA_STORAGE_PROVIDER=s3` and configure this store's `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` and `S3_KEY_PREFIX`. Region defaults to `us-east-1` and prefix to `pikaanghana`; supply your provider's signing region. Short-lived credentials can also use `S3_SESSION_TOKEN`. `PUBLIC_UPLOAD_BASE_URL` must be the public image/CDN URL **of that prefix**: for example, `https://cdn.example.com/pikaanghana` serves objects named `pikaanghana/<generated-filename>`. Keep credentials in server settings, never in a `VITE_*` variable. The adapter does not provision a bucket, change its access permissions or migrate previous uploads.
+
+Admin product and branding editors show storage configuration status. Configuration status does not prove provider connectivity; actual uploads still require working credentials and a publicly readable image/CDN URL. Production Vercel functions reject local-disk uploads because their filesystem is temporary.
+
+Replacing a logo or removing a product image detaches its reference and retains the stored file. This protects images shared by products, campaigns and concurrent edits. Automatic deletion of previously published files is deliberately absent; a separate reference-aware cleanup process is required to reclaim them. Failed new uploads can discard their own unpublished files. Product saves retain acknowledged IDs and successfully uploaded images, while failed images remain queued for retry.
 
 ## Brand and catalogue
 
 The new storefront has kurtas and sets, sarees, dresses and co-ords. Eight sample styles use size/colour combinations, illustrative INR prices, stock, fabrics, measurements and tax rates. Product illustrations and AI-generated editorial imagery are design previews, not supplied client product photography. Confirm all commercial and product details before launch. `Catalog purpose: Sample` excludes these styles from sitemap and merchant feeds.
 
-The supplied domain is retained for the future store. The temporary Vercel build uses pikaanghana.vercel.app for metadata and does not change pikaanghana.com DNS. Support links use the supplied address, but transactional mail remains disconnected.
+The Hostinger build uses pikaanghana.com for public metadata. DNS and the existing hosted preview remain unchanged until a future deployment. Support links use the supplied address, but transactional mail remains disconnected.
 
 ## Client setup before launch
 
@@ -43,7 +69,7 @@ The supplied domain is retained for the future store. The temporary Vercel build
 - Google sign-in is intentionally disconnected. Configure this client's FIREBASE_PROJECT_ID, FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN and FIREBASE_APP_ID. Set STORE_ADMIN_EMAIL to the client's verified admin Google account. The support address does not automatically receive admin access. There is no bypass login.
 - Configure this client's Cashfree, shipping, email and analytics accounts. No other client's credentials, orders, customers, tracking IDs or Google verification tags were copied. Production checkout retains the shipping/payment readiness checks.
 - Before enabling full commerce, set APP_URL=https://pikaanghana.com, VITE_PUBLIC_SITE_URL=https://pikaanghana.com, the exact HTTPS CORS_ORIGINS and PUBLIC_UPLOAD_BASE_URL, a dedicated hosted MySQL database, durable uploads and fresh production secrets. The included `.env` is for local development only.
-- CI runs verification. Vercel separately watches the connected repository's `codex/pikaanghana` branch and deploys pushes automatically.
+- CI verifies the Hostinger build without publishing it. The repository's retained Vercel configurations set `git.deploymentEnabled=false`; that setting will take effect there only after a future push. This local update does not disconnect, delete or redeploy the existing Vercel project.
 
 ## Verification
 
@@ -59,9 +85,9 @@ node scripts/smoke-built-storefront.mjs
 node scripts/smoke-hostinger-startup.mjs
 ```
 
-For the temporary frontend deployment, run `pnpm build:vercel` followed by `node scripts/smoke-frontend-preview.mjs` and follow [VERCEL.md](./VERCEL.md). `pnpm build` defaults to this preview. Hostinger remains an explicit full commerce alternative using `pnpm build:hostinger`.
+`pnpm build` and `pnpm build:hostinger` both prepare the Hostinger application. For the launch configuration and checks, follow [HOSTINGER.md](./HOSTINGER.md). Explicit Vercel commands remain as legacy compatibility tools in [VERCEL.md](./VERCEL.md); they are not part of the default build or CI.
 
-After activating the future full commerce configuration, `pnpm dev:services` tests both services through Vercel's local gateway at http://127.0.0.1:5210/.
+For normal local work, use `pnpm dev` with `pnpm dev:api`. The optional `pnpm dev:services` command belongs to the legacy Vercel gateway and is not needed for Hostinger.
 
 See CLIENT-SETUP.md and IMAGE-ASSETS.md for isolation and imagery details.
 

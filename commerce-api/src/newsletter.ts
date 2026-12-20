@@ -20,6 +20,17 @@ export type NewsletterSubscription = {
   createdAt: Date;
 };
 
+export const newsletterExportLimit = 10_000;
+
+export function newsletterCsv(items: NewsletterSubscription[]) {
+  const cell = (value: string) => {
+    const safe = /^[\s]*[=+\-@]|^[\t\r\n]/.test(value) ? `'${value}` : value;
+    return `"${safe.replaceAll('"', '""')}"`;
+  };
+  const rows = items.map(item => [item.email, item.source, item.consentedAt.toISOString()].map(cell).join(","));
+  return ["Email,Source,Consent recorded (UTC)", ...rows, ""].join("\r\n");
+}
+
 export function newsletterPage(items: NewsletterSubscription[], total: number, query: NewsletterQuery) {
   return {
     items,

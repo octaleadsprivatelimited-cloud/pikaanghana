@@ -11,7 +11,7 @@ const { canShowOfferOnPath, popupFrequencyAllows } = await import(visibilityPath
 const campaigns = promotionConfigSchema.parse({
   ...defaultPromotionConfig,
   banners: [defaultPromotionConfig.banners[0], { ...defaultPromotionConfig.banners[0], id: "567a71d1-2143-4eb5-90c1-7dab1c8a7970", placement: "HOME_INLINE" }],
-  popups: [{ id: "7f6f988e-cd4a-47fb-a115-2379ff9bfdd0", name: "Welcome", enabled: true, startsAt: "", endsAt: "", audience: "ALL", headline: "Welcome offer", body: "A welcome offer.", couponCode: "WELCOME", buttonLabel: "Shop", buttonUrl: "/shop", delaySeconds: 4, frequency: "ONCE" }],
+  popups: [{ id: "7f6f988e-cd4a-47fb-a115-2379ff9bfdd0", name: "Welcome", enabled: true, startsAt: "", endsAt: "", audience: "ALL", headline: "Welcome offer", body: "A welcome offer.", couponCode: "WELCOME10", buttonLabel: "Shop", buttonUrl: "/shop", delaySeconds: 4, frequency: "ONCE" }],
 });
 
 it("preserves existing campaigns on upgrade and removes both popup types when switched off", () => {
@@ -23,6 +23,15 @@ it("preserves existing campaigns on upgrade and removes both popup types when sw
   expect(result.banners.map(item => item.placement)).toEqual(["HOME_INLINE"]);
   expect(campaigns.banners).toHaveLength(2);
   expect(campaigns.popups).toHaveLength(1);
+});
+
+it("filters announcements by time and audience while leaving them independent of welcome popups", () => {
+  const announcement = { ...campaigns.banners[0], id: crypto.randomUUID(), message: "A new collection", textColor: "#ffffff", audience: "RETURNING_VISITORS" };
+  const scheduled = promotionConfigSchema.parse({ ...campaigns, welcomePopupEnabled: false, announcementBars: [announcement] });
+  expect(publicPromotionConfig(scheduled, false).announcementBars).toHaveLength(0);
+  expect(publicPromotionConfig(scheduled, true).announcementBars).toEqual([expect.objectContaining({ message: "A new collection" })]);
+  scheduled.announcementBars[0]!.startsAt = new Date(Date.now() + 60_000).toISOString();
+  expect(publicPromotionConfig(scheduled, true).announcementBars).toHaveLength(0);
 });
 
 it("keeps popup offers away from authentication, checkout and account pages", () => {

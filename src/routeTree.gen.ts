@@ -17,12 +17,16 @@ import { Route as CheckoutRouteImport } from './routes/checkout'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as SharedWishlistRouteImport } from './routes/shared-wishlist'
 import { Route as ShippingReturnsRouteImport } from './routes/shipping-returns'
 import { Route as ShopRouteImport } from './routes/shop'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminSectionRouteImport } from './routes/admin.$section'
+import { Route as CollectionsIndexRouteImport } from './routes/collections.index'
+import { Route as CollectionsSlugRouteImport } from './routes/collections.$slug'
+import { Route as PagesSlugRouteImport } from './routes/pages.$slug'
 import { Route as ProductProductIdRouteImport } from './routes/product.$productId'
 import { Route as TransactionOrderNumberRouteImport } from './routes/transaction.$orderNumber'
 
@@ -66,6 +70,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SharedWishlistRoute = SharedWishlistRouteImport.update({
+  id: '/shared-wishlist',
+  path: '/shared-wishlist',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShippingReturnsRoute = ShippingReturnsRouteImport.update({
   id: '/shipping-returns',
   path: '/shipping-returns',
@@ -96,6 +105,21 @@ const AdminSectionRoute = AdminSectionRouteImport.update({
   path: '/$section',
   getParentRoute: () => AdminRoute,
 } as any)
+const CollectionsIndexRoute = CollectionsIndexRouteImport.update({
+  id: '/collections/',
+  path: '/collections/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CollectionsSlugRoute = CollectionsSlugRouteImport.update({
+  id: '/collections/$slug',
+  path: '/collections/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PagesSlugRoute = PagesSlugRouteImport.update({
+  id: '/pages/$slug',
+  path: '/pages/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProductProductIdRoute = ProductProductIdRouteImport.update({
   id: '/product/$productId',
   path: '/product/$productId',
@@ -116,14 +140,18 @@ export interface FileRoutesByFullPath {
   '/contact': typeof ContactRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
+  '/shared-wishlist': typeof SharedWishlistRoute
   '/shipping-returns': typeof ShippingReturnsRoute
   '/shop': typeof ShopRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/admin/$section': typeof AdminSectionRoute
+  '/collections/$slug': typeof CollectionsSlugRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/product/$productId': typeof ProductProductIdRoute
   '/transaction/$orderNumber': typeof TransactionOrderNumberRoute
   '/admin/': typeof AdminIndexRoute
+  '/collections/': typeof CollectionsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -133,14 +161,18 @@ export interface FileRoutesByTo {
   '/contact': typeof ContactRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
+  '/shared-wishlist': typeof SharedWishlistRoute
   '/shipping-returns': typeof ShippingReturnsRoute
   '/shop': typeof ShopRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/admin/$section': typeof AdminSectionRoute
+  '/collections/$slug': typeof CollectionsSlugRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/product/$productId': typeof ProductProductIdRoute
   '/transaction/$orderNumber': typeof TransactionOrderNumberRoute
   '/admin': typeof AdminIndexRoute
+  '/collections': typeof CollectionsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -152,14 +184,18 @@ export interface FileRoutesById {
   '/contact': typeof ContactRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
+  '/shared-wishlist': typeof SharedWishlistRoute
   '/shipping-returns': typeof ShippingReturnsRoute
   '/shop': typeof ShopRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/admin/$section': typeof AdminSectionRoute
+  '/collections/$slug': typeof CollectionsSlugRoute
+  '/pages/$slug': typeof PagesSlugRoute
   '/product/$productId': typeof ProductProductIdRoute
   '/transaction/$orderNumber': typeof TransactionOrderNumberRoute
   '/admin/': typeof AdminIndexRoute
+  '/collections/': typeof CollectionsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -172,14 +208,18 @@ export interface FileRouteTypes {
     | '/contact'
     | '/login'
     | '/privacy'
+    | '/shared-wishlist'
     | '/shipping-returns'
     | '/shop'
     | '/terms'
     | '/track'
     | '/admin/$section'
+    | '/collections/$slug'
+    | '/pages/$slug'
     | '/product/$productId'
     | '/transaction/$orderNumber'
     | '/admin/'
+    | '/collections/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -189,14 +229,18 @@ export interface FileRouteTypes {
     | '/contact'
     | '/login'
     | '/privacy'
+    | '/shared-wishlist'
     | '/shipping-returns'
     | '/shop'
     | '/terms'
     | '/track'
     | '/admin/$section'
+    | '/collections/$slug'
+    | '/pages/$slug'
     | '/product/$productId'
     | '/transaction/$orderNumber'
     | '/admin'
+    | '/collections'
   id:
     | '__root__'
     | '/'
@@ -207,14 +251,18 @@ export interface FileRouteTypes {
     | '/contact'
     | '/login'
     | '/privacy'
+    | '/shared-wishlist'
     | '/shipping-returns'
     | '/shop'
     | '/terms'
     | '/track'
     | '/admin/$section'
+    | '/collections/$slug'
+    | '/pages/$slug'
     | '/product/$productId'
     | '/transaction/$orderNumber'
     | '/admin/'
+    | '/collections/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -226,12 +274,16 @@ export interface RootRouteChildren {
   ContactRoute: typeof ContactRoute
   LoginRoute: typeof LoginRoute
   PrivacyRoute: typeof PrivacyRoute
+  SharedWishlistRoute: typeof SharedWishlistRoute
   ShippingReturnsRoute: typeof ShippingReturnsRoute
   ShopRoute: typeof ShopRoute
   TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
+  CollectionsSlugRoute: typeof CollectionsSlugRoute
+  PagesSlugRoute: typeof PagesSlugRoute
   ProductProductIdRoute: typeof ProductProductIdRoute
   TransactionOrderNumberRoute: typeof TransactionOrderNumberRoute
+  CollectionsIndexRoute: typeof CollectionsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -292,6 +344,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/shared-wishlist': {
+      id: '/shared-wishlist'
+      path: '/shared-wishlist'
+      fullPath: '/shared-wishlist'
+      preLoaderRoute: typeof SharedWishlistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/shipping-returns': {
       id: '/shipping-returns'
       path: '/shipping-returns'
@@ -334,6 +393,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSectionRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/collections/': {
+      id: '/collections/'
+      path: '/collections'
+      fullPath: '/collections/'
+      preLoaderRoute: typeof CollectionsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/collections/$slug': {
+      id: '/collections/$slug'
+      path: '/collections/$slug'
+      fullPath: '/collections/$slug'
+      preLoaderRoute: typeof CollectionsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pages/$slug': {
+      id: '/pages/$slug'
+      path: '/pages/$slug'
+      fullPath: '/pages/$slug'
+      preLoaderRoute: typeof PagesSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/product/$productId': {
       id: '/product/$productId'
       path: '/product/$productId'
@@ -372,12 +452,16 @@ const rootRouteChildren: RootRouteChildren = {
   ContactRoute: ContactRoute,
   LoginRoute: LoginRoute,
   PrivacyRoute: PrivacyRoute,
+  SharedWishlistRoute: SharedWishlistRoute,
   ShippingReturnsRoute: ShippingReturnsRoute,
   ShopRoute: ShopRoute,
   TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
+  CollectionsSlugRoute: CollectionsSlugRoute,
+  PagesSlugRoute: PagesSlugRoute,
   ProductProductIdRoute: ProductProductIdRoute,
   TransactionOrderNumberRoute: TransactionOrderNumberRoute,
+  CollectionsIndexRoute: CollectionsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

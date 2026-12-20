@@ -1,0 +1,10 @@
+.admin-local-workflows > :not(summary) { margin-block-start: .75rem; }
+.admin-local-workflows h3 { font-size: 1rem; }
+.admin-local-workflows li { list-style: none; }
+.admin-local-workflows ul { padding: 0; }
+.merchant-workflow-detail { display: grid; min-width: 0; gap: .65rem; }
+.merchant-workflow-detail pre { max-width: 100%; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: .5rem; }
+.merchant-workflow-detail textarea { min-height: 4rem; }
+.merchant-workflow-actions { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
+.admin-local-workflows :is(button, input, select, summary) { min-height: 2.5rem; }
+.admin-local-workflows input[type="checkbox"] { min-height: auto; }

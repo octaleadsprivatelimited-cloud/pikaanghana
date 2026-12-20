@@ -74,6 +74,7 @@ function googleClaims(sub: string, email: string): GoogleClaims {
     sub,
     email,
     email_verified: true,
+    auth_time: Math.floor(Date.now() / 1000),
     name: "Google Customer",
     aud: "unused-by-test-verifier.apps.googleusercontent.com",
     iss: "https://accounts.google.com",
@@ -81,14 +82,15 @@ function googleClaims(sub: string, email: string): GoogleClaims {
   };
 }
 
-describe("Google-only authentication surface", () => {
-  it("removes registration, local login and manual Google linking", async () => {
+describe("Authentication surface", () => {
+  it("removes registration/local login and requires authentication for explicit Google linking", async () => {
     const isolated = await listen(testConfig);
     try {
-      for (const path of ["/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/account/auth/google/link"]) {
+      for (const path of ["/api/v1/auth/register", "/api/v1/auth/login"]) {
         const result = await request(isolated.base, path, {});
         expect(result.status).toBe(404);
       }
+      expect((await request(isolated.base, "/api/v1/account/auth/google/link", {})).status).toBe(401);
       const providers = await request(isolated.base, "/api/v1/auth/providers");
       expect(providers.body.data).not.toHaveProperty("password");
       expect(providers.body.data.mobileOtp.enabled).toBe(false);

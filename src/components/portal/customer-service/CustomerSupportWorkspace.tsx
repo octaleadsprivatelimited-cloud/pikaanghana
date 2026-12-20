@@ -30,17 +30,25 @@ import {
 } from "./shared";
 import type {
   CustomerSupportTicket,
+  CustomerOrder,
   SupportPriority,
 } from "./types";
 
-export function CustomerSupportWorkspace() {
+const topics = { GENERAL: "General", ORDER: "Order", PAYMENT: "Payment", RETURN: "Return or exchange", COMPLAINT: "Complaint" } as const;
+type SupportTopic = keyof typeof topics;
+
+export function CustomerSupportWorkspace({ initialOrderId = "" }: { initialOrderId?: string } = {}) {
   const [tickets, setTickets] = useState<CustomerSupportTicket[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<CustomerServiceError | null>(null);
   const [search, setSearch] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(Boolean(initialOrderId));
+  const [category, setCategory] = useState<SupportTopic>(initialOrderId ? "ORDER" : "GENERAL");
+  const [orderId, setOrderId] = useState(initialOrderId);
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [orderLoadError, setOrderLoadError] = useState("");
   const [subject, setSubject] = useState("");
   const [priority, setPriority] = useState<SupportPriority>("NORMAL");
   const [message, setMessage] = useState("");
@@ -48,8 +56,19 @@ export function CustomerSupportWorkspace() {
   const [mutation, setMutation] = useState<"create" | "reply" | null>(null);
   const [formError, setFormError] = useState("");
   const [replyError, setReplyError] = useState("");
+  const [ratingPending, setRatingPending] = useState(false);
+  const [ratingError, setRatingError] = useState("");
   const requestVersion = useRef(0);
   const subjectRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!showCreate) return;
+    let active = true;
+    setOrderLoadError("");
+    void commerceApi<CustomerOrder[]>("/api/v1/account/orders").then(value => {
+      if (active && Array.isArray(value)) setOrders(value);
+    }).catch(() => { if (active) setOrderLoadError("Your orders could not be loaded. Close and reopen the form to try again."); });
+    return () => { active = false; };
+  }, [showCreate]);
 
   const load = useCallback(async (initial = false) => {
     const version = ++requestVersion.current;
@@ -91,6 +110,19 @@ export function CustomerSupportWorkspace() {
   }, [load]);
 
   const selected = tickets.find((ticket) => ticket.id === selectedId) || null;
+  async function rateSupport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || ratingPending) return;
+    const score = Number(new FormData(event.currentTarget).get("score"));
+    const id = selected.id;
+    setRatingPending(true);
+    setRatingError("");
+    try {
+      const result = await commerceApi<{ score: number }>(`/api/v1/account/support/${encodeURIComponent(id)}/feedback`, { method: "POST", body: JSON.stringify({ score }) });
+      setTickets(current => current.map(ticket => ticket.id === id ? { ...ticket, satisfaction: result.score } : ticket));
+    } catch (error) { setRatingError(error instanceof Error ? error.message : "The rating could not be saved."); }
+    finally { setRatingPending(false); }
+  }
   const filteredTickets = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return tickets;
@@ -118,6 +150,8 @@ export function CustomerSupportWorkspace() {
     setShowCreate(false);
     setSubject("");
     setPriority("NORMAL");
+    setCategory("GENERAL");
+    setOrderId("");
     setMessage("");
     setFormError("");
   };
@@ -132,6 +166,7 @@ export function CustomerSupportWorkspace() {
       );
       return;
     }
+    if (["ORDER", "PAYMENT", "RETURN"].includes(category) && !orderId) { setFormError("Choose the order related to your question."); return; }
     if (mutation) return;
     setMutation("create");
     setFormError("");
@@ -144,6 +179,8 @@ export function CustomerSupportWorkspace() {
             subject: cleanSubject,
             message: cleanMessage,
             priority,
+            category,
+            ...(orderId && { orderId }),
           }),
         },
       );
@@ -287,6 +324,13 @@ export function CustomerSupportWorkspace() {
             </button>
           </header>
           <div className="customer-ticket-form-grid">
+            <label>Topic<select value={category} onChange={event => setCategory(event.target.value as SupportTopic)} disabled={mutation === "create"}>
+              {Object.entries(topics).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>
+            {category !== "GENERAL" && <label>Related order<select value={orderId} onChange={event => setOrderId(event.target.value)}
+              required={["ORDER", "PAYMENT", "RETURN"].includes(category)} disabled={mutation === "create"}>
+              <option value="">Choose an order</option>{orders.map(order => <option key={order.id} value={order.id}>#{order.number}</option>)}
+            </select>{orderLoadError && <small role="alert">{orderLoadError}</small>}</label>}
             <label>
               Subject
               <input
@@ -438,6 +482,8 @@ export function CustomerSupportWorkspace() {
                 <div>
                   <small>{selected.number}</small>
                   <h3>{selected.subject}</h3>
+                  {selected.category && <small>{topics[selected.category]}{selected.escalatedAt && " · Under priority review"}</small>}
+                  {selected.orderId && <a href="/account?tab=My%20orders">View related order</a>}
                   <p>
                     {humanize(selected.priority)} priority · Opened {" "}
                     {formatAccountDate(selected.createdAt)}
@@ -461,6 +507,14 @@ export function CustomerSupportWorkspace() {
                   </article>
                 ))}
               </div>
+              {["RESOLVED", "CLOSED"].includes(selected.status) && (selected.satisfaction != null ? <p role="status">You rated this conversation {selected.satisfaction}/5.</p> :
+                <form className="customer-support-reply" key={`rating-${selected.id}`} onSubmit={event => void rateSupport(event)}>
+                  <label>Rate this conversation<select name="score" required defaultValue=""><option value="" disabled>Choose a rating</option>
+                    {[5, 4, 3, 2, 1].map(score => <option key={score} value={score}>{score}/5</option>)}
+                  </select></label>
+                  <button className="secondary" type="submit" disabled={ratingPending}>{ratingPending ? "Saving…" : "Save rating"}</button>
+                  {ratingError && <p role="alert">{ratingError}</p>}
+                </form>)}
               <form
                 className="customer-support-reply"
                 onSubmit={(event) => void sendReply(event)}

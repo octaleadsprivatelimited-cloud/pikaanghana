@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "currency": "INR",
+  "courier": "Fixture Courier",
+  "reference": "LOCAL-COD-0001",
+  "remittedDate": "2025-01-03",
+  "receivedMinor": 9300,
+  "entries": [
+    { "awb": "LOCAL-COD-AWB-0001", "collectedMinor": 10000, "feeMinor": 700 }
+  ]
+}

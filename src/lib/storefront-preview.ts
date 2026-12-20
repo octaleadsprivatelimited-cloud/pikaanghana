@@ -5,7 +5,7 @@ export const storefrontPreview = import.meta.env.VITE_STOREFRONT_PREVIEW === "tr
 
 export function previewCatalog(): StoreProduct[] {
   return products.map(product => ({
-    id: product.id, slug: product.slug || product.id, name: product.name,
+    id: product.id, slug: product.slug || product.id, name: product.name, preview: true,
     category: product.category, taxRate: product.taxRate, description: product.description,
     brand: product.brand, specifications: product.specifications, status: "ACTIVE",
     media: (product.images || (product.image ? [{ url: product.image, alt: product.imageAlt || product.name }] : []))

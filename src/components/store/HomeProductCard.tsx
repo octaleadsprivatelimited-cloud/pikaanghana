@@ -42,7 +42,7 @@ export function HomeProductCard({ product, onAdd, liked, onWishlist }: { product
       }}><Heart aria-hidden="true" fill={liked ? "currentColor" : "none"} /></button>
     </div>
     <div className="home-product-info">
-      <div><h3><Link to="/product/$productId" params={{ productId: productRouteKey(product) }} onClick={selectProduct}>{product.name}</Link></h3><p className="home-product-price">{priceVaries && <span>From </span>}{money(priceIncludingTax(price, product.taxRate))}{mrp > price && <s>{money(priceIncludingTax(mrp, product.taxRate))}</s>}</p></div>
+      <div><h3><Link to="/product/$productId" params={{ productId: productRouteKey(product) }} onClick={selectProduct}>{product.name}</Link></h3><p className="home-product-price">{priceVaries && <span>From </span>}{money(priceIncludingTax(price, product.taxRate, product.priceIncludesTax))}{mrp > price && <s>{money(priceIncludingTax(mrp, product.taxRate, product.priceIncludesTax))}</s>}</p></div>
       {requiresChoice && available.length ? <ProductQuickAddDialog product={product} onAdd={onAdd}>{addButton}</ProductQuickAddDialog> : addButton}
     </div>
     {error && <p className="home-product-error" role="alert">{error}</p>}

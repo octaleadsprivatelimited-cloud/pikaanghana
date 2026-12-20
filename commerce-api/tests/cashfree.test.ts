@@ -14,6 +14,25 @@ const credentials = {
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 describe("Cashfree gateway", () => {
+  it("waits for definitive termination and ensures a closing session did not capture payment", async () => {
+    const order_id = "order-fixture";
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ order_id, order_status: "ACTIVE" }))
+      .mockResolvedValueOnce(response({ order_id, order_status: "TERMINATION_REQUESTED" }))
+      .mockResolvedValueOnce(response({ order_id, order_status: "TERMINATED" }))
+      .mockResolvedValueOnce(response([{ payment_status: "PENDING" }]))
+      .mockResolvedValueOnce(response({ order_id, order_status: "TERMINATED" }))
+      .mockResolvedValueOnce(response([{ payment_status: "FAILED" }]));
+    const gateway = new CashfreePaymentProvider(credentials, request);
+    await expect(gateway.closeOrder(order_id)).rejects.toMatchObject({ code: "PAYMENT_TERMINATION_PENDING" });
+    expect(request.mock.calls[1]?.[1]).toMatchObject({ method: "PATCH", body: '{"order_status":"TERMINATED"}' });
+    await expect(gateway.closeOrder(order_id)).rejects.toMatchObject({ code: "PAYMENT_TERMINATION_PENDING" });
+    await expect(gateway.closeOrder(order_id)).resolves.toBeUndefined();
+  });
+  it("rejects a claimed success without an actual gateway payment ID", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(response([{ payment_status: "SUCCESS", payment_amount: 500, payment_currency: "INR" }]));
+    await expect(new CashfreePaymentProvider(credentials, request).lookup("order")).rejects.toMatchObject({ code: "INVALID_PROVIDER_RESPONSE" });
+  });
   it("uses server totals, normalized phone, sandbox and stable UUID idempotency", async () => {
     const key = "checkout:private-order-key";
     const request = vi

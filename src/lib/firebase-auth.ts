@@ -1,36 +1,96 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, GoogleAuthProvider, inMemoryPersistence, setPersistence, signInWithPopup, signOut, type Auth } from "firebase/auth";
+import { getAuth, GoogleAuthProvider, inMemoryPersistence, RecaptchaVerifier, setPersistence, signInWithPhoneNumber, signInWithPopup, signOut, type Auth, type User } from "firebase/auth";
 import { commerceApi } from "./commerce-api";
 
 let authPromise: Promise<Auth> | null = null;
 let preparedAuth: Auth | null = null;
+let googleAvailable = false;
+let providerRequest: Promise<AuthProviders> | null = null;
 
-export function prepareFirebaseAuth(): Promise<Auth> {
+export type AuthProviders = {
+  google: { enabled: boolean };
+  mobileOtp: { enabled: boolean; provider?: string; reason?: string | null };
+  firebase: { enabled: boolean; apiKey: string; authDomain: string; projectId: string; appId?: string };
+};
+
+export function loadAuthProviders(): Promise<AuthProviders> {
+  providerRequest ||= commerceApi<AuthProviders>("/api/v1/auth/providers").finally(() => { providerRequest = null; });
+  return providerRequest;
+}
+
+export async function prepareFirebaseAuth(method: "google" | "mobile" = "google"): Promise<Auth> {
+  const providers = await loadAuthProviders();
+  const { firebase } = providers;
+  googleAvailable = providers.google?.enabled === true;
+  if ((method === "google" ? !googleAvailable : !providers.mobileOtp?.enabled) || !firebase?.enabled || !firebase.apiKey || !firebase.authDomain || !firebase.projectId)
+    throw new Error(method === "google" ? "Google sign-in is not available yet. Please try again later." : "Mobile sign-in is not available yet. Please try again later.");
   if (!authPromise) {
-    authPromise = commerceApi<{ firebase: { enabled: boolean; apiKey: string; authDomain: string; projectId: string; appId?: string } }>("/api/v1/auth/providers")
-      .then(async ({ firebase }) => {
-        if (!firebase?.enabled || !firebase.apiKey || !firebase.authDomain || !firebase.projectId) {
-          throw new Error("Google sign-in is not configured for this store. Contact the administrator.");
-        }
-        const app = getApps().find((candidate) => candidate.name === "pikaanghana-commerce-auth") ?? initializeApp({ apiKey: firebase.apiKey, authDomain: firebase.authDomain, projectId: firebase.projectId, appId: firebase.appId }, "pikaanghana-commerce-auth");
+    authPromise = Promise.resolve().then(async () => {
+        const existing = getApps().find((candidate) => candidate.name === "pikaanghana-commerce-auth");
+        if (existing && (existing.options.projectId !== firebase.projectId || existing.options.apiKey !== firebase.apiKey || existing.options.authDomain !== firebase.authDomain))
+          throw new Error("Sign-in settings changed. Reload this page before signing in.");
+        const app = existing ?? initializeApp({ apiKey: firebase.apiKey, authDomain: firebase.authDomain, projectId: firebase.projectId, appId: firebase.appId }, "pikaanghana-commerce-auth");
         const auth = getAuth(app);
         await setPersistence(auth, inMemoryPersistence);
         preparedAuth = auth;
         return auth;
       }).catch((error) => { authPromise = null; throw error; });
   }
-  return authPromise;
+  const auth = await authPromise;
+  if (auth.app.options.projectId !== firebase.projectId || auth.app.options.apiKey !== firebase.apiKey || auth.app.options.authDomain !== firebase.authDomain)
+    throw new Error("Sign-in settings changed. Reload this page before signing in.");
+  return auth;
 }
 
 export async function firebaseGoogleCredential() {
   // Buttons are enabled only after preparation, so the popup opens directly
   // from the click without waiting for network or persistence setup.
-  if (!preparedAuth) throw new Error("Google sign-in is still preparing. Please try again.");
+  if (!preparedAuth || !googleAvailable) throw new Error("Google sign-in is still preparing. Please try again.");
   const auth = preparedAuth;
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   const result = await signInWithPopup(auth, provider);
   return result.user.getIdToken(true);
+}
+
+export function normalizeSignInMobile(value: string) {
+  const cleaned = value.trim().replace(/[\s()-]/g, "");
+  const mobile = /^\d{10}$/.test(cleaned) ? `+91${cleaned}` : cleaned;
+  if (!/^\+91[6-9]\d{9}$/.test(mobile)) throw new Error("Enter a valid 10-digit Indian mobile number.");
+  return mobile;
+}
+
+export type MobileAuthChallenge = { confirm: (code: string) => Promise<string>; clear: () => void };
+export async function firebaseMobileChallenge(value: string, container: HTMLElement): Promise<MobileAuthChallenge> {
+  const mobile = normalizeSignInMobile(value);
+  const auth = await prepareFirebaseAuth("mobile");
+  const verifier = new RecaptchaVerifier(auth, container, { size: "invisible" });
+  let cleared = false;
+  let verifiedUser: User | null = null;
+  const clear = () => { if (!cleared) { cleared = true; verifier.clear(); } };
+  try {
+    const confirmation = await signInWithPhoneNumber(auth, mobile, verifier);
+    return { clear, confirm: async code => {
+      if (!/^\d{6}$/.test(code)) throw new Error("Enter the six-digit code from your SMS.");
+      if (verifiedUser) return verifiedUser.getIdToken(true);
+      const result = await confirmation.confirm(code);
+      verifiedUser = result.user;
+      const credential = await result.user.getIdToken(true);
+      clear();
+      return credential;
+    } };
+  } catch (error) { clear(); throw error; }
+}
+
+export function mobileAuthMessage(error: unknown) {
+  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+  if (code === "auth/invalid-verification-code") return "That code is not correct. Check the SMS and try again.";
+  if (["auth/code-expired", "auth/session-expired"].includes(code)) return "This code has expired. Request a new code.";
+  if (["auth/too-many-requests", "auth/quota-exceeded", "RATE_LIMITED"].includes(code)) return "Too many attempts. Wait a while before requesting another code.";
+  if (code === "auth/invalid-phone-number") return "Enter a valid 10-digit Indian mobile number.";
+  if (["auth/captcha-check-failed", "auth/missing-app-credential", "auth/invalid-app-credential"].includes(code)) return "Security verification could not finish. Request a new code and try again.";
+  if (code === "auth/network-request-failed") return "Check your connection and try again.";
+  return error instanceof Error ? error.message : "Mobile verification could not be completed. Try again.";
 }
 
 export async function signOutFirebase() {

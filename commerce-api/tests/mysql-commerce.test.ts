@@ -67,8 +67,10 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")(
           id, email: `metrics-${id}@example.com`, name: "Currency metric fixture", role: "CUSTOMER",
           orders: { create: [
             { number: `METRIC-INR-${id}`, status: "DELIVERED", currency: "INR", subtotal: 1000, tax: 0, shipping: 0, total: 1000, addressSnapshot: {}, idempotencyKey: `metric-inr:${id}`,
-              payments: { create: { provider: "test", status: "CAPTURED", amount: 1000, currency: "INR", idempotencyKey: `metric-pay:${id}`, refunds: { create: { amount: 100, status: "SUCCEEDED", idempotencyKey: `metric-refund:${id}` } } } } },
-            { number: `METRIC-USD-${id}`, status: "DELIVERED", currency: "USD", subtotal: 100, tax: 0, shipping: 0, total: 100, addressSnapshot: {}, idempotencyKey: `metric-usd:${id}` },
+              payments: { create: { provider: "test", status: "CAPTURED", amount: 1000, currency: "INR", idempotencyKey: `metric-pay:${id}`, verifiedAt: new Date(), gatewayTransactionId: `test-${id}`, refunds: { create: { amount: 100, status: "SUCCEEDED", idempotencyKey: `metric-refund:${id}` } } } } },
+            { number: `METRIC-USD-${id}`, status: "DELIVERED", currency: "USD", subtotal: 100, tax: 0, shipping: 0, total: 100, addressSnapshot: {}, idempotencyKey: `metric-usd:${id}`,
+              payments: { create: { provider: "test", status: "CAPTURED", amount: 100, currency: "USD", idempotencyKey: `metric-pay-usd:${id}`, verifiedAt: new Date(), gatewayTransactionId: `test-usd-${id}` } } },
+            { number: `METRIC-UNPAID-${id}`, status: "CONFIRMED", currency: "INR", subtotal: 10_000, tax: 0, shipping: 0, total: 10_000, addressSnapshot: { paymentMethod: "cod" }, idempotencyKey: `metric-unpaid:${id}` },
           ] },
         } });
         const result = await p.listAdminCustomersPage({ page: 1, limit: 20, search: `metrics-${id}`, sortBy: "lastOrderAt", sortOrder: "desc" });
@@ -93,8 +95,11 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")(
       const p = new PrismaPersistence(), id = crypto.randomUUID();
       try {
         await p.db.order.create({ data: { id, number: `MANUAL-${id}`, status: "PACKED", subtotal: 100, tax: 0, shipping: 59, total: 159, idempotencyKey: `manual-test:${id}`, addressSnapshot: {} } });
-        await p.saveShipment(id, "manual", { shipmentId: `manual:${id}`, courier: "Test delivery partner" });
-        for (const [from, to] of [["PACKED", "SHIPPED"], ["SHIPPED", "OUT_FOR_DELIVERY"], ["OUT_FOR_DELIVERY", "DELIVERED"]])
+        const dispatched = await p.saveShipment(id, "manual", { shipmentId: `manual:${id}`, courier: "Test delivery partner" });
+        expect(dispatched.duplicate).toBe(false);
+        expect((await p.db.order.findUniqueOrThrow({ where: { id } })).status).toBe("SHIPPED");
+        expect((await p.saveShipment(id, "manual", { shipmentId: `manual:${id}`, courier: "Unexpected replacement" })).duplicate).toBe(true);
+        for (const [from, to] of [["SHIPPED", "OUT_FOR_DELIVERY"], ["OUT_FOR_DELIVERY", "DELIVERED"]])
           await p.transitionOrder(id, from!, to!);
         const tracking = await p.trackingDetails(id);
         expect(tracking).toMatchObject({ courier: "Test delivery partner", awb: null, status: "DELIVERED" });
@@ -202,6 +207,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")(
         });
         expect(inventory.onHand).toBe(original.onHand - 1);
         expect(inventory.reserved).toBe(original.reserved);
+        expect(await p.db.inventoryMovement.count({ where: { referenceId: order.id, reason: "ORDER_COMMITTED" } })).toBe(1);
         expect(
           (await p.db.order.findUniqueOrThrow({ where: { id: order.id } }))
             .status,
@@ -212,8 +218,15 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")(
           status: "PENDING",
         });
         expect(stale.status).toBe("CAPTURED");
+        // Verify cancellation also restores stock for historical reconciliation records that lack a movement row.
+        await p.db.inventoryMovement.deleteMany({ where: { referenceId: order.id, reason: "ORDER_COMMITTED" } });
+        await p.db.payment.update({ where: { id: payment.id }, data: { status: "REFUNDED" } });
+        await p.transitionOrder(order.id, "PAID", "CANCELLED");
+        expect(await p.db.inventory.findUniqueOrThrow({ where: { variantId } })).toMatchObject({ onHand: original.onHand, reserved: original.reserved });
       } finally {
         if (orderId) {
+          await p.db.inventoryMovement.deleteMany({ where: { referenceId: orderId } });
+          await p.db.auditLog.deleteMany({ where: { resourceId: orderId } });
           await p.db.notification.deleteMany({ where: { id: orderConfirmationId(orderId) } });
           await p.db.paymentTransaction.deleteMany({
             where: { payment: { orderId } },

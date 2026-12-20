@@ -1,0 +1,14 @@
+.managed-collection-admin-body, .managed-collection-membership { display: grid; gap: .8rem; }
+.managed-collection-admin-body { padding: .8rem 1rem 1rem; }
+.managed-collection-actions { display: flex; align-items: end; flex-wrap: wrap; gap: .55rem; }
+.managed-collection-actions > label, .managed-collection-membership > label { display: grid; gap: .35rem; }
+.managed-collection-editor .managed-collection-check { display: flex; align-items: center; }
+.managed-collection-editor :where(input, select, textarea), .managed-collection-actions :where(input, select) { max-width: 100%; }
+.managed-collection-editor input[type="checkbox"] { width: 1rem; height: 1rem; min-height: 0; }
+.managed-collection-membership > ol { padding: 0; margin: 0; display: grid; gap: .35rem; }
+.managed-collection-membership > ol > li { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.managed-collection-membership > ol > li > span { margin-inline-end: auto; }
+.managed-collection-hierarchy { border-top: 1px solid var(--p-line); padding-top: .6rem; }
+.managed-collection-hierarchy > ul { margin-block: .6rem; }
+.managed-collection-hierarchy > ul ul { padding-inline-start: 1.25rem; }
+.managed-collection-hierarchy > .settlement-form { margin-top: .6rem; }

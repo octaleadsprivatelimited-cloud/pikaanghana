@@ -4,8 +4,9 @@ import { signOutFirebase } from "./firebase-auth";
 export type PortalSession = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   mobile?: string | null;
+  contactEmail?: string | null;
   role: string;
   permissions: string[];
 };

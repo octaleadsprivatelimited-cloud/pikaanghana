@@ -1,0 +1,12 @@
+.warehouse-workspace { margin-bottom: 1rem; }
+.warehouse-workspace > div, .warehouse-panel { min-width: 0; }
+.warehouse-panel { padding: .75rem; border: 1px solid #bbaa9f; border-radius: .35rem; margin-block: .55rem; }
+.warehouse-panel[open] > summary { margin-bottom: .6rem; }
+.warehouse-workspace summary { cursor: pointer; font-weight: 600; padding-block: .4rem; }
+.warehouse-workspace label, .warehouse-variant-picker label { display: grid; min-width: 0; gap: .25rem; }
+.warehouse-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .6rem; }
+.warehouse-inline, label.warehouse-inline { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.warehouse-table { overflow-x: auto; margin-block: .75rem; }
+.warehouse-table table { width: 100%; min-width: 35rem; border-collapse: collapse; }
+.warehouse-table th, .warehouse-table td { padding: .55rem; border-bottom: 1px solid #bbaa9f; text-align: start; }
+.warehouse-table td { font-variant-numeric: tabular-nums; }

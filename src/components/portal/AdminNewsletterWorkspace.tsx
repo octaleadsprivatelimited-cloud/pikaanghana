@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Mail, RefreshCw, Trash2 } from "lucide-react";
-import { commerceApi } from "@/lib/commerce-api";
+import { AlertTriangle, Download, Mail, RefreshCw, Trash2 } from "lucide-react";
+import { commerceApi, commerceDownload } from "@/lib/commerce-api";
 
 type Subscriber = { id: string; email: string; source: string; consentedAt: string; createdAt: string };
 type SubscriberPage = { items: Subscriber[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
@@ -13,6 +13,8 @@ export function AdminNewsletterWorkspace() {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -37,11 +39,32 @@ export function AdminNewsletterWorkspace() {
     finally { setRemoving(""); }
   }
 
+  async function exportSubscribers() {
+    setExporting(true);
+    setExportError("");
+    try {
+      const params = new URLSearchParams({ search: query });
+      const blob = await commerceDownload(`/api/v1/admin/newsletter/export?${params}`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "pikaanghana-newsletter.csv";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (reason) {
+      setExportError(reason instanceof Error ? reason.message : "Subscribers could not be exported.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return <section className="panel newsletter-admin" aria-busy={loading}>
     <div className="panel-head"><div><h2>Newsletter subscribers</h2><p>Emails and consent recorded through the storefront newsletter form.</p></div><button type="button" className="secondary" onClick={() => setRevision(value => value + 1)} disabled={loading || !!removing}><RefreshCw /> Refresh</button></div>
     <form className="newsletter-admin-search" onSubmit={event => { event.preventDefault(); setPage(1); setQuery(search.trim()); }}>
       <label>Email address<input type="search" value={search} maxLength={254} onChange={event => setSearch(event.target.value)} placeholder="Find a subscriber" /></label><button type="submit" className="secondary" disabled={loading || !!removing}>Search</button>
+      <button type="button" className="secondary" disabled={loading || exporting || !!removing || !!error || !data?.pagination.total} onClick={() => void exportSubscribers()}><Download /> {exporting ? "Exporting…" : "Export subscribers"}</button>
     </form>
+    {exportError && <p className="settings-error" role="alert"><AlertTriangle />{exportError}</p>}
     {error && <p className="settings-error" role="alert"><AlertTriangle />{error}</p>}
     {loading ? <p className="newsletter-admin-note" role="status">Loading subscriptions…</p> : !error && data && <>
       {data.items.length === 0 ? <div className="module-empty"><Mail /><h3>No subscriptions found</h3><p>Consented newsletter sign-ups will appear here.</p></div> : <div className="newsletter-admin-table"><table><thead><tr><th>Email</th><th>Consent recorded</th><th>Source</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{data.items.map(subscriber => <tr key={subscriber.id}><td>{subscriber.email}</td><td>{new Date(subscriber.consentedAt).toLocaleString()}</td><td>{subscriber.source}</td><td><button type="button" className="secondary" disabled={!!removing} onClick={() => void remove(subscriber)} aria-label={`Remove ${subscriber.email} from newsletter`}><Trash2 />{removing === subscriber.id ? "Removing…" : "Remove"}</button></td></tr>)}</tbody></table></div>}

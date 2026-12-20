@@ -17,12 +17,16 @@ export type CurrencySpend = {
 };
 
 export type CustomerStatus = "ACTIVE" | "DISABLED";
-export type CustomerSegment = "NEW" | "REPEAT" | "HIGH_VALUE" | "AT_RISK";
+export type CustomerSegment = "NEW" | "REPEAT" | "HIGH_VALUE" | "AT_RISK" | "INACTIVE" | "ABANDONED_CART";
+export type CustomerGroupFilters = {
+  search?: string; status?: CustomerStatus; marketing?: "SUBSCRIBED" | "NOT_SUBSCRIBED"; segment?: CustomerSegment; tag?: string;
+};
+export type CustomerGroups = Array<{ id: string; name: string; filters: CustomerGroupFilters }>;
 
 export type CustomerListItem = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   mobile: string | null;
   accountStatus: CustomerStatus;
   marketingConsent: boolean;
@@ -81,6 +85,7 @@ export type CustomerAddress = {
   country?: string | null;
   gstin?: string | null;
   isDefault?: boolean;
+  isBillingDefault?: boolean;
 };
 
 export type CustomerOrder = {
@@ -96,6 +101,9 @@ export type CustomerOrder = {
 
 export type CustomerDetail = CustomerListItem & {
   note: string | null;
+  customerMetafields?: Record<string, string>;
+  smsMarketingConsent?: boolean;
+  smsMarketingConsentUpdatedAt?: string | null;
   addresses: CustomerAddress[];
   orders: CustomerOrder[];
   returns: Array<{
@@ -121,11 +129,13 @@ export type CustomerDetail = CustomerListItem & {
 };
 
 export type ReturnStatus =
-  "REQUESTED" | "APPROVED" | "REJECTED" | "RECEIVED" | "REFUNDED";
+  "REQUESTED" | "APPROVED" | "REJECTED" | "RECEIVED" | "REFUNDED" | "COMPLETED";
 export type ReturnListItem = {
   id: string;
   status: ReturnStatus;
   reason: string;
+  reasonCode?: string | null;
+  reasonLabel?: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -149,6 +159,7 @@ export type ReturnListItem = {
     amount: number;
     currency: string;
   } | null;
+  manualReimbursement?: { available: boolean; canCompleteWithoutReimbursement?: boolean; eligibleAmount: number; recordedAmount: number; remainingAmount: number; currency: string; reason: string | null; records: Array<{ id: string; amount: number; currency: string; reference: string; reason: string; recordedAt: string; recordedBy: string | null }> };
 };
 
 export type ReturnListResponse = {
@@ -158,6 +169,7 @@ export type ReturnListResponse = {
 };
 
 export type ReturnDetail = ReturnListItem & {
+  exchange?: import("../customer-service/types").ExchangeSummary | null;
   items: Array<{
     id: string;
     orderItemId: string;
@@ -188,6 +200,7 @@ export type TicketListItem = {
   updatedAt: string;
   lastMessageAt: string;
   messageCount: number;
+  guestEmail?: string | null;
   customer: {
     id: string;
     name: string;
@@ -204,4 +217,9 @@ export type TicketListResponse = {
 
 export type TicketDetail = TicketListItem & {
   messages: TicketMessage[];
+  satisfaction?: number | null;
+  category?: string;
+  orderId?: string | null;
+  orderNumber?: string | null;
+  escalatedAt?: string | null;
 };

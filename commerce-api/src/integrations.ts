@@ -78,7 +78,10 @@ export const integrationDefinitions: IntegrationDefinition[] = [
     provider: "shiprocket",
     name: "Shiprocket",
     description: "Courier rates, shipments, AWB assignment and tracking.",
-    credentialFields: [{ key: "token", label: "API token", required: true }],
+    credentialFields: [
+      { key: "token", label: "API token", required: true },
+      { key: "webhookSecret", label: "Tracking webhook security token", required: false },
+    ],
     publicFields: [
       { key: "pickupPostcode", label: "Pickup PIN", required: true },
       { key: "pickupLocation", label: "Pickup location", required: true },

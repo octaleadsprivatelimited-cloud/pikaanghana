@@ -1,0 +1,47 @@
+export const deliveryKinds = ["STANDARD", "EXPRESS", "SAME_DAY", "NEXT_DAY", "LOCAL", "PICKUP"] as const;
+export type DeliveryKind = typeof deliveryKinds[number];
+export type PackagePreset = { id: string; label: string; type: "BOX" | "MAILER" | "ENVELOPE"; weightGrams: number; lengthMm: number; widthMm: number; heightMm: number };
+export type DeliveryZone = { id: string; label: string; country: "IN"; state: string; city: string; pinPrefixes: string[] };
+export type ShippingProfile = { id: string; label: string; variantIds: string[]; productIds: string[]; packageId: string; perUnitAmount: number };
+export type PickupLocation = { label: string; address: string; hours: string };
+export type DeliveryService = {
+  id: string;
+  label: string;
+  courier: string;
+  kind: DeliveryKind;
+  zoneId: string;
+  profileIds: string[];
+  chargeType: "FLAT" | "FREE" | "WEIGHT" | "PRICE" | "PRODUCT";
+  baseAmount: number;
+  stepGrams: number;
+  stepAmount: number;
+  minimumSubtotal: number;
+  maximumSubtotal: number;
+  maximumWeightGrams: number;
+  etaMinDays: number;
+  etaDays: number;
+  acceptsCod: boolean;
+  eligibleForFreeDelivery: boolean;
+  packageId: string;
+  volumetricDivisor: number;
+  priority: number;
+  pickup: PickupLocation;
+};
+export type ConfiguredDelivery = {
+  assignment: "PRIORITY" | "LOWEST_COST" | "FASTEST";
+  legacyFallback: boolean;
+  zones: DeliveryZone[];
+  profiles: ShippingProfile[];
+  packages: PackagePreset[];
+  services: DeliveryService[];
+};
+export type DeliveryRateExtras = {
+  fulfillment?: DeliveryKind;
+  courier?: string;
+  pickup?: PickupLocation;
+  package?: PackagePreset;
+  chargeableWeightGrams?: number;
+  eligibleForFreeDelivery?: boolean;
+  estimatedDelivery?: { earliest: string; latest: string };
+};
+export const emptyDeliveryConfig: ConfiguredDelivery = { assignment: "PRIORITY", legacyFallback: true, zones: [], profiles: [], packages: [], services: [] };

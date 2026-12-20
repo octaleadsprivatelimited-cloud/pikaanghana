@@ -1,9 +1,8 @@
 import crypto from "node:crypto";
-import path from "node:path";
-import { mkdir, stat, unlink, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { AppError } from "./errors.js";
 import type { StorefrontConfig } from "./storefront-config.js";
+import { writeUnpublishedMedia, type MediaStorage } from "./media-storage.js";
 
 export const brandingFields = { logo: "logoUrl", footer: "footerLogoUrl", favicon: "faviconUrl" } as const;
 export type BrandingKind = keyof typeof brandingFields;
@@ -19,23 +18,14 @@ export function brandingFileName(url: string, publicBaseUrl: string) {
   } catch { return null; }
 }
 
-export async function removeBrandingAsset(url: string, directory: string, base: string) {
-  const name = brandingFileName(url, base);
-  if (!name) return false;
-  try { await unlink(path.join(path.resolve(directory), name)); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  return true;
-}
-export async function assertBrandingAssetsExist(settings: StorefrontConfig, directory: string, base: string) {
+export async function assertBrandingAssetsExist(settings: StorefrontConfig, storage: MediaStorage, previouslyPublished: StorefrontConfig[] = []) {
+  const publishedNames = new Set(previouslyPublished.flatMap(value => Object.values(brandingFields)
+    .map(field => brandingFileName(value[field], storage.publicBaseUrl)).filter(Boolean)));
   for (const field of Object.values(brandingFields)) {
-    const name = brandingFileName(settings[field], base);
-    if (!name) continue;
-    try { await stat(path.join(path.resolve(directory), name)); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT")
-        throw new AppError(409, "BRANDING_ASSET_REPLACED", "An uploaded logo has already been replaced. Reload settings before publishing");
-      throw error;
-    }
+    const name = brandingFileName(settings[field], storage.publicBaseUrl);
+    if (!name || publishedNames.has(name)) continue;
+    if (!await storage.exists(name))
+      throw new AppError(409, "BRANDING_ASSET_REPLACED", "An uploaded logo is unavailable. Reload settings before publishing");
   }
 }
 
@@ -49,9 +39,9 @@ export function unusedBrandingAssets(previous: StorefrontConfig[], current: Stor
   });
 }
 
-export async function convertBrandingAsset(buffer: Buffer, kind: BrandingKind, directory: string, base: string) {
+export async function convertBrandingAsset(buffer: Buffer, kind: BrandingKind, storage: MediaStorage) {
+  storage.assertWritable();
   const name = `brand-${crypto.randomUUID()}.png`;
-  const file = path.join(path.resolve(directory), name);
   try {
     const image = sharp(buffer, { limitInputPixels: 40_000_000, failOn: "warning" }).rotate();
     const metadata = await image.metadata();
@@ -62,11 +52,9 @@ export async function convertBrandingAsset(buffer: Buffer, kind: BrandingKind, d
       fit: kind === "favicon" ? "contain" : "inside", withoutEnlargement: kind !== "favicon",
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     }).png({ compressionLevel: 9 }).toBuffer();
-    await mkdir(directory, { recursive: true });
-    await writeFile(file, output, { flag: "wx" });
-    return `${base.replace(/\/$/, "")}/${name}`;
+    await writeUnpublishedMedia(storage, [{ name, data: output, contentType: "image/png" }]);
+    return storage.publicUrl(name);
   } catch (error) {
-    await unlink(file).catch(() => undefined);
     if (error instanceof AppError) throw error;
     throw new AppError(422, "IMAGE_PROCESSING_FAILED", "The logo could not be processed. Try a PNG, JPEG or WebP image");
   }

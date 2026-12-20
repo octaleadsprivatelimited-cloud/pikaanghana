@@ -55,6 +55,37 @@ describe("Razorpay payment adapter", () => {
 });
 
 describe("Shiprocket shipping adapter", () => {
+  it("filters incomplete and non-COD quotes instead of publishing zero-cost delivery", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ data: { available_courier_companies: [
+      { courier_company_id: 1, courier_name: "Incomplete" },
+      { courier_company_id: 2, courier_name: "Prepaid only", rate: 50, cod: 0 },
+      { courier_company_id: 3, courier_name: "Available", rate: "89.99", estimated_delivery_days: "4", cod: 1 },
+    ] } })));
+    const provider = new ShiprocketShippingProvider({ token: "fixture", pickupPostcode: "500001", pickupLocation: "Primary" }, request);
+    await expect(provider.rates({ origin: "500001", destination: "500081", weightGrams: 1500, cod: true })).resolves.toEqual([
+      { service: "3", label: "Available", amount: { amount: 89.99, currency: "INR" }, etaDays: 4 },
+    ]);
+  });
+
+  it("reuses a saved shipment after an AWB outage", async () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ shipment_id: 42 }))
+      .mockResolvedValueOnce(json({}, 503))
+      .mockResolvedValueOnce(json({ response: { data: { awb_code: "FIXTURE-82" } } }));
+    const provider = new ShiprocketShippingProvider({ token: "fixture", pickupPostcode: "500001", pickupLocation: "Primary" }, request);
+    const input = { orderId: "fixture-order", service: "10", idempotencyKey: "shipment-fixture", shippingAddress: { name: "Test Buyer", email: "buyer@example.com", line1: "Test road", city: "Hyderabad", state: "Telangana", postalCode: "500081", weightGrams: 1250, country: "IN", phone: "+919876543210" }, orderTotal: { amount: 400, currency: "INR" }, items: [{ name: "Fixture", sku: "FIX", quantity: 2, price: 200 }] };
+    const reserve = vi.fn(async () => undefined);
+    await expect(provider.createShipment({ ...input, shippingAddress: { ...input.shippingAddress, line1: "" }, reserveShipment: reserve })).rejects.toMatchObject({ code: "SHIPMENT_DETAILS_REQUIRED" });
+    expect(reserve).not.toHaveBeenCalled();
+    const saved = vi.fn(async (_shipmentId: string) => {});
+    await expect(provider.createShipment({ ...input, onShipmentCreated: saved })).rejects.toMatchObject({ code: "SHIPPING_PROVIDER_ERROR" });
+    expect(saved).toHaveBeenCalledWith("42");
+    expect(JSON.parse(String(request.mock.calls[0]![1]?.body))).toMatchObject({ weight: 1.25, billing_country: "India", billing_phone: "9876543210" });
+    await expect(provider.createShipment({ ...input, existingShipmentId: "42", onShipmentCreated: saved })).resolves.toMatchObject({ shipmentId: "42", awb: "FIXTURE-82" });
+    expect(request.mock.calls.map(([url]) => String(url).split("/external")[1])).toEqual(["/orders/create/adhoc", "/courier/assign/awb", "/courier/assign/awb"]);
+    expect(saved).toHaveBeenCalledOnce();
+  });
   it("assigns the exact selected courier when generating the AWB", async () => {
     const request = vi
       .fn()

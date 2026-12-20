@@ -44,11 +44,11 @@ export class CashfreePaymentProvider implements PaymentProvider {
         ? "https://api.cashfree.com/pg"
         : "https://sandbox.cashfree.com/pg";
   }
-  private async call(path: string, body?: unknown, key?: string): Promise<any> {
+  private async call(path: string, body?: unknown, key?: string, method = body ? "POST" : "GET"): Promise<any> {
     let response: Response;
     try {
       response = await this.request(this.base + path, {
-        method: body ? "POST" : "GET",
+        method,
         headers: {
           "content-type": "application/json",
           "x-api-version": "2025-01-01",
@@ -126,15 +126,21 @@ export class CashfreePaymentProvider implements PaymentProvider {
   }
   async resumeOrder(externalId: string) {
     const data = await this.call(`/orders/${encodeURIComponent(externalId)}`);
+    if (data.order_id !== externalId)
+      throw new AppError(502, "INVALID_PROVIDER_RESPONSE", "Cashfree order reference does not match");
     if (data.order_status === "PAID")
       throw new AppError(
         409,
         "PAYMENT_ALREADY_PAID",
         "Payment has already completed. Verify its status to continue.",
       );
-    if (["EXPIRED", "TERMINATED"].includes(data.order_status)) return null;
+    if (["EXPIRED", "TERMINATED"].includes(data.order_status)) {
+      await this.assertNoUnsettledPayments(externalId);
+      return null;
+    }
+    if (data.order_status === "TERMINATION_REQUESTED")
+      throw new AppError(409, "PAYMENT_TERMINATION_PENDING", "This payment session is closing. Check the order status before paying again.");
     if (
-      data.order_id !== externalId ||
       data.order_status !== "ACTIVE" ||
       typeof data.payment_session_id !== "string"
     )
@@ -148,6 +154,31 @@ export class CashfreePaymentProvider implements PaymentProvider {
       clientToken: data.payment_session_id,
       environment: this.credentials.environment,
     };
+  }
+  async closeOrder(externalId: string) {
+    const path = `/orders/${encodeURIComponent(externalId)}`;
+    const validateStatus = (data: { order_id?: unknown; order_status?: unknown }) => {
+      if (data.order_id !== externalId || typeof data.order_status !== "string")
+        throw new AppError(502, "INVALID_PROVIDER_RESPONSE", "Cashfree order reference does not match");
+      return data.order_status;
+    };
+    let status = validateStatus(await this.call(path));
+    if (status === "ACTIVE") {
+      status = validateStatus(await this.call(path, { order_status: "TERMINATED" }, `terminate:${externalId}`, "PATCH"));
+    }
+    if (status === "EXPIRED" || status === "TERMINATED") return this.assertNoUnsettledPayments(externalId);
+    if (status === "PAID")
+      throw new AppError(409, "PAYMENT_ALREADY_PAID", "Cashfree has a successful payment. Verify it and complete the refund before cancelling.");
+    throw new AppError(409, "PAYMENT_TERMINATION_PENDING", "Cashfree has not confirmed that this payment session is closed. Check again before cancelling.");
+  }
+  private async assertNoUnsettledPayments(externalId: string) {
+    const payments = await this.call(`/orders/${encodeURIComponent(externalId)}/payments`);
+    if (!Array.isArray(payments))
+      throw new AppError(502, "INVALID_PROVIDER_RESPONSE", "Cashfree payment list is invalid");
+    if (payments.some(payment => payment?.payment_status === "SUCCESS"))
+      throw new AppError(409, "PAYMENT_ALREADY_PAID", "Cashfree has a successful payment. Verify the payment status before continuing.");
+    if (payments.some(payment => !["FAILED", "USER_DROPPED", "CANCELLED", "VOID"].includes(String(payment?.payment_status))))
+      throw new AppError(409, "PAYMENT_TERMINATION_PENDING", "A payment attempt is still awaiting confirmation. Check the payment status before continuing.");
   }
   async verifyWebhook(_raw: Buffer, _signature: string): Promise<never> {
     throw new AppError(
@@ -166,12 +197,16 @@ export class CashfreePaymentProvider implements PaymentProvider {
         "INVALID_PROVIDER_RESPONSE",
         "Cashfree payment list is invalid",
       );
-    const paid = data.find((p) => p.payment_status === "SUCCESS");
+    const paid = data.find((p) => p?.payment_status === "SUCCESS");
     if (!paid) return { status: "PENDING" };
+    const id = String(paid.cf_payment_id ?? "");
+    const amount = Number(paid.payment_amount);
+    if (!id || (paid.order_id !== undefined && paid.order_id !== externalId) || !Number.isFinite(amount) || amount <= 0 || typeof paid.payment_currency !== "string")
+      throw new AppError(502, "INVALID_PROVIDER_RESPONSE", "Cashfree returned incomplete payment details");
     return {
       status: "CAPTURED",
-      gatewayPaymentId: String(paid.cf_payment_id),
-      amount: Number(paid.payment_amount),
+      gatewayPaymentId: id,
+      amount,
       currency: paid.payment_currency,
     };
   }

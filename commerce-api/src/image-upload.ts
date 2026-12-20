@@ -1,10 +1,9 @@
 import crypto from "node:crypto";
-import path from "node:path";
-import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import multer from "multer";
 import sharp, { type Metadata, type Sharp } from "sharp";
 import type express from "express";
 import { AppError } from "./errors.js";
+import { writeUnpublishedMedia, type MediaStorage } from "./media-storage.js";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_INPUT_PIXELS = 40_000_000;
@@ -19,8 +18,6 @@ const acceptedMimeTypes = new Set([
   "image/heif",
 ]);
 const acceptedFormats = new Set(["jpeg", "png", "webp", "avif", "heif"]);
-const generatedImagePattern =
-  /^([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.webp$/i;
 
 const parser = multer({
   storage: multer.memoryStorage(),
@@ -74,19 +71,12 @@ async function readMetadata(image: Sharp): Promise<Metadata> {
 
 export async function convertProductImage(
   buffer: Buffer,
-  uploadDirectory: string,
-  publicBaseUrl: string,
+  storage: MediaStorage,
 ) {
+  storage.assertWritable();
   const id = crypto.randomUUID();
-  const directory = path.resolve(uploadDirectory);
   const mainName = `${id}.webp`;
   const thumbName = `${id}-thumb.webp`;
-  const mainPath = path.join(directory, mainName);
-  const thumbPath = path.join(directory, thumbName);
-  const mainTemp = `${mainPath}.tmp`;
-  const thumbTemp = `${thumbPath}.tmp`;
-
-  await mkdir(directory, { recursive: true });
   try {
     const image = sharp(buffer, {
       limitInputPixels: MAX_INPUT_PIXELS,
@@ -142,19 +132,13 @@ export async function convertProductImage(
       })
       .toBuffer({ resolveWithObject: true });
 
-    await Promise.all([
-      writeFile(mainTemp, main.data, { flag: "wx" }),
-      writeFile(thumbTemp, thumbnail.data, { flag: "wx" }),
+    await writeUnpublishedMedia(storage, [
+      { name: mainName, data: main.data, contentType: "image/webp" },
+      { name: thumbName, data: thumbnail.data, contentType: "image/webp" },
     ]);
-    await Promise.all([
-      rename(mainTemp, mainPath),
-      rename(thumbTemp, thumbPath),
-    ]);
-
-    const base = publicBaseUrl.replace(/\/$/, "");
     return {
-      url: `${base}/${mainName}`,
-      thumbnailUrl: `${base}/${thumbName}`,
+      url: storage.publicUrl(mainName),
+      thumbnailUrl: storage.publicUrl(thumbName),
       width: main.info.width,
       height: main.info.height,
       bytes: main.info.size,
@@ -172,12 +156,6 @@ export async function convertProductImage(
       },
     };
   } catch (error) {
-    await Promise.allSettled([
-      unlink(mainTemp),
-      unlink(thumbTemp),
-      unlink(mainPath),
-      unlink(thumbPath),
-    ]);
     if (error instanceof AppError) throw error;
     throw new AppError(
       422,
@@ -185,44 +163,4 @@ export async function convertProductImage(
       "The image could not be processed. Try exporting it again or upload another file",
     );
   }
-}
-
-function localGeneratedImageNames(url: string, publicBaseUrl: string) {
-  try {
-    const base = new URL(
-      publicBaseUrl.endsWith("/") ? publicBaseUrl : `${publicBaseUrl}/`,
-    );
-    const candidate = new URL(url);
-    if (candidate.origin !== base.origin) return [];
-    if (!candidate.pathname.startsWith(base.pathname)) return [];
-    const relativeName = decodeURIComponent(
-      candidate.pathname.slice(base.pathname.length),
-    );
-    const match = generatedImagePattern.exec(relativeName);
-    if (!match) return [];
-    return [`${match[1]}.webp`, `${match[1]}-thumb.webp`];
-  } catch {
-    return [];
-  }
-}
-
-/** Remove only UUID-named files produced by convertProductImage. */
-export async function removeConvertedProductImage(
-  url: string,
-  uploadDirectory: string,
-  publicBaseUrl: string,
-) {
-  const directory = path.resolve(uploadDirectory);
-  const names = localGeneratedImageNames(url, publicBaseUrl);
-  if (!names.length) return false;
-  await Promise.all(
-    names.map(async (name) => {
-      try {
-        await unlink(path.join(directory, name));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-    }),
-  );
-  return true;
 }

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
+import { CustomerRecordTools, ResolveCustomerRecord } from "./CustomerRecordTools";
 import {
   CurrencyAmounts,
   DetailDrawer,
@@ -35,6 +36,7 @@ import {
 } from "./shared";
 import type {
   CustomerDetail,
+  CustomerGroups,
   CustomerListItem,
   CustomerListResponse,
   CustomerSegment,
@@ -44,7 +46,7 @@ import type {
 
 const LIMIT = 20;
 
-export function CustomersWorkspace() {
+export function CustomersWorkspace({ canManage = false }: { canManage?: boolean }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"" | CustomerStatus>("");
   const [marketing, setMarketing] = useState<
@@ -76,6 +78,7 @@ export function CustomersWorkspace() {
   const segments = useLiveResource<CustomerSegmentsResponse>(
     "/api/v1/admin/customer-segments",
   );
+  const groups = useLiveResource<CustomerGroups>("/api/v1/admin/customer-groups");
   const data = customers.data;
   const tags = data?.facets.tags || [];
   useClampedPage({
@@ -203,6 +206,10 @@ export function CustomersWorkspace() {
         </div>
       ) : null}
 
+      {canManage && <CustomerRecordTools groups={groups.data || []} onGroupsChanged={groups.reload}
+        groupFilters={{ search: debouncedSearch || undefined, status: status || undefined, marketing: marketing || undefined, segment: segment || undefined, tag: tag || undefined }}
+        onGroupLoad={filters => { setSearch(filters.search || ""); setStatus(filters.status || ""); setMarketing(filters.marketing || ""); setSegment(filters.segment || ""); setTag(filters.tag || ""); resetPage(); }}
+        onCreated={id => { customers.reload(); setSelectedId(id); }} onChanged={customers.reload} />}
       <section className="ops-panel">
         <div className="ops-toolbar">
           <label className="ops-search">
@@ -336,6 +343,7 @@ export function CustomersWorkspace() {
 
       <CustomerDrawer
         customerId={selectedId}
+        canManage={canManage}
         onClose={() => setSelectedId(null)}
         onSaved={customers.reload}
       />
@@ -409,10 +417,12 @@ function CustomerRow({
 
 function CustomerDrawer({
   customerId,
+  canManage,
   onClose,
   onSaved,
 }: {
   customerId: string | null;
+  canManage: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -424,7 +434,7 @@ function CustomerDrawer({
       onClose={onClose}
     >
       {customerId && (
-        <CustomerDetailContent customerId={customerId} onSaved={onSaved} />
+        <CustomerDetailContent key={customerId} customerId={customerId} canManage={canManage} onSaved={onSaved} onResolved={() => { onSaved(); onClose(); }} />
       )}
     </DetailDrawer>
   );
@@ -432,15 +442,22 @@ function CustomerDrawer({
 
 function CustomerDetailContent({
   customerId,
+  canManage,
+  onResolved,
   onSaved,
 }: {
   customerId: string;
+  canManage: boolean;
+  onResolved: () => void;
   onSaved: () => void;
 }) {
   const resource = useLiveResource<CustomerDetail>(
     `/api/v1/admin/customers/${encodeURIComponent(customerId)}`,
   );
   const customer = resource.data;
+  const [name, setName] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [metafields, setMetafields] = useState("");
   const [tags, setTags] = useState("");
   const [note, setNote] = useState("");
   const [marketingConsent, setMarketingConsent] = useState(false);
@@ -454,6 +471,9 @@ function CustomerDetailContent({
   useEffect(() => {
     if (!customer || initializedCustomer.current === customer.id) return;
     initializedCustomer.current = customer.id;
+    setName(customer.name);
+    setMobile(customer.mobile || "");
+    setMetafields(Object.entries(customer.customerMetafields || {}).map(([key, value]) => `${key}=${value.replace(/\n/g, " ")}`).join("\n"));
     setTags(customer.tags.join(", "));
     setNote(customer.note || "");
     setMarketingConsent(customer.marketingConsent);
@@ -464,11 +484,20 @@ function CustomerDetailContent({
   const saveProfile = async () => {
     setSavingProfile(true);
     try {
+      const fields: Array<[string, string]> = metafields.split(/\r?\n/).filter(line => line.trim()).map(line => {
+        const separator = line.indexOf("=");
+        if (separator <= 0 || !line.slice(separator + 1).trim()) throw new Error("Enter one custom field per line as key=value.");
+        return [line.slice(0, separator).trim(), line.slice(separator + 1).trim()];
+      });
+      if (new Set(fields.map(([key]) => key)).size !== fields.length) throw new Error("Use each custom field key once.");
       const updated = await commerceApi<CustomerDetail>(
         `/api/v1/admin/customers/${encodeURIComponent(customerId)}`,
         {
           method: "PATCH",
           body: JSON.stringify({
+            name,
+            ...(mobile !== (customer?.mobile || "") ? { contactMobile: mobile || null } : {}),
+            customerMetafields: Object.fromEntries(fields),
             tags: tags
               .split(",")
               .map((value) => value.trim())
@@ -552,9 +581,7 @@ function CustomerDetailContent({
             <i>{initials(customer.name)}</i>
             <div>
               <h3>{customer.name}</h3>
-              <a href={`mailto:${customer.email}`}>
-                <Mail /> {customer.email}
-              </a>
+              {customer.email && <a href={`mailto:${customer.email}`}><Mail /> {customer.email}</a>}
               {customer.mobile && (
                 <a href={`tel:${customer.mobile}`}>{customer.mobile}</a>
               )}
@@ -569,7 +596,7 @@ function CustomerDetailContent({
               <b>{customer.metrics.orderCount}</b>
             </span>
             <span>
-              <small>Total spent</small>
+              <small>Net lifetime spend</small>
               <b>
                 <CurrencyAmounts
                   amounts={
@@ -591,6 +618,13 @@ function CustomerDetailContent({
             </span>
           </section>
 
+          <section className="ops-detail-card">
+            <h3>Customer spending and consent</h3>
+            <p>Average funded order value after refunds: {formatCurrency(customer.metrics.averageOrderValue, customer.metrics.currency)}</p>
+            <p>Promotional email: {customer.marketingConsent ? "Opted in" : "Not opted in"} · {formatDate(customer.marketingConsentUpdatedAt)}</p>
+            <p>Promotional SMS preference: {customer.smsMarketingConsent ? "Opted in" : "Not opted in"} · {formatDate(customer.smsMarketingConsentUpdatedAt)}</p>
+          </section>
+          {canManage && <div className="ops-detail-stack">
           <section className="ops-detail-card ops-customer-editor">
             <div className="ops-section-head">
               <div>
@@ -601,6 +635,9 @@ function CustomerDetailContent({
                 </span>
               </div>
             </div>
+            <label>Name<input value={name} onChange={event => setName(event.target.value)} maxLength={100} /></label>
+            <label>Delivery phone<input type="tel" value={mobile} onChange={event => setMobile(event.target.value)} maxLength={16} /></label>
+            <label>Customer custom fields<textarea value={metafields} onChange={event => setMetafields(event.target.value)} placeholder="preferred_fit=relaxed" /><small>One key=value field per line.</small></label>
             <label>
               Tags
               <span className="ops-input-icon">
@@ -715,6 +752,8 @@ function CustomerDetailContent({
             </button>
           </section>
 
+          {customer.email && <ResolveCustomerRecord id={customer.id} email={customer.email} onResolved={onResolved} />}
+          </div>}
           <section className="ops-detail-card">
             <div className="ops-section-head">
               <div>

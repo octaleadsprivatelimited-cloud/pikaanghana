@@ -1,6 +1,6 @@
 import { ChevronDown, Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { useCommerceCartCount } from "@/lib/commerce-cart";
@@ -8,28 +8,23 @@ import { FloatingProductSearch } from "./FloatingProductSearch";
 import { AccountLink } from "./AccountLink";
 import { openAnalyticsPreferences } from "@/lib/analytics";
 import { additionalAnnouncement, deliveryAnnouncement } from "@/lib/delivery-policy";
+import { useStoreNavigation } from "./useStoreNavigation";
+import { CampaignAnnouncement } from "@/lib/promotions";
+import { storefrontPreview } from "@/lib/storefront-preview";
+import { storeThemeDesign, useStoreTheme } from "@/lib/store-theme";
+import { ThemeFooterLinks, ThemeMenuLinks } from "./ThemeNavigation";
 
 export function StoreHeader() {
   const config = useStorefrontConfig();
+  const theme = useStoreTheme();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const count = useCommerceCartCount();
-
-  useEffect(() => {
-    if (!menu) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenu(false);
-    };
-    document.body.classList.add("mobile-overlay-open");
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.body.classList.remove("mobile-overlay-open");
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [menu]);
+  const navigation = useStoreNavigation(menu, () => setMenu(false));
 
   return (
     <>
+      <CampaignAnnouncement />
       <div className="announcement">
         <span>{deliveryAnnouncement(config)}</span>
         <span>{additionalAnnouncement(config.announcement) || "Thoughtfully styled"}</span>
@@ -38,14 +33,17 @@ export function StoreHeader() {
       <header className="store-header multipage">
         <StoreBrand />
         <nav aria-label="Store navigation">
+          {theme?.header.length ? <ThemeMenuLinks items={theme.header} /> : <>
           <Link to="/shop">Shop all</Link>
+          {!storefrontPreview && <Link to="/collections">Collections</Link>}
           <Link to="/shop" search={{ category: "Kurtas & Sets" }}>Kurtas & sets</Link>
           <Link to="/shop" search={{ category: "Sarees" }}>Sarees</Link>
           <Link to="/shop" search={{ category: "Dresses" }}>Dresses</Link>
           <Link to="/track">Track order</Link>
+          </>}
         </nav>
         <div className="header-actions">
-          <button className="header-search-action" type="button" aria-label="Search products" aria-expanded={search} aria-controls="page-product-search" onClick={() => setSearch((value) => !value)}>
+          <button className="header-search-action" type="button" aria-label="Search products" aria-expanded={search} aria-controls="page-product-search" onClick={() => { setMenu(false); setSearch(value => !value); }}>
             <Search />
           </button>
           <AccountLink
@@ -59,12 +57,14 @@ export function StoreHeader() {
             <em>{count}</em>
           </Link>
           <button
+            ref={navigation.triggerRef}
             className="icon-btn mobile-only"
             type="button"
             aria-label={menu ? "Close navigation" : "Open navigation"}
             aria-expanded={menu}
+            aria-haspopup="dialog"
             aria-controls="mobile-store-navigation"
-            onClick={() => setMenu((open) => !open)}
+            onClick={() => { setSearch(false); setMenu(open => !open); }}
           >
             {menu ? <X /> : <Menu />}
           </button>
@@ -85,10 +85,11 @@ export function StoreHeader() {
             transition={{ duration: 0.18 }}
           />
             <motion.div
+              ref={navigation.panelRef}
               id="mobile-store-navigation"
               className="mobile-menu mobile-menu-dropdown"
               role="dialog"
-              aria-modal="true"
+              aria-modal="false"
               aria-label="Store navigation"
               initial={{ opacity: 0, y: -18, scaleY: 0.94 }}
               animate={{ opacity: 1, y: 0, scaleY: 1 }}
@@ -96,13 +97,16 @@ export function StoreHeader() {
               transition={{ type: "spring", stiffness: 360, damping: 30 }}
               style={{ transformOrigin: "top" }}
             >
+              {theme?.header.length ? <ThemeMenuLinks compact items={theme.header} onNavigate={() => setMenu(false)} /> : <>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.04 }}><Link to="/shop" onClick={() => setMenu(false)}>Shop all</Link></motion.div>
+              {!storefrontPreview && <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.06 }}><Link to="/collections" onClick={() => setMenu(false)}>Collections</Link></motion.div>}
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.08 }}><Link to="/shop" search={{ category: "Kurtas & Sets" }} onClick={() => setMenu(false)}>Kurtas & sets</Link></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.12 }}><Link to="/shop" search={{ category: "Sarees" }} onClick={() => setMenu(false)}>Sarees</Link></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.16 }}><Link to="/shop" search={{ category: "Dresses" }} onClick={() => setMenu(false)}>Dresses</Link></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.2 }}><Link to="/shop" search={{ category: "Co-ords" }} onClick={() => setMenu(false)}>Co-ords</Link></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.24 }}><AccountLink onNavigate={() => setMenu(false)}>My account</AccountLink></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.28 }}><Link to="/track" onClick={() => setMenu(false)}>Track order</Link></motion.div>
+              </>}
             </motion.div>
           </>
         )}
@@ -113,6 +117,7 @@ export function StoreHeader() {
 
 export function StoreFooter() {
   const config = useStorefrontConfig();
+  const theme = useStoreTheme();
   return (
     <footer className="page-footer">
       <div>
@@ -127,7 +132,10 @@ export function StoreFooter() {
             <a href={`mailto:${config.supportEmail}`}>{config.supportEmail}</a>
         </p>
       </div>
-      <FooterSection title="Shop">
+      {theme?.footer.length ? <>
+        <ThemeFooterLinks groups={theme.footer} renderGroup={(title, children) => <FooterSection title={title}>{children}</FooterSection>} />
+        <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
+      </> : <><FooterSection title="Shop">
         <Link to="/shop">All products</Link>
         <Link to="/shop" search={{ category: "Sarees" }}>Sarees</Link>
         <Link to="/shop" search={{ category: "Dresses" }}>Dresses</Link>
@@ -143,10 +151,12 @@ export function StoreFooter() {
         <Link to="/" hash="values">Our promise</Link>
         <Link to="/" hash="journal">Style journal</Link>
         <Link to="/admin">Admin portal</Link>
+        <a href="/pages/about">About</a>
+        <a href="/pages/faq">FAQ</a>
         <Link to="/privacy">Privacy</Link>
         <Link to="/terms">Terms</Link>
         <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
-      </FooterSection>
+      </FooterSection></>}
       <p className="developer-credit">
         <strong className="copyright-badge">
           © {new Date().getFullYear()} {(config.legalName || config.storeName).toUpperCase()}. All rights reserved.
@@ -177,8 +187,9 @@ function FooterSection({ title, children }: { title: string; children: React.Rea
 }
 
 export function StorePage({ children }: { children: React.ReactNode }) {
+  const theme = useStoreTheme();
   return (
-    <div className="store-shell">
+    <div className="store-shell" {...storeThemeDesign(theme)}>
       <StoreHeader />
       {children}
       <StoreFooter />

@@ -1,6 +1,10 @@
+import { publicCatalogGst } from "./gst.js";
+import type { GstPolicy } from "./gst-contract.js";
 import type { StoredProduct, StoredVariant } from "./store.js";
+import { isStorefrontProduct } from "./catalog-publication.js";
+import { plainProductDescription } from "./product-presentation-contract.js";
 
-const publicPages = ["/", "/shop", "/contact", "/shipping-returns", "/privacy", "/terms"];
+const publicPages = ["/", "/shop", "/contact", "/shipping-returns", "/privacy", "/terms", "/pages/about", "/pages/faq"];
 const sitemapPageSize = 10000;
 const escapeXml = (value: unknown) => String(value).replace(/[<>&"']/g, (character) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[character]!);
 const plainText = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
@@ -53,11 +57,11 @@ export type MerchantReport = {
 };
 
 /** No fake products, fallback imagery, invented identifiers, or private fields enter this feed. */
-export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: string, storeName = "pikaanghana") {
+export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: string, storeName = "pikaanghana", gstPolicy?: GstPolicy) {
   const report: MerchantReport = { activeProducts: 0, eligibleItems: 0, excludedItems: 0, issues: [] };
   const items: string[] = [];
   for (const product of products) {
-    if (product.status !== "ACTIVE") continue;
+    if (!isStorefrontProduct(product)) continue;
     report.activeProducts += 1;
     const variants = product.variants.filter((variant) => variant.active);
     if (isSampleProduct(product)) {
@@ -70,10 +74,11 @@ export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: str
       const errors: string[] = [];
       const warnings: string[] = [];
       const title = plainText([product.name, variant.title].filter(Boolean).join(" — "));
-      const description = plainText(product.description);
+      const description = plainText(product.presentation?.descriptionFormat === "formatted" ? plainProductDescription(product.description) : product.description);
       const link = publicHttpUrl(`/product/${encodeURIComponent(product.slug)}?variant=${encodeURIComponent(variant.id)}`, origin);
       const image = publicHttpUrl(imageFor(product, variant), origin);
-      const price = merchantPrice(variant.price, product.taxRate);
+      const tax = publicCatalogGst(gstPolicy, product);
+      const price = tax.priceIncludesTax ? variant.price : merchantPrice(variant.price, tax.rate);
       const brand = plainText(product.brand || "");
       // Product-level identifiers are safe only for a single-option product.
       const identifierFields = variants.length === 1 ? { ...product.specifications, ...variant.attributes } : variant.attributes;
@@ -85,7 +90,7 @@ export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: str
       if (!description) errors.push("Add an accurate product description.");
       if (!link) errors.push("Configure a public store URL.");
       if (!image || /\.(svg|gif)(\?|$)/i.test(image) || /(?:placeholder|favicon)/i.test(image)) errors.push("Add a public product photo in JPEG, PNG, WebP, BMP or TIFF format; avoid placeholders.");
-      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(product.taxRate) || product.taxRate < 0 || product.taxRate > 100) errors.push("Add a valid positive price and GST rate.");
+      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(tax.rate) || tax.rate < 0 || tax.rate > 100) errors.push("Add a valid positive price and GST rate.");
       if (brand.length > 70) errors.push("Brand must be at most 70 characters.");
       if (!brand && !explicitlyNoIdentifiers) errors.push("Add the actual brand, or confirm Identifier exists = no in specifications only if no identifiers were assigned.");
       if (gtin && !validGtin(gtin)) errors.push("Correct the GTIN/barcode; use the manufacturer-assigned value with a valid check digit.");
@@ -107,9 +112,12 @@ export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: str
   return { xml: `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${escapeXml(storeName)}</title><link>${escapeXml(origin)}</link><description>Current product options, prices and availability</description>${items.join("")}</channel></rss>`, report };
 }
 
-export function buildSitemap(products: Iterable<StoredProduct>, origin: string, path = "/sitemap.xml") {
-  const pages: Array<{ path: string; updated?: string; image?: string }> = publicPages.map((page) => ({ path: page }));
-  for (const product of products) if (product.status === "ACTIVE" && !isSampleProduct(product) && product.variants.some((variant) => variant.active)) {
+export function buildSitemap(products: Iterable<StoredProduct>, origin: string, path = "/sitemap.xml", contentPages: Array<{ path: string; updated: string }> = []) {
+  const publishedPaths = new Set(contentPages.map(page => page.path));
+  const pages: Array<{ path: string; updated?: string; image?: string }> = [
+    ...publicPages.filter(page => !publishedPaths.has(page)).map(path => ({ path })), ...contentPages,
+  ];
+  for (const product of products) if (isStorefrontProduct(product) && !isSampleProduct(product) && product.variants.some((variant) => variant.active)) {
     pages.push({ path: `/product/${encodeURIComponent(product.slug)}`, updated: product.updatedAt, image: publicHttpUrl(imageFor(product), origin) });
   }
   const totalPages = Math.ceil(pages.length / sitemapPageSize);

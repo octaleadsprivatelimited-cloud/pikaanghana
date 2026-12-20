@@ -1,25 +1,41 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { commerceApi } from "./commerce-api";
+import type { ManualDeliveryZone } from "../../commerce-api/src/delivery-policy";
+import type { ConfiguredDelivery } from "../../commerce-api/src/delivery-service-contract";
 
 export type StorefrontConfig = {
+  gstPricing?: "INCLUSIVE" | "EXCLUSIVE";
+  weightUnit?: "g" | "kg";
   storeName: string; legalName: string; businessGstin: string; businessAddress: string;
   logoUrl: string; footerLogoUrl: string; faviconUrl: string;
   analyticsPromptEnabled: boolean; assetCleanupPending?: boolean;
   primaryColor: string; accentColor: string; backgroundColor: string;
   currency: string; locale: string; supportEmail: string; supportPhone: string;
+  supportWhatsApp: string; requireCheckoutAccount: boolean;
   freeShippingThreshold: number; announcement: string; footerTagline: string;
   manualDeliveryEnabled: boolean; deliveryCharge: number; deliveryMinDays: number; deliveryMaxDays: number; settingsLoaded?: boolean;
+  manualDeliveryZones: ManualDeliveryZone[]; manualDeliveryZonesOnly: boolean;
+  configuredDelivery?: ConfiguredDelivery;
+  configuredDeliveryEnabled?: boolean;
+  configuredDeliveryHasRegionalServices?: boolean;
+  returnRequestWindowDays: number;
   codEnabled: boolean; onlinePaymentDiscountEnabled: boolean; onlinePaymentDiscountType: "PERCENTAGE" | "FIXED_AMOUNT"; onlinePaymentDiscountValue: number;
+  codFee: number; requireCodConfirmation: boolean; manualBankTransferEnabled: boolean; manualBankInstructions: string;
   seoTitle: string; seoDescription: string; primaryDomain: string;
 };
 export const defaultStorefrontConfig: StorefrontConfig = {
+  weightUnit: "g",
   storeName: "pikaanghana", legalName: "", businessGstin: "", businessAddress: "",
-  logoUrl: "/favicon.svg", footerLogoUrl: "", faviconUrl: "/favicon.svg",
+  logoUrl: "", footerLogoUrl: "", faviconUrl: "/favicon.svg",
   analyticsPromptEnabled: false, primaryColor: "#1C0710", accentColor: "#622F2E", backgroundColor: "#F4F0E8",
   currency: "INR", locale: "en-IN", supportEmail: "support@pikaanghana.com", supportPhone: "",
+  supportWhatsApp: "", requireCheckoutAccount: false,
   freeShippingThreshold: 999, manualDeliveryEnabled: false, deliveryCharge: 59, deliveryMinDays: 3, deliveryMaxDays: 6, announcement: "",
-  codEnabled: true, onlinePaymentDiscountEnabled: false, onlinePaymentDiscountType: "PERCENTAGE", onlinePaymentDiscountValue: 0,
+  manualDeliveryZones: [], manualDeliveryZonesOnly: false,
+  returnRequestWindowDays: 0,
+  codEnabled: true, codFee: 0, requireCodConfirmation: false, manualBankTransferEnabled: false, manualBankInstructions: "",
+  onlinePaymentDiscountEnabled: false, onlinePaymentDiscountType: "PERCENTAGE", onlinePaymentDiscountValue: 0,
   footerTagline: "Thoughtful clothing for everyday moments.",
   seoTitle: "pikaanghana | Women's Clothing",
   seoDescription: "Shop kurtas, sarees, dresses and co-ord sets at pikaanghana. Find your everyday style.",
@@ -75,9 +91,8 @@ export const useHasStorefrontProvider = () => useContext(StorefrontProviderConte
 export function StoreBrand({ footer = false }: { footer?: boolean }) {
   const config = useStorefrontConfig();
   const url = footer ? config.footerLogoUrl || config.logoUrl : config.logoUrl;
-  const initials = config.storeName.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase();
   return <Link to="/" className={`brand${footer ? " footer-brand" : ""}`}>
-    {url ? <img key={url} src={url} alt={config.storeName} /> : <i>{initials}</i>}
+    {url && url !== "/favicon.svg" ? <img key={url} src={url} alt="" /> : null}
     <span>{config.storeName}</span>
   </Link>;
 }

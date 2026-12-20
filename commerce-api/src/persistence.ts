@@ -1,5 +1,13 @@
 import crypto from "node:crypto";
+import { readWorkflowCouponRevision } from "./commerce-workflow-approval.js";
 import { queueOrderConfirmation } from "./order-confirmation.js";
+import { draftAudit, missingDraftOrder, requireCurrentDraftOrder, type DraftFinalizeGuard } from "./draft-orders.js";
+import { queueOrderLifecycleEmail, queueSupportLifecycleEmail } from "./lifecycle-notifications.js";
+import { assertDeliveryExceptionResolved } from "./delivery-operations.js";
+import { assertRefundApproval, markApprovedRefundExecuted, markCancellationExecuted, requireCancellationApproval } from "./order-approvals.js";
+import { verifyAutomaticDiscount } from "./automatic-discounts.js";
+import { productGst, verifyGstRevision } from "./gst.js";
+import { creditGiftCardRefund, debitGiftCard, restoreGiftCardOnCancellation } from "./store-gift.js";
 import type { StorefrontConfig } from "./storefront-config.js";
 import {
   Prisma,
@@ -8,21 +16,40 @@ import {
   type UserRole,
 } from "@prisma/client";
 import { AppError } from "./errors.js";
-import { couponBenefit } from "./coupon-policy.js";
+import { refundMinorUnits, requireRefundAmount } from "./refund-amounts.js";
+import { isCurrentShiprocketTracking, shiprocketOrderStatus, type ShiprocketTrackingEvent } from "./shiprocket-tracking.js";
+import { assertCancellationPayment, assertFulfillablePayment } from "./payment-lifecycle.js";
+import { assertConfirmedCod } from "./cod-confirmation.js";
+import { assertCustomerCancellation } from "./order-state.js";
+import { assertWholeShipment, recordSplitDelivery, recordSplitDispatch, splitParcelLimit, splitShipmentWhere, type SplitDeliveryStatus, type SplitDispatch } from "./split-fulfilment.js";
+import { checkReturnDeadline, deliveryHistorySources } from "./return-deadline.js";
+import { assertReturnNotExchange, createExchange, decideExchange, exchangeDto } from "./return-exchanges.js";
+import { assertAdminReturnOrder, getReturnReplay, type ReturnRequestActor, type ReturnRequestInput } from "./admin-return-requests.js";
+import { snapshotReturnReason } from "./return-reasons.js";
+import { assertPersistedCouponCustomer, couponColumns, couponTargetList, evaluateCoupon, validateCouponTargets } from "./discount-policies.js";
+import { couponClosedStatuses, couponReport, couponReportLimit, couponUnpaidStatuses, type CouponReportQuery, type CouponReportRow } from "./coupon-report.js";
 import { googleAccountRole, isStoreAdminEmail } from "./auth-policy.js";
-import { newsletterPage, type NewsletterQuery } from "./newsletter.js";
+import { newsletterExportLimit, newsletterPage, type NewsletterQuery } from "./newsletter.js";
+import { assertCatalogCsvPermissions, catalogCsvPreview, planCatalogCsv, validateCatalogCsvApply, type CatalogCsvInput } from "./catalog-csv.js";
+import { isStorefrontProduct, storefrontProductWhere } from "./catalog-publication.js";
+import { presentationFromMetadata, productRelationshipIds, validateProductRelationships } from "./product-presentation.js";
+import { customerProfileDto, normalizedProfileImage, type CustomerProfileUpdate } from "./customer-profile.js";
+import { planReorder } from "./reorder.js";
+import { exportOrdersCsv, orderExportDates, orderExportLimit, type OrderExportQuery } from "./orders-export.js";
+import { newOrderStatuses, orderViewDimensions, orderViewWhere, readAdminOrderViewBadges } from "./admin-order-views.js";
+import type { AdminOrderViewFilters } from "./admin-order-view-contract.js";
+import { orderWorkspace, updateOrderWorkspace, type ArchiveView, type OrderArchiveUpdate, type OrderWorkspaceUpdate } from "./order-workspace.js";
+import { manualReimbursementDetail, manualReimbursementSource, newReimbursement, noReimbursementCompletions, noReimbursementCompletionSource, orderReimbursementSummary, reimbursementRecords, validateNoReimbursementCompletion, validateReimbursement, type ManualReimbursementInput, type NoReimbursementCompletionInput } from "./manual-reimbursements.js";
 import type {
   CommerceStore,
+  StoredCoupon,
   StoredIntegration,
   StoredOrder,
   StoredProduct,
   StoredUser,
 } from "./store.js";
 import {
-  adminCustomerDto,
   customerSegmentDefinitions,
-  listAdminCustomers,
-  listCustomerSegments,
   normalizeCustomerTags,
   pagination,
   type AdminCustomerQuery,
@@ -38,6 +65,22 @@ function jsonArray(value: unknown): unknown[] {
 const number = (value: Prisma.Decimal | number) => Number(value);
 const hash = (value: string) =>
   crypto.createHash("sha256").update(value).digest("hex");
+const couponInclude = { _count: { select: { orders: true } } } satisfies Prisma.CouponInclude;
+type PersistedCoupon = Prisma.CouponGetPayload<{ include: typeof couponInclude }>;
+function toStoredCoupon(coupon: Omit<PersistedCoupon, "_count">, used: number): StoredCoupon {
+  return {
+    code: coupon.code, type: coupon.type, value: number(coupon.value), minimumSpend: number(coupon.minimumSpend), minimumQuantity: coupon.minimumQuantity,
+    maximumDiscount: coupon.maximumDiscount === null ? undefined : number(coupon.maximumDiscount),
+    startsAt: coupon.startsAt.getTime(), endsAt: coupon.endsAt.getTime(), enabled: coupon.enabled,
+    usageLimit: coupon.usageLimit ?? undefined, perUserLimit: coupon.perUserLimit,
+    appliesTo: coupon.appliesTo === "SELECTED_PRODUCTS" || coupon.appliesTo === "SELECTED_COLLECTIONS" ? coupon.appliesTo : "ALL_PRODUCTS",
+    productIds: couponTargetList(coupon.productIds), collectionIds: couponTargetList(coupon.collectionIds),
+    customerIds: couponTargetList(coupon.customerIds), customerTags: couponTargetList(coupon.customerTags),
+    firstOrderOnly: coupon.firstOrderOnly, combinesWithOnlineOffer: coupon.combinesWithOnlineOffer,
+    buyQuantity: coupon.buyQuantity ?? undefined, rewardQuantity: coupon.rewardQuantity ?? undefined, rewardCycleLimit: coupon.rewardCycleLimit ?? undefined,
+    used,
+  };
+}
 const orderOperationsInclude = {
   items: true,
   history: { orderBy: { createdAt: "desc" as const }, take: 200 },
@@ -49,10 +92,11 @@ const orderOperationsInclude = {
     },
   },
   shipments: {
-    orderBy: { createdAt: "desc" as const },
-    take: 1,
+    orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+    take: splitParcelLimit,
     include: {
       events: { orderBy: { occurredAt: "desc" as const }, take: 200 },
+      allocations: { include: { orderItem: { select: { name: true, sku: true } } } },
     },
   },
 } satisfies Prisma.OrderInclude;
@@ -73,12 +117,19 @@ function toStoredProduct(product: PersistedProduct): StoredProduct {
     status: product.status as StoredProduct["status"], taxRate: number(product.taxRate),
     hsnCode: product.hsnCode || undefined, specifications: product.specifications as Record<string, string>,
     seoTitle: product.seoTitle || undefined, seoDescription: product.seoDescription || undefined,
-    media: product.media.map(item => ({ id: item.id, url: item.url, alt: item.alt, type: item.type as "IMAGE" | "VIDEO", position: item.position, variantId: item.variantId || undefined })),
+    storefrontEnabled: product.storefrontEnabled, publishAt: product.publishAt?.toISOString() ?? null,
+    presentation: presentationFromMetadata(product.metadata),
+    media: product.media.map(item => ({ id: item.id, url: item.url, alt: item.alt, type: item.type as StoredProduct["media"][number]["type"], position: item.position, variantId: item.variantId || undefined })),
     createdAt: product.createdAt.toISOString(), updatedAt: product.updatedAt.toISOString(),
     variants: product.variants.map(variant => ({
       id: variant.id, sku: variant.sku, title: variant.title, active: variant.active,
       price: number(variant.price), mrp: number(variant.mrp), stock: variant.inventory?.onHand || 0,
       reserved: variant.inventory?.reserved || 0, attributes: variant.attributes as Record<string, string>, weightGrams: variant.weightGrams,
+      barcode: variant.barcode,
+      dimensions: variant.packageLengthMm === null || variant.packageWidthMm === null || variant.packageHeightMm === null ? null : { lengthMm: variant.packageLengthMm, widthMm: variant.packageWidthMm, heightMm: variant.packageHeightMm },
+      unitCost: variant.unitCost === null ? null : number(variant.unitCost),
+      lowStockAt: variant.inventory?.lowStockAt ?? 5,
+      inventoryVersion: variant.inventory?.version ?? 0,
     })),
   };
 }
@@ -98,12 +149,27 @@ function toStoredOrder(order: PersistedOrder): StoredOrder {
     idempotencyKey: refund.idempotencyKey,
     createdAt: refund.createdAt.toISOString(),
   }));
-  const shipment = order.shipments[0];
+  const shipments = order.shipments.map(shipment => ({
+    id: shipment.id,
+    provider: shipment.provider,
+    externalId: shipment.allocations?.length ? undefined : shipment.externalId || undefined,
+    awb: shipment.awb || undefined,
+    courier: shipment.courier || undefined,
+    trackingUrl: shipment.trackingUrl || undefined,
+    status: shipment.status,
+    createdAt: shipment.createdAt.toISOString(),
+    codExpectedMinor: shipment.codExpectedMinor === null ? undefined : Number(shipment.codExpectedMinor),
+    events: shipment.events.slice().reverse().map(event => ({
+      status: event.status, location: event.location || undefined, occurredAt: event.occurredAt.toISOString(),
+    })),
+    items: shipment.allocations?.map(item => ({ orderItemId: item.orderItemId, name: item.orderItem.name, sku: item.orderItem.sku, quantity: item.quantity })),
+  }));
   return {
     id: order.id,
     number: order.number,
     userId: order.userId || undefined,
     status: order.status,
+    workspace: orderWorkspace(order.workspace, order.workspaceRevision, order.archivedAt?.toISOString()),
     payment: payment
       ? {
           externalId: payment.externalId || undefined,
@@ -122,25 +188,11 @@ function toStoredOrder(order: PersistedOrder): StoredOrder {
       ? hash(trackingValue.trim().toLowerCase())
       : undefined,
     shippingSelection: snapshot.shippingSelection,
-    shipment: shipment
-      ? {
-          id: shipment.id,
-          provider: shipment.provider,
-          externalId: shipment.externalId || undefined,
-          awb: shipment.awb || undefined,
-          courier: shipment.courier || undefined,
-          trackingUrl: shipment.trackingUrl || undefined,
-          status: shipment.status,
-          createdAt: shipment.createdAt.toISOString(),
-          events: shipment.events.slice().reverse().map((event) => ({
-            status: event.status,
-            location: event.location || undefined,
-            occurredAt: event.occurredAt.toISOString(),
-          })),
-        }
-      : undefined,
+    shipment: shipments[0],
+    parcels: shipments.filter(shipment => shipment.items?.length).reverse(),
     invoiceSnapshot: snapshot,
     lines: order.items.map((item) => ({
+      orderItemId: item.id,
       variantId: item.variantId,
       name: item.name,
       sku: item.sku,
@@ -160,6 +212,7 @@ function toStoredOrder(order: PersistedOrder): StoredOrder {
       at: entry.createdAt.toISOString(),
       actor: entry.actorId || undefined,
       source: entry.source,
+      metadata: entry.metadata && typeof entry.metadata === "object" && !Array.isArray(entry.metadata) ? entry.metadata as Record<string, unknown> : undefined,
     })),
     createdAt: order.createdAt.toISOString(),
   };
@@ -228,9 +281,17 @@ export class PrismaPersistence {
     await this.db.newsletterSubscription.deleteMany({ where: { id } });
   }
 
+  async exportNewsletterSubscriptions(search: string) {
+    return this.db.newsletterSubscription.findMany({
+      where: search ? { email: { contains: search } } : {},
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: newsletterExportLimit + 1,
+    });
+  }
+
   async readStorefrontProducts(productIds?: string[]) {
     const products = await this.db.product.findMany({
-      where: { deletedAt: null, status: "ACTIVE", ...(productIds ? { id: { in: productIds } } : {}) },
+      where: { ...storefrontProductWhere(), ...(productIds ? { id: { in: productIds } } : {}) },
       include: productInclude,
     });
     return products.map(toStoredProduct);
@@ -238,7 +299,7 @@ export class PrismaPersistence {
 
   async readStorefrontProduct(key: string) {
     const product = await this.db.product.findFirst({
-      where: { deletedAt: null, status: "ACTIVE", OR: [{ id: key }, { slug: key }] },
+      where: { ...storefrontProductWhere(), OR: [{ id: key }, { slug: key }] },
       include: productInclude,
     });
     return product ? toStoredProduct(product) : null;
@@ -248,10 +309,70 @@ export class PrismaPersistence {
     return (await this.db.product.findMany({ where: { deletedAt: null }, include: productInclude })).map(toStoredProduct);
   }
 
+  async readCatalogCsvCandidates(input: CatalogCsvInput, db: Prisma.TransactionClient = this.db) {
+    const handles = input.groups.map(group => group.product.slug);
+    const skus = input.groups.flatMap(group => group.variants.map(entry => entry.variant.sku));
+    if (!handles.length) return [];
+    const products = await db.product.findMany({
+      where: { OR: [{ slug: { in: handles } }, { variants: { some: { sku: { in: skus } } } }] },
+      include: productInclude,
+    });
+    if (products.some(product => product.deletedAt))
+      throw new AppError(409, "CATALOG_CSV_ARCHIVED_CONFLICT", "A handle or SKU is reserved by a removed product. Use a different identifier.");
+    return products.map(toStoredProduct);
+  }
+
+  async applyCatalogCsv(input: CatalogCsvInput, csv: string, token: string, actor: { id: string; permissions: string[] }, secret: string) {
+    const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    try {
+      return await this.db.$transaction(async tx => {
+        const plan = planCatalogCsv(input, await this.readCatalogCsvCandidates(input, tx));
+        assertCatalogCsvPermissions(plan, actor.permissions);
+        validateCatalogCsvApply(catalogCsvPreview(plan, csv, actor.id, secret), token);
+        const ids: string[] = [];
+        for (const { data, existing, variants } of [...plan.operations].sort((a, b) => a.data.slug.localeCompare(b.data.slug))) {
+          const category = await tx.category.upsert({ where: { slug: slug(data.category) }, update: {}, create: { slug: slug(data.category), name: data.category } });
+          const brand = data.brand
+            ? await tx.brand.upsert({ where: { slug: slug(data.brand) }, update: {}, create: { slug: slug(data.brand), name: data.brand } })
+            : null;
+          const fields = {
+            name: data.name, slug: data.slug, description: data.description, categoryId: category.id, brandId: brand?.id ?? null,
+            taxRate: data.taxRate, hsnCode: data.hsnCode ?? null, seoTitle: data.seoTitle ?? null,
+            seoDescription: data.seoDescription ?? null, specifications: data.specifications,
+          };
+          const saved = existing
+            ? await tx.product.update({ where: { id: existing.id, deletedAt: null }, data: { ...fields, updatedAt: new Date() } })
+            : await tx.product.create({ data: { ...fields, status: "DRAFT" } });
+          for (const entry of variants) {
+            if (entry.existing) await tx.productVariant.update({ where: { id: entry.existing.id, productId: saved.id }, data: entry.data });
+            else await tx.productVariant.create({ data: { ...entry.data, productId: saved.id, inventory: { create: {} } } });
+          }
+          ids.push(saved.id);
+        }
+        await tx.auditLog.create({ data: {
+          userId: actor.id, action: "catalog.csv_imported", resource: "catalog",
+          after: { rows: plan.rows, products: ids },
+        } });
+        const products = await tx.product.findMany({ where: { id: { in: ids } }, include: productInclude });
+        return { ids, products: products.map(toStoredProduct) };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000 });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2025", "P2034"].includes(error.code))
+        throw new AppError(409, "CATALOG_CSV_CONFLICT", "The catalog changed while importing. Preview the CSV again before retrying.");
+      throw error;
+    }
+  }
+
   async readAdminProduct(id: string) {
     const product = await this.db.product.findFirst({ where: { id, deletedAt: null }, include: productInclude });
     if (!product) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
     return toStoredProduct(product);
+  }
+
+  async refreshAdminProduct(store: CommerceStore, id: string) {
+    const product = await this.readAdminProduct(id);
+    store.products.set(product.id, product);
+    return product;
   }
 
   async readProductsByVariantIds(variantIds: string[]) {
@@ -290,7 +411,7 @@ export class PrismaPersistence {
       }),
       this.db.order.findMany({ include: orderOperationsInclude }),
       this.db.coupon.findMany({
-        include: { _count: { select: { orders: true } } },
+        include: couponInclude,
       }),
       this.db.integrationConfig.findMany(),
       this.db.cart.findMany({ include: { items: true } }),
@@ -337,24 +458,7 @@ export class PrismaPersistence {
     }
     for (const product of products) store.products.set(product.id, toStoredProduct(product));
     for (const order of orders) store.orders.set(order.id, toStoredOrder(order));
-    for (const coupon of coupons)
-      store.coupons.set(coupon.code, {
-        code: coupon.code,
-        type: coupon.type,
-        value: number(coupon.value),
-        minimumSpend: number(coupon.minimumSpend),
-        maximumDiscount: coupon.maximumDiscount
-          ? number(coupon.maximumDiscount)
-          : undefined,
-        startsAt: coupon.startsAt.getTime(),
-        endsAt: coupon.endsAt.getTime(),
-        enabled: coupon.enabled,
-        usageLimit: coupon.usageLimit || undefined,
-        perUserLimit: coupon.perUserLimit,
-        appliesTo: coupon.appliesTo === "SELECTED_PRODUCTS" ? "SELECTED_PRODUCTS" : "ALL_PRODUCTS",
-        productIds: Array.isArray(coupon.productIds) ? coupon.productIds.filter((id): id is string => typeof id === "string") : [],
-        used: coupon._count.orders,
-      });
+    for (const coupon of coupons) store.coupons.set(coupon.code, toStoredCoupon(coupon, coupon._count.orders));
     for (const integration of integrations)
       store.integrations.set(integration.id, {
         id: integration.id,
@@ -392,6 +496,8 @@ export class PrismaPersistence {
         orderId: request.orderId,
         userId: request.userId || undefined,
         reason: request.reason,
+        reasonCode: request.reasonCode,
+        reasonLabel: request.reasonLabel,
         notes: request.notes || undefined,
         status: request.status,
         createdAt: request.createdAt.toISOString(),
@@ -441,9 +547,10 @@ export class PrismaPersistence {
   ) {
     const identity = await this.db.authIdentity.findUnique({
       where: { provider_subject: { provider, subject } },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, user: { select: { role: true } } },
     });
     if (!identity) return null;
+    if (identity.user.role === "STAFF") return this.findAuthUser({ id: identity.userId });
     await this.db.authIdentity.update({
       where: { id: identity.id },
       data: {
@@ -507,6 +614,70 @@ export class PrismaPersistence {
     }
   }
 
+  async findPhoneAuthUser(subject: string, audience: string, mobile: string) {
+    const identity = await this.db.authIdentity.findUnique({ where: { provider_subject: { provider: "firebase-phone", subject } } });
+    if (!identity) return null;
+    if (identity.audience !== audience)
+      throw new AppError(401, "INVALID_MOBILE_TOKEN", "Mobile identity belongs to another sign-in configuration");
+    const user = await this.findAuthUser({ id: identity.userId });
+    if (!user || user.role !== "CUSTOMER")
+      throw new AppError(403, "MOBILE_CUSTOMER_ONLY", "Use the verified administrator Google account for staff access");
+    if (identity.mobile !== mobile)
+      throw new AppError(409, "MOBILE_ACCOUNT_LINK_REQUIRED", "Sign in with your original method and contact support to review the linked number");
+    await this.db.authIdentity.update({ where: { id: identity.id }, data: { lastAuthenticatedAt: new Date() } });
+    return user;
+  }
+
+  async savePhoneUser(user: StoredUser, subject: string, audience: string, mobile: string) {
+    try {
+      await this.db.$transaction(async tx => {
+        await tx.user.create({ data: { id: user.id, name: user.name, email: null, mobile, role: "CUSTOMER", verifiedAt: new Date() } });
+        await tx.authIdentity.create({ data: { userId: user.id, provider: "firebase-phone", subject, audience, email: null, mobile, lastAuthenticatedAt: new Date() } });
+      });
+      return user;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        const raced = await this.findPhoneAuthUser(subject, audience, mobile);
+        if (raced) return raced;
+        throw new AppError(409, "MOBILE_ACCOUNT_LINK_REQUIRED", "Sign in with your original method to connect this number. Contact support if you cannot access that account.");
+      }
+      throw error;
+    }
+  }
+
+  async linkPhoneIdentity(userId: string, subject: string, audience: string, mobile: string, expectedAuthVersion: number) {
+    try {
+      await this.db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM User WHERE id = ${userId} FOR UPDATE`;
+        const current = await tx.user.findUnique({ where: { id: userId } });
+        if (!current || current.disabledAt || current.role !== "CUSTOMER")
+          throw new AppError(403, "CUSTOMER_ACCOUNT_REQUIRED", "An active customer account is required");
+        if (current.authVersion !== expectedAuthVersion)
+          throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
+        const [byUser, bySubject, phoneOwner] = await Promise.all([
+          tx.authIdentity.findUnique({ where: { userId_provider: { userId, provider: "firebase-phone" } } }),
+          tx.authIdentity.findUnique({ where: { provider_subject: { provider: "firebase-phone", subject } } }),
+          tx.user.findUnique({ where: { mobile }, select: { id: true } }),
+        ]);
+        if ((byUser && (byUser.subject !== subject || byUser.audience !== audience || byUser.mobile !== mobile)) ||
+            (bySubject && (bySubject.userId !== userId || bySubject.audience !== audience || bySubject.mobile !== mobile)) ||
+            (phoneOwner && phoneOwner.id !== userId))
+          throw new AppError(409, "MOBILE_ACCOUNT_LINK_REQUIRED", "This mobile identity cannot be connected to this account. Contact support for help.");
+        await tx.user.update({ where: { id: userId }, data: { mobile } });
+        if (bySubject) await tx.authIdentity.update({ where: { id: bySubject.id }, data: { lastAuthenticatedAt: new Date() } });
+        else await tx.authIdentity.create({ data: { userId, provider: "firebase-phone", subject, audience, email: null, mobile } });
+        await tx.auditLog.create({ data: { userId, action: "auth.mobile_linked", resource: "user", resourceId: userId, after: { provider: "firebase-phone" } } });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+        throw new AppError(409, "MOBILE_ACCOUNT_LINK_REQUIRED", "This mobile identity cannot be connected to this account. Contact support for help.");
+      throw error;
+    }
+    const user = await this.findAuthUser({ id: userId });
+    if (!user) throw new AppError(401, "INVALID_TOKEN", "Account no longer exists");
+    return user;
+  }
+
   async userHasAuthIdentity(
     userId: string,
     provider: string,
@@ -519,6 +690,42 @@ export class PrismaPersistence {
     return identity?.userId === userId;
   }
 
+  async linkGoogleCustomerIdentity(userId: string, subject: string, audience: string, email: string, expectedAuthVersion: number) {
+    if (isStoreAdminEmail(email))
+      throw new AppError(403, "ADMIN_GOOGLE_LOGIN_REQUIRED", "Use Google sign-in directly with the designated administrator account");
+    try {
+      await this.db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM User WHERE id = ${userId} FOR UPDATE`;
+        const current = await tx.user.findUnique({ where: { id: userId } });
+        if (!current || current.disabledAt || current.role !== "CUSTOMER")
+          throw new AppError(403, "CUSTOMER_ACCOUNT_REQUIRED", "An active customer account is required");
+        if (current.authVersion !== expectedAuthVersion)
+          throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
+        const [byUser, bySubject, emailOwner] = await Promise.all([
+          tx.authIdentity.findUnique({ where: { userId_provider: { userId, provider: "google" } } }),
+          tx.authIdentity.findUnique({ where: { provider_subject: { provider: "google", subject } } }),
+          tx.user.findUnique({ where: { email }, select: { id: true } }),
+        ]);
+        if ((current.email && current.email.toLowerCase() !== email.toLowerCase()) ||
+            (byUser && (byUser.subject !== subject || byUser.audience !== audience)) ||
+            (bySubject && (bySubject.userId !== userId || bySubject.audience !== audience)) ||
+            (emailOwner && emailOwner.id !== userId))
+          throw new AppError(409, "GOOGLE_ACCOUNT_LINK_REQUIRED", "This Google identity cannot be connected to this account. Contact support for help.");
+        await tx.user.update({ where: { id: userId }, data: { email } });
+        if (bySubject) await tx.authIdentity.update({ where: { id: bySubject.id }, data: { email, lastAuthenticatedAt: new Date() } });
+        else await tx.authIdentity.create({ data: { userId, provider: "google", subject, audience, email } });
+        await tx.auditLog.create({ data: { userId, action: "auth.google_linked", resource: "user", resourceId: userId, after: { provider: "google" } } });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+        throw new AppError(409, "GOOGLE_ACCOUNT_LINK_REQUIRED", "This Google identity cannot be connected to this account. Contact support for help.");
+      throw error;
+    }
+    const user = await this.findAuthUser({ id: userId });
+    if (!user) throw new AppError(401, "INVALID_TOKEN", "Account no longer exists");
+    return user;
+  }
+
   async getUserAuthIdentity(userId: string, provider: string) {
     return this.db.authIdentity.findUnique({
       where: { userId_provider: { userId, provider } },
@@ -528,6 +735,7 @@ export class PrismaPersistence {
         subject: true,
         audience: true,
         email: true,
+        mobile: true,
       },
     });
   }
@@ -641,16 +849,15 @@ export class PrismaPersistence {
           "CUSTOMER_ACCOUNT_REQUIRED",
           "Staff accounts cannot be deleted here",
         );
-      const orders = await tx.order.findMany({
-        where: { userId },
-        select: { id: true },
-      });
+      const orders = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM \`Order\` WHERE userId = ${userId} ORDER BY id FOR UPDATE`;
       const deletedAt = new Date().toISOString();
-      for (const order of orders)
+      for (const order of orders) {
         await tx.order.update({
           where: { id: order.id },
           data: {
             userId: null,
+            workspace: Prisma.DbNull,
+            workspaceRevision: { increment: 1 },
             addressSnapshot: {
               redacted: true,
               deletedAt,
@@ -658,7 +865,25 @@ export class PrismaPersistence {
             },
           },
         });
+        const pending = await tx.$queryRaw<Array<{ returnId: string; replacementVariantId: string; quantity: number; status: string }>>`
+          SELECT e.returnId, e.replacementVariantId, e.quantity, e.status
+          FROM \`ReturnExchange\` e JOIN \`ReturnRequest\` r ON r.id = e.returnId
+          WHERE r.orderId = ${order.id} AND e.status IN ('REQUESTED', 'APPROVED', 'RECEIVED')
+          ORDER BY e.replacementVariantId FOR UPDATE`;
+        for (const exchange of pending) {
+          if (exchange.status === "APPROVED" || exchange.status === "RECEIVED") {
+            const released = await tx.$executeRaw`UPDATE \`Inventory\` SET reserved = reserved - ${exchange.quantity}, version = version + 1 WHERE variantId = ${exchange.replacementVariantId} AND reserved >= ${exchange.quantity}`;
+            if (released !== 1) throw new AppError(409, "EXCHANGE_STOCK_CONFLICT", "Contact support to resolve the open replacement before closing the account");
+            const inventory = await tx.inventory.findUniqueOrThrow({ where: { variantId: exchange.replacementVariantId }, select: { id: true } });
+            await tx.inventoryMovement.create({ data: { inventoryId: inventory.id, quantity: exchange.quantity, reason: "EXCHANGE_RESERVATION_RELEASED", referenceId: exchange.returnId, idempotencyKey: `EXCHANGE_RESERVATION_RELEASED:${exchange.returnId}` } });
+          }
+          await tx.returnExchange.update({ where: { returnId: exchange.returnId }, data: { status: "CANCELLED", externalReference: null } });
+        }
+        await tx.returnExchange.updateMany({ where: { request: { orderId: order.id } }, data: { trackingNumber: null, trackingUrl: null, externalReference: null } });
+      }
       await tx.supportTicket.deleteMany({ where: { userId } });
+      await tx.setting.deleteMany({ where: { key: `store-notice-preferences:${userId}` } });
+      await tx.returnPhoto.deleteMany({ where: { request: { userId } } });
       await tx.notification.deleteMany({
         where: {
           OR: [
@@ -666,7 +891,7 @@ export class PrismaPersistence {
             {
               userId: null,
               destination: {
-                in: [user.email, ...(user.mobile ? [user.mobile] : [])],
+                in: [...(user.email ? [user.email] : []), ...(user.mobile ? [user.mobile] : [])],
               },
             },
           ],
@@ -677,7 +902,10 @@ export class PrismaPersistence {
         data: {
           userId: null,
           reason: "Personal details removed",
+          reasonCode: null,
+          reasonLabel: null,
           notes: null,
+          pickup: Prisma.DbNull,
         },
       });
       await tx.auditLog.create({
@@ -689,6 +917,15 @@ export class PrismaPersistence {
           after: { retainedOrders: orders.length, personalDataRedacted: true },
         },
       });
+      if (user.email && await this.customerNewsletterPreference(tx, userId, user.email) === true)
+        await tx.newsletterSubscription.deleteMany({ where: { email: user.email } });
+      const helpful = await tx.reviewFeedback.findMany({ where: { userId, kind: "HELPFUL" }, orderBy: { reviewId: "asc" }, select: { reviewId: true } });
+      for (const vote of helpful) {
+        await tx.$queryRaw`SELECT id FROM \`Review\` WHERE id = ${vote.reviewId} FOR UPDATE`;
+        const removed = await tx.reviewFeedback.deleteMany({ where: { userId, kind: "HELPFUL", reviewId: vote.reviewId } });
+        if (removed.count) await tx.review.updateMany({ where: { id: vote.reviewId, helpfulCount: { gt: 0 } }, data: { helpfulCount: { decrement: 1 } } });
+      }
+      await tx.storeGiftCard.updateMany({ where: { userId, disabledAt: null }, data: { disabledAt: new Date() } });
       await tx.user.delete({ where: { id: userId } });
       return { deleted: true, retainedOrders: orders.length };
     });
@@ -765,12 +1002,14 @@ export class PrismaPersistence {
     return this.db.$executeRaw`DELETE FROM \`MobileOtpChallenge\` WHERE \`mobile\` = ${mobile}`;
   }
 
-  async saveSession(jti: string, userId: string, expiresAt: number) {
+  async saveSession(jti: string, userId: string, expiresAt: number, familyId?: string, userAgent?: string) {
     await this.db.session.create({
       data: {
         id: crypto.randomUUID(),
         userId,
         tokenHash: hash(jti),
+        familyId,
+        userAgent,
         expiresAt: new Date(expiresAt),
       },
     });
@@ -805,7 +1044,17 @@ export class PrismaPersistence {
     return changed.count === 1;
   }
 
-  async saveProduct(product: StoredProduct) {
+  async rotateDeviceSession(userId: string, previous: string, next: { jti: string; expiresAt: Date; familyId: string; userAgent?: string }) {
+    return this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${userId} FOR UPDATE`;
+      const changed = await tx.session.updateMany({ where: { userId, tokenHash: hash(previous), revokedAt: null, expiresAt: { gt: new Date() } }, data: { revokedAt: new Date() } });
+      if (changed.count !== 1) return false;
+      await tx.session.create({ data: { userId, tokenHash: hash(next.jti), expiresAt: next.expiresAt, familyId: next.familyId, userAgent: next.userAgent } });
+      return true;
+    });
+  }
+
+  async saveProduct(product: StoredProduct, expectedUpdatedAt?: string) {
     const category = await this.db.category.upsert({
       where: {
         slug: product.category.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
@@ -830,9 +1079,13 @@ export class PrismaPersistence {
       : undefined;
     try {
       await this.db.$transaction(async (tx) => {
-      await tx.product.upsert({
-        where: { id: product.id },
-        update: {
+      const relatedIds = productRelationshipIds(product.presentation);
+      if (relatedIds.length) {
+        const targets = await tx.product.findMany({ where: { id: { in: relatedIds }, deletedAt: null }, select: { id: true } });
+        validateProductRelationships(relatedIds, new Set(targets.map(target => target.id)), product.id);
+      }
+      const current = expectedUpdatedAt && product.presentation ? await tx.product.findUnique({ where: { id: product.id }, select: { metadata: true } }) : null;
+      const fields = {
           name: product.name,
           slug: product.slug,
           description: product.description,
@@ -844,23 +1097,22 @@ export class PrismaPersistence {
           specifications: product.specifications,
           seoTitle: product.seoTitle,
           seoDescription: product.seoDescription,
-          deletedAt: null,
-        },
-        create: {
-          id: product.id,
-          name: product.name,
-          slug: product.slug,
-          description: product.description,
-          status: product.status,
-          categoryId: category.id,
-          brandId: brand?.id,
-          hsnCode: product.hsnCode,
-          taxRate: product.taxRate,
-          specifications: product.specifications,
-          seoTitle: product.seoTitle,
-          seoDescription: product.seoDescription,
-        },
-      });
+          storefrontEnabled: product.storefrontEnabled,
+          publishAt: product.publishAt === undefined ? undefined : product.publishAt ? new Date(product.publishAt) : null,
+          metadata: product.presentation === undefined ? undefined : {
+            ...(current?.metadata && typeof current.metadata === "object" && !Array.isArray(current.metadata) ? current.metadata : {}),
+            productPresentation: product.presentation,
+          },
+      };
+      if (expectedUpdatedAt) {
+        const previous = new Date(expectedUpdatedAt);
+        const updated = await tx.product.updateMany({ where: { id: product.id, deletedAt: null, updatedAt: previous },
+          data: { ...fields, updatedAt: new Date(Math.max(Date.now(), previous.getTime() + 1)) },
+        });
+        if (!updated.count) throw new AppError(409, "CATALOG_CHANGED", "This product changed or was deleted. Reopen it before retrying.");
+      } else {
+        await tx.product.upsert({ where: { id: product.id }, update: { ...fields, deletedAt: null }, create: { ...fields, id: product.id } });
+      }
       const variantIds = product.variants.map((variant) => variant.id);
       await tx.productVariant.updateMany({
         where: {
@@ -880,6 +1132,13 @@ export class PrismaPersistence {
           price: variant.price,
           mrp: variant.mrp,
           weightGrams: variant.weightGrams,
+          barcode: variant.barcode,
+          ...(variant.dimensions === undefined ? {} : {
+            packageLengthMm: variant.dimensions?.lengthMm ?? null,
+            packageWidthMm: variant.dimensions?.widthMm ?? null,
+            packageHeightMm: variant.dimensions?.heightMm ?? null,
+          }),
+          unitCost: variant.unitCost,
           attributes: variant.attributes,
           active: variant.active,
         };
@@ -957,6 +1216,8 @@ export class PrismaPersistence {
       ).toLowerCase();
       if (target.includes("slug"))
         throw new AppError(409, "SLUG_EXISTS", "Product slug already exists");
+      if (target.includes("barcode"))
+        throw new AppError(409, "BARCODE_EXISTS", "Each variant barcode must be unique");
       if (target.includes("sku"))
         throw new AppError(
           409,
@@ -1004,6 +1265,8 @@ export class PrismaPersistence {
         name: true,
         email: true,
         mobile: true,
+        contactMobile: true,
+        contactEmail: true,
         role: true,
         disabledAt: true,
         authVersion: true,
@@ -1026,6 +1289,93 @@ export class PrismaPersistence {
           authVersion: -1,
           user: null,
         };
+  }
+
+  async readCustomerProfile(userId: string) {
+    const user = await this.db.user.findFirst({ where: { id: userId, role: "CUSTOMER", disabledAt: null }, select: {
+      name: true, email: true, contactMobile: true, contactEmail: true, marketingConsent: true, marketingConsentUpdatedAt: true, smsMarketingConsent: true, smsMarketingConsentUpdatedAt: true, profileImage: true,
+    } });
+    if (!user) throw new AppError(403, "CUSTOMER_ACCOUNT_REQUIRED", "An active customer account is required");
+    const newsletterSubscribed = await this.customerNewsletterPreference(this.db, userId, user.email);
+    return customerProfileDto({ ...user, newsletterSubscribed });
+  }
+
+  private async customerNewsletterPreference(db: Prisma.TransactionClient, userId: string, email: string | null) {
+    if (!email || !await db.authIdentity.count({ where: { userId, provider: "google", email } })) return null;
+    return Boolean(await db.newsletterSubscription.count({ where: { email } }));
+  }
+
+  async updateCustomerProfile(userId: string, authVersion: number, input: CustomerProfileUpdate) {
+    const image = input.profileImage ? await normalizedProfileImage(input.profileImage) : input.profileImage;
+    return this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${userId} FOR UPDATE`;
+      const user = await tx.user.findFirst({ where: { id: userId, role: "CUSTOMER", disabledAt: null, authVersion } });
+      if (!user) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
+      const nameChanged = input.name !== undefined && input.name !== user.name;
+      const mobileChanged = input.contactMobile !== undefined && input.contactMobile !== user.contactMobile;
+      const consentChanged = input.marketingConsent !== undefined && input.marketingConsent !== user.marketingConsent;
+      const contactEmailChanged = input.contactEmail !== undefined && input.contactEmail !== user.contactEmail;
+      const imageChanged = image !== undefined && image !== user.profileImage;
+      const mobile = input.contactMobile !== undefined ? input.contactMobile : user.contactMobile;
+      if (input.smsMarketingConsent === true && !mobile)
+        throw new AppError(422, "SMS_CONTACT_REQUIRED", "Add a delivery contact before saving your SMS preference.");
+      const nextSmsConsent = mobileChanged ? input.smsMarketingConsent ?? false : input.smsMarketingConsent ?? user.smsMarketingConsent;
+      let newsletterSubscribed = await this.customerNewsletterPreference(tx, userId, user.email);
+      const newsletterChanged = input.newsletterSubscribed !== undefined && input.newsletterSubscribed !== newsletterSubscribed;
+      if (newsletterChanged) {
+        if (!user.email || newsletterSubscribed === null)
+          throw new AppError(422, "NEWSLETTER_EMAIL_NOT_VERIFIED", "Verify your sign-in email to manage its newsletter subscription.");
+        if (input.newsletterSubscribed)
+          await tx.newsletterSubscription.createMany({ data: { email: user.email, source: "account", consentedAt: new Date() }, skipDuplicates: true });
+        else await tx.newsletterSubscription.deleteMany({ where: { email: user.email } });
+        newsletterSubscribed = input.newsletterSubscribed!;
+      }
+      const smsChanged = nextSmsConsent !== user.smsMarketingConsent || (mobileChanged && nextSmsConsent);
+      if (!nameChanged && !mobileChanged && !consentChanged && !contactEmailChanged && !imageChanged && !smsChanged && !newsletterChanged)
+        return customerProfileDto({ ...user, newsletterSubscribed });
+      const result = await tx.user.update({ where: { id: userId }, data: {
+        ...(nameChanged ? { name: input.name } : {}),
+        ...(mobileChanged ? { contactMobile: input.contactMobile } : {}),
+        ...(imageChanged ? { profileImage: image } : {}),
+        ...(contactEmailChanged ? { contactEmail: input.contactEmail } : {}),
+        ...(consentChanged ? { marketingConsent: input.marketingConsent, marketingConsentUpdatedAt: new Date() } : {}),
+        ...(smsChanged ? { smsMarketingConsent: nextSmsConsent, smsMarketingConsentUpdatedAt: new Date() } : {}),
+      } });
+      await tx.auditLog.create({ data: {
+        userId, action: "account.profile_updated", resource: "user", resourceId: userId,
+        after: { nameChanged, contactMobileChanged: mobileChanged, contactEmailChanged, imageChanged, ...(newsletterChanged ? { newsletterSubscribed } : {}), ...(consentChanged ? { marketingConsent: input.marketingConsent } : {}), ...(smsChanged ? { smsMarketingConsent: nextSmsConsent } : {}) },
+      } });
+      return customerProfileDto({ ...result, newsletterSubscribed });
+    });
+  }
+
+  async downloadCustomerAccountData(userId: string, authVersion: number) {
+    return this.db.$transaction(async tx => {
+      const user = await tx.user.findFirst({ where: { id: userId, role: "CUSTOMER", disabledAt: null, authVersion }, select: {
+        name: true, email: true, contactMobile: true, contactEmail: true, marketingConsent: true, marketingConsentUpdatedAt: true, smsMarketingConsent: true, smsMarketingConsentUpdatedAt: true, profileImage: true, createdAt: true,
+        addresses: { select: { label: true, line1: true, line2: true, city: true, state: true, postalCode: true, country: true, phone: true, isDefault: true, isBillingDefault: true } },
+        wishlistItems: { select: { product: { select: { name: true, slug: true } }, createdAt: true } },
+        orders: { select: { number: true, status: true, total: true, currency: true, createdAt: true, workspace: true, items: { select: { name: true, sku: true, quantity: true, unitPrice: true, tax: true } } } },
+        returnRequests: { select: { order: { select: { number: true } }, status: true, reason: true, createdAt: true } },
+        supportTickets: { select: { number: true, status: true, subject: true, createdAt: true, messages: { where: { internal: false }, select: { body: true, createdAt: true }, orderBy: { createdAt: "asc" } } } },
+        reviews: { select: { title: true, body: true, rating: true, status: true, createdAt: true, product: { select: { slug: true, name: true } } } },
+        productQuestions: { select: { question: true, answer: true, status: true, createdAt: true, product: { select: { slug: true, name: true } } } },
+        rewardMember: { select: { createdAt: true } },
+        referralClaim: { select: { createdAt: true } },
+        rewardCredits: { select: { kind: true, points: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10000 },
+        rewardRedemptions: { select: { points: true, valueMinor: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10000 },
+        giftCards: { select: { suffix: true, balanceMinor: true, expiresAt: true, disabledAt: true } },
+      } });
+      if (!user) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
+      await tx.auditLog.create({ data: { userId, action: "account.data_exported", resource: "user", resourceId: userId } });
+      return {
+        formatVersion: 1, exportedAt: new Date().toISOString(), profile: { ...customerProfileDto({ ...user, newsletterSubscribed: await this.customerNewsletterPreference(tx, userId, user.email) }), createdAt: user.createdAt },
+        addresses: user.addresses, orders: user.orders.map(({ workspace, ...order }) => ({ ...order, customerNote: orderWorkspace(workspace).details.customerNote || null, total: Number(order.total), items: order.items.map(item => ({ ...item, unitPrice: Number(item.unitPrice), tax: Number(item.tax) })) })),
+        wishlist: user.wishlistItems, returns: user.returnRequests.map(({ order, ...request }) => ({ orderNumber: order.number, ...request })), support: user.supportTickets,
+        reviews: user.reviews, productQuestions: user.productQuestions, giftCards: user.giftCards,
+        rewards: { joinedAt: user.rewardMember?.createdAt, referralAppliedAt: user.referralClaim?.createdAt, credits: user.rewardCredits, redemptions: user.rewardRedemptions },
+      };
+    });
   }
 
   async reconcileGoogleRole(userId: string, verifiedEmail: string) {
@@ -1161,6 +1511,7 @@ export class PrismaPersistence {
     reason: string,
     actorId: string,
     idempotencyKey: string,
+    approvedVersion?: number,
   ) {
     const execute = async () =>
       this.db.$transaction(
@@ -1189,6 +1540,8 @@ export class PrismaPersistence {
           const inventory = await tx.inventory.findUnique({
             where: { variantId },
           });
+          if (approvedVersion !== undefined && inventory?.version !== approvedVersion)
+            throw new AppError(409, "WORKFLOW_APPROVAL_STALE", "Stock changed since the adjustment was approved.");
           if (!inventory || inventory.onHand + quantity < inventory.reserved)
             throw new AppError(
               409,
@@ -1283,30 +1636,28 @@ export class PrismaPersistence {
   listAddresses(userId: string) {
     return this.db.address.findMany({
       where: { userId },
-      orderBy: { isDefault: "desc" },
+      orderBy: [{ isDefault: "desc" }, { isBillingDefault: "desc" }, { id: "asc" }],
     });
   }
-  async saveAddress(
-    userId: string,
-    input: {
-      label: string;
-      line1: string;
-      line2?: string;
-      phone?: string;
-      city: string;
-      state: string;
-      postalCode: string;
-      country: string;
-      isDefault: boolean;
-    },
-  ) {
-    return this.db.$transaction(async (tx) => {
-      if (input.isDefault)
-        await tx.address.updateMany({
-          where: { userId },
-          data: { isDefault: false },
-        });
-      return tx.address.create({ data: { userId, ...input } });
+
+  async saveAddress(userId: string, input: {
+    label: string; line1: string; line2?: string; phone?: string; city: string; state: string;
+    postalCode: string; country: string; isDefault: boolean; isBillingDefault?: boolean;
+  }, addressId?: string) {
+    return this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${userId} AND role = 'CUSTOMER' AND disabledAt IS NULL FOR UPDATE`;
+      if (!await tx.user.count({ where: { id: userId, role: "CUSTOMER", disabledAt: null } }))
+        throw new AppError(403, "CUSTOMER_ACCOUNT_REQUIRED", "An active customer account is required");
+      const edits = addressId ? await tx.address.findFirst({ where: { id: addressId, userId } }) : null;
+      if (addressId && !edits)
+        throw new AppError(404, "ADDRESS_NOT_FOUND", "Address not found");
+      if (!addressId && await tx.address.count({ where: { userId } }) >= 30)
+        throw new AppError(422, "ADDRESS_LIMIT", "Keep at most 30 saved addresses.");
+      const other = { userId, ...(addressId ? { id: { not: addressId } } : {}) };
+      if (input.isDefault) await tx.address.updateMany({ where: { ...other, isDefault: true }, data: { isDefault: false } });
+      if (input.isBillingDefault) await tx.address.updateMany({ where: { ...other, isBillingDefault: true }, data: { isBillingDefault: false } });
+      return edits ? tx.address.update({ where: { id: edits.id }, data: { ...input, line2: input.line2 || null, phone: input.phone || null } })
+        : tx.address.create({ data: { userId, ...input } });
     });
   }
   async deleteAddress(userId: string, id: string) {
@@ -1358,8 +1709,145 @@ export class PrismaPersistence {
     return stored;
   }
 
-  async readCustomerOrders(userId: string) {
-    return (await this.db.order.findMany({ where: { userId }, include: orderOperationsInclude, orderBy: { createdAt: "desc" } })).map(toStoredOrder);
+  async readCustomerOrders(userId: string, orderIds?: string[]) {
+    return (await this.db.order.findMany({ where: { userId, ...(orderIds ? { id: { in: orderIds } } : {}) }, include: orderOperationsInclude, orderBy: { createdAt: "desc" } })).map(toStoredOrder);
+  }
+
+  async saveOrderWorkspace(orderId: string, actorId: string, input: OrderWorkspaceUpdate | OrderArchiveUpdate) {
+    return this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: { status: true, userId: true, addressSnapshot: true, workspace: true, workspaceRevision: true, archivedAt: true } });
+      if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+      const current = orderWorkspace(order.workspace, order.workspaceRevision, order.archivedAt?.toISOString());
+      const redacted = (order.addressSnapshot as StoredOrder["invoiceSnapshot"])?.redacted === true;
+      const next = updateOrderWorkspace(current, order.status, input, Boolean(order.userId), redacted);
+      if (next === current) return current;
+      await tx.order.update({ where: { id: orderId }, data: {
+        workspace: next.details, workspaceRevision: next.revision, archivedAt: next.archivedAt ? new Date(next.archivedAt) : null,
+      } });
+      await tx.auditLog.create({ data: { userId: actorId, action: "details" in input ? "order.workspace_updated" : input.archived ? "order.archived" : "order.unarchived", resource: "order", resourceId: orderId, after: { revision: next.revision } } });
+      return next;
+    });
+  }
+
+  async readReturnSelectionsForOrders(orderIds: string[], userId?: string) {
+    const requests = await this.db.returnRequest.findMany({ where: { orderId: { in: orderIds }, ...(userId ? { order: { userId } } : {}) },
+      select: { id: true, orderId: true, status: true, items: { select: { quantity: true, orderItem: { select: { variantId: true } } } } } });
+    return requests.map(request => ({ id: request.id, orderId: request.orderId, status: request.status, items: request.items.map(item => ({ variantId: item.orderItem.variantId, quantity: item.quantity })) }));
+  }
+
+  async readFirstDeliveries(orderIds: string[], userId?: string) {
+    if (!orderIds.length) return new Map<string, string>();
+    const dates = await this.db.orderHistory.groupBy({
+      by: ["orderId"], where: { orderId: { in: orderIds }, ...(userId ? { order: { userId } } : {}),
+        toStatus: "DELIVERED", fromStatus: { in: [...deliveryHistorySources] } }, _min: { createdAt: true },
+    });
+    return new Map(dates.flatMap(date => date._min.createdAt ? [[date.orderId, date._min.createdAt.toISOString()] as const] : []));
+  }
+
+  async readManualReimbursementHistory(orderIds: string[]) {
+    return this.db.orderHistory.findMany({ where: { orderId: { in: orderIds }, source: manualReimbursementSource }, orderBy: { createdAt: "asc" } });
+  }
+
+  async getManualReimbursementDetail(returnId: string) {
+    const request = await this.db.returnRequest.findUnique({ where: { id: returnId }, include: {
+      order: { include: orderOperationsInclude }, items: { include: { orderItem: { select: { variantId: true } } } },
+    } });
+    if (!request) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
+    const [history, captured] = await Promise.all([
+      this.readManualReimbursementHistory([request.orderId]),
+      this.db.payment.count({ where: { orderId: request.orderId, status: { in: ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"] } } }),
+    ]);
+    return manualReimbursementDetail(toStoredOrder(request.order), { ...request, items: request.items.map(item => ({ variantId: item.orderItem.variantId, quantity: item.quantity })) }, reimbursementRecords(history), captured > 0);
+  }
+
+  async recordManualReimbursement(returnId: string, input: ManualReimbursementInput, key: string, actorId: string) {
+    const target = await this.db.returnRequest.findUnique({ where: { id: returnId }, select: { orderId: true } });
+    if (!target) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.db.$transaction(async tx => {
+          // Lock the order before any snapshot reads. All reimbursements and
+          // later return requests serialize against the same existing row.
+          await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${target.orderId} FOR UPDATE`;
+          const request = await tx.returnRequest.findUnique({ where: { id: returnId }, include: { exchange: { select: { status: true } }, items: { include: { orderItem: { select: { variantId: true } } } } } });
+          const order = await tx.order.findUnique({ where: { id: target.orderId }, include: orderOperationsInclude });
+          if (!request || !order || request.orderId !== order.id) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
+          assertReturnNotExchange(request.exchange);
+          const history = await tx.orderHistory.findMany({ where: { orderId: order.id, source: manualReimbursementSource } });
+          const captured = await tx.payment.count({ where: { orderId: order.id, status: { in: ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"] } } });
+          const selection = { ...request, items: request.items.map(item => ({ variantId: item.orderItem.variantId, quantity: item.quantity })) };
+          const proposed = newReimbursement(order.id, returnId, key, input, actorId);
+          const records = reimbursementRecords(history);
+          const decision = validateReimbursement(toStoredOrder(order), selection, records, proposed, captured > 0);
+          if (decision.duplicate) return { duplicate: true, orderId: order.id };
+          if (decision.returnComplete) await tx.returnRequest.update({ where: { id: returnId }, data: { status: "REFUNDED" } });
+          const toStatus = decision.orderComplete ? "REFUNDED" as const : order.status;
+          const snapshot = order.addressSnapshot && typeof order.addressSnapshot === "object" && !Array.isArray(order.addressSnapshot) ? order.addressSnapshot : {};
+          await tx.order.update({ where: { id: order.id }, data: { status: toStatus, addressSnapshot: { ...snapshot, manualReimbursement: orderReimbursementSummary(number(order.total), [...records, decision.record]) } } });
+          await tx.orderHistory.create({ data: { id: decision.record.id, orderId: order.id, fromStatus: order.status, toStatus, source: manualReimbursementSource,
+            actorId, metadata: { ...decision.record }, createdAt: new Date(decision.record.recordedAt) } });
+          await tx.auditLog.create({ data: { userId: actorId, action: "return.manual_reimbursement_recorded", resource: "return_request", resourceId: returnId,
+            after: { recordId: decision.record.id, amount: input.amount, currency: "INR", reference: input.reference, reason: input.reason, confirmedReimbursed: true } } });
+          await queueOrderLifecycleEmail(tx, order.id, "refund.succeeded", decision.record.id, {
+            status: "RECORDED", amount: decision.record.amount, refundMethod: "MANUAL_COD", confirmedReimbursed: true,
+          });
+          return { duplicate: false, orderId: order.id };
+        });
+      } catch (error) {
+        if (attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
+      }
+    }
+  }
+
+  async completeReturnWithoutReimbursement(returnId: string, input: NoReimbursementCompletionInput, key: string, actorId: string) {
+    const target = await this.db.returnRequest.findUnique({ where: { id: returnId }, select: { orderId: true } });
+    if (!target) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.db.$transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${target.orderId} FOR UPDATE`;
+          const request = await tx.returnRequest.findUnique({ where: { id: returnId }, include: { exchange: { select: { status: true } }, items: { include: { orderItem: { select: { variantId: true } } } } } });
+          const order = await tx.order.findUnique({ where: { id: target.orderId }, include: orderOperationsInclude });
+          if (!request || !order || request.orderId !== order.id) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
+          assertReturnNotExchange(request.exchange);
+          const history = await tx.orderHistory.findMany({ where: { orderId: order.id, source: { in: [manualReimbursementSource, noReimbursementCompletionSource] } } });
+          const captured = await tx.payment.count({ where: { orderId: order.id, status: { in: ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"] } } });
+          const selection = { ...request, items: request.items.map(item => ({ variantId: item.orderItem.variantId, quantity: item.quantity })) };
+          const decision = validateNoReimbursementCompletion(toStoredOrder(order), selection, reimbursementRecords(history), noReimbursementCompletions(history), input, key, actorId, captured > 0);
+          if (decision.duplicate) return { duplicate: true, orderId: order.id };
+          await tx.returnRequest.update({ where: { id: returnId }, data: { status: "COMPLETED" } });
+          await tx.orderHistory.create({ data: { id: decision.record.id, orderId: order.id, fromStatus: order.status, toStatus: order.status, source: noReimbursementCompletionSource,
+            actorId, metadata: { ...decision.record }, createdAt: new Date(decision.record.recordedAt) } });
+          await tx.auditLog.create({ data: { userId: actorId, action: "return.completed_no_reimbursement", resource: "return_request", resourceId: returnId,
+            after: { recordId: decision.record.id, reason: input.reason, confirmedNoReimbursementDue: true } } });
+          await queueOrderLifecycleEmail(tx, order.id, "return.completed_no_due", returnId, { status: "COMPLETED", returnNumber: returnId });
+          return { duplicate: false, orderId: order.id };
+        });
+      } catch (error) {
+        if (attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
+      }
+    }
+  }
+
+  async exportAdminOrders(userId: string, query: OrderExportQuery) {
+    const { from, until } = orderExportDates(query);
+    return this.db.$transaction(async tx => {
+      const orders = await tx.order.findMany({
+        where: { status: query.status, AND: query.queue ? { status: { in: newOrderStatuses } } : undefined, createdAt: from || until ? { gte: from, lt: until } : undefined,
+          archivedAt: query.archive === "active" ? null : query.archive === "archived" ? { not: null } : undefined },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: orderExportLimit + 1,
+        select: { number: true, status: true, createdAt: true, subtotal: true, discount: true, tax: true, shipping: true, total: true, currency: true },
+      });
+      const csv = exportOrdersCsv(orders);
+      await tx.auditLog.create({ data: { userId, action: "orders.csv_exported", resource: "order", after: { count: orders.length, ...query } } });
+      return csv;
+    });
+  }
+
+  async readAdminOrderView(id: string) {
+    const [view] = await readAdminOrderViewBadges(this.db, [id]);
+    return view && { channel: view.channel, payment: view.payment, fulfilment: view.fulfilment };
   }
 
   async listAdminOrdersPage(input: {
@@ -1367,10 +1855,19 @@ export class PrismaPersistence {
     pageSize: number;
     search?: string;
     status?: OrderStatus;
-  }) {
+    archive?: ArchiveView;
+    tag?: string;
+    sort?: "latest" | "oldest";
+    from?: Date;
+    until?: Date;
+    queue?: "new";
+  } & AdminOrderViewFilters) {
     const search = input.search?.trim();
     const where: Prisma.OrderWhereInput = {
       ...(input.status ? { status: input.status } : {}),
+      ...(input.archive === "active" ? { archivedAt: null } : input.archive === "archived" ? { archivedAt: { not: null } } : {}),
+      ...(input.tag ? { workspace: { path: "$.tags", array_contains: input.tag } } : {}),
+      ...(input.from || input.until ? { createdAt: { gte: input.from, lt: input.until } } : {}),
       ...(search
         ? {
             OR: [
@@ -1419,26 +1916,43 @@ export class PrismaPersistence {
         : {}),
     };
     const terminalStatuses: OrderStatus[] = ["CANCELLED", "FAILED", "REFUNDED"];
-    const [orders, filteredTotal, totalOrders, activeCount, readyToShip, orderValue] =
-      await this.db.$transaction([
-        this.db.order.findMany({
-          where,
-          include: orderOperationsInclude,
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          skip: (input.page - 1) * input.pageSize,
-          take: input.pageSize,
-        }),
-        this.db.order.count({ where }),
-        this.db.order.count(),
-        this.db.order.count({ where: { status: { notIn: terminalStatuses } } }),
-        this.db.order.count({ where: { status: "PACKED" } }),
-        this.db.order.aggregate({
+    const orderBy: Prisma.OrderOrderByWithRelationInput[] = input.sort === "oldest" ? [{ createdAt: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }];
+    const skip = (input.page - 1) * input.pageSize;
+    const { orders, views, filteredTotal, totalOrders, activeCount, readyToShip, orderValue } = await this.db.$transaction(async tx => {
+      const [totalOrders, activeCount, readyToShip, orderValue] = await Promise.all([
+        tx.order.count(),
+        tx.order.count({ where: { status: { notIn: terminalStatuses }, archivedAt: null } }),
+        tx.order.count({ where: { status: "PACKED", archivedAt: null } }),
+        tx.order.aggregate({
           where: { status: { notIn: ["CANCELLED", "FAILED"] } },
           _sum: { total: true },
         }),
       ]);
+      let orders: PersistedOrder[];
+      let filteredTotal: number;
+      if (input.payment || input.fulfilment || input.channel || input.customer || input.queue) {
+        const dimensions = orderViewDimensions({ payment: Boolean(input.payment), fulfilment: Boolean(input.fulfilment) });
+        const predicates = orderViewWhere(input);
+        const direction = input.sort === "oldest" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
+        const [ids, [count]] = await Promise.all([
+          tx.$queryRaw<Array<{ id: string }>>`SELECT o.id FROM \`Order\` o ${dimensions} WHERE ${predicates}
+            ORDER BY o.createdAt ${direction}, o.id ${direction} LIMIT ${input.pageSize} OFFSET ${skip}`,
+          tx.$queryRaw<Array<{ total: bigint }>>`SELECT COUNT(*) AS total FROM \`Order\` o ${dimensions} WHERE ${predicates}`,
+        ]);
+        orders = ids.length ? await tx.order.findMany({ where: { id: { in: ids.map(row => row.id) } }, include: orderOperationsInclude, orderBy }) : [];
+        filteredTotal = Number(count?.total ?? 0);
+      } else {
+        [orders, filteredTotal] = await Promise.all([
+          tx.order.findMany({ where, include: orderOperationsInclude, orderBy, skip, take: input.pageSize }),
+          tx.order.count({ where }),
+        ]);
+      }
+      const views = await readAdminOrderViewBadges(tx, orders.map(order => order.id));
+      return { orders, views: new Map(views.map(({ id, ...view }) => [id, view])), filteredTotal, totalOrders, activeCount, readyToShip, orderValue };
+    }, { isolationLevel: "RepeatableRead" });
     return {
       orders: orders.map(toStoredOrder),
+      views,
       filteredTotal,
       summary: {
         totalOrders,
@@ -1470,12 +1984,10 @@ export class PrismaPersistence {
           : Prisma.sql`m.\`marketingConsent\` = false`,
       );
     if (input.tag)
-      conditions.push(Prisma.sql`
-        EXISTS (
-          SELECT 1 FROM JSON_TABLE(JSON_EXTRACT(m.\`tags\`, '$'), '$[*]' COLUMNS(tag VARCHAR(40) PATH '$')) tag_values
-          WHERE LOWER(tag) = LOWER(${input.tag})
-        )
-      `);
+      conditions.push(Prisma.sql`JSON_CONTAINS(
+        LOWER(CONVERT(m.tags USING utf8mb4)),
+        JSON_QUOTE(${input.tag.toLowerCase()})
+      ) = 1`);
     if (input.segment === "NEW")
       conditions.push(Prisma.sql`m.\`createdAt\` >= NOW() - INTERVAL 30 DAY`);
     if (input.segment === "REPEAT")
@@ -1487,6 +1999,9 @@ export class PrismaPersistence {
         m.\`paidOrderCount\` > 0 AND
           m.\`lastPaidOrderAt\` < NOW() - INTERVAL 90 DAY
       `);
+    if (input.segment === "INACTIVE")
+      conditions.push(Prisma.sql`m.createdAt < NOW() - INTERVAL 90 DAY AND (m.lastPaidOrderAt IS NULL OR m.lastPaidOrderAt < NOW() - INTERVAL 90 DAY)`);
+    if (input.segment === "ABANDONED_CART") conditions.push(Prisma.sql`m.abandonedCart = 1`);
     const where = conditions.length
       ? Prisma.join(conditions, " AND ")
       : Prisma.sql`TRUE`;
@@ -1514,7 +2029,7 @@ export class PrismaPersistence {
     type FacetRow = { facet: string; value: string; count: number };
     const [rows, countRows, summaryRows, facetRows] = await Promise.all([
       this.db.$queryRaw<PersistentCustomerRow[]>(Prisma.sql`
-        WITH customer_metrics AS (${customerMetricsSql})
+        WITH ${customerMetricsCte}
         SELECT m.* FROM customer_metrics m
         WHERE ${where}
         ORDER BY ${sortColumn[input.sortBy || "createdAt"]} ${orderDirection}
@@ -1522,12 +2037,12 @@ export class PrismaPersistence {
         LIMIT ${input.limit} OFFSET ${(input.page - 1) * input.limit}
       `),
       this.db.$queryRaw<CountRow[]>(Prisma.sql`
-        WITH customer_metrics AS (${customerMetricsSql})
+        WITH ${customerMetricsCte}
         SELECT COUNT(*) AS \`count\` FROM customer_metrics m
         WHERE ${where}
       `),
       this.db.$queryRaw<SummaryRow[]>(Prisma.sql`
-        WITH customer_metrics AS (${customerMetricsSql})
+        WITH ${customerMetricsCte}
         SELECT
           COUNT(*) AS \`totalCustomers\`,
           COUNT(CASE WHEN m.\`disabledAt\` IS NULL THEN 1 END) AS \`activeCustomers\`,
@@ -1540,27 +2055,16 @@ export class PrismaPersistence {
               'totalSpent', totals.\`totalSpent\`
             ))
             FROM (
-              SELECT o.\`currency\` AS currency,
-                SUM(GREATEST(o.\`total\` - COALESCE((
-                  SELECT SUM(r.\`amount\`) FROM \`Refund\` r
-                  INNER JOIN \`Payment\` p ON p.\`id\` = r.\`paymentId\`
-                  WHERE p.\`orderId\` = o.\`id\` AND r.\`status\` = 'SUCCEEDED'
-                ), 0), 0)) AS \`totalSpent\`
-              FROM \`Order\` o
-              INNER JOIN \`User\` customer ON customer.\`id\` = o.\`userId\`
-              WHERE o.\`status\` IN (
-                'PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'SHIPPED',
-                'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED',
-                'RETURN_APPROVED', 'RETURNED', 'REFUND_PENDING'
-              )
-                AND customer.\`role\` = 'CUSTOMER'
-              GROUP BY o.\`currency\`
+              SELECT f.currency, SUM(f.net) AS totalSpent
+              FROM funded_customer_orders f INNER JOIN User customer ON customer.id = f.userId
+              WHERE f.net IS NOT NULL AND customer.role = 'CUSTOMER'
+              GROUP BY f.currency
             ) totals
           ), '[]') AS \`spendByCurrency\`
         FROM customer_metrics m
       `),
       this.db.$queryRaw<FacetRow[]>(Prisma.sql`
-        WITH customer_metrics AS (${customerMetricsSql}),
+        WITH ${customerMetricsCte},
         searched AS (SELECT * FROM customer_metrics m WHERE ${searchedWhere})
         SELECT 'statuses' AS facet,
           CASE WHEN s.\`disabledAt\` IS NULL THEN 'ACTIVE' ELSE 'DISABLED' END AS value,
@@ -1588,6 +2092,9 @@ export class PrismaPersistence {
         SELECT 'segments', 'AT_RISK',
           COUNT(CASE WHEN s.\`paidOrderCount\` > 0 AND
             s.\`lastPaidOrderAt\` < NOW() - INTERVAL 90 DAY THEN 1 END) FROM searched s
+        UNION ALL SELECT 'segments', 'INACTIVE', COUNT(CASE WHEN
+          s.createdAt < NOW() - INTERVAL 90 DAY AND (s.lastPaidOrderAt IS NULL OR s.lastPaidOrderAt < NOW() - INTERVAL 90 DAY) THEN 1 END) FROM searched s
+        UNION ALL SELECT 'segments', 'ABANDONED_CART', COUNT(CASE WHEN s.abandonedCart = 1 THEN 1 END) FROM searched s
         ORDER BY facet, value
       `),
     ]);
@@ -1620,7 +2127,7 @@ export class PrismaPersistence {
   async listAdminCustomerSegments() {
     const rows = await this.db.$queryRaw<Array<{ id: string; count: number }>>(
       Prisma.sql`
-        WITH customer_metrics AS (${customerMetricsSql})
+        WITH ${customerMetricsCte}
         SELECT 'NEW' AS id,
           COUNT(CASE WHEN \`createdAt\` >= NOW() - INTERVAL 30 DAY THEN 1 END) AS count
         FROM customer_metrics
@@ -1630,6 +2137,9 @@ export class PrismaPersistence {
           FROM customer_metrics
         UNION ALL SELECT 'AT_RISK', COUNT(CASE WHEN \`paidOrderCount\` > 0 AND
           \`lastPaidOrderAt\` < NOW() - INTERVAL 90 DAY THEN 1 END) FROM customer_metrics
+        UNION ALL SELECT 'INACTIVE', COUNT(CASE WHEN createdAt < NOW() - INTERVAL 90 DAY
+          AND (lastPaidOrderAt IS NULL OR lastPaidOrderAt < NOW() - INTERVAL 90 DAY) THEN 1 END) FROM customer_metrics
+        UNION ALL SELECT 'ABANDONED_CART', COUNT(CASE WHEN abandonedCart = 1 THEN 1 END) FROM customer_metrics
       `,
     );
     const counts = new Map(rows.map((row) => [row.id, row.count]));
@@ -1653,6 +2163,9 @@ export class PrismaPersistence {
         role: true,
         tags: true,
         note: true,
+        customerMetafields: true,
+        smsMarketingConsent: true,
+        smsMarketingConsentUpdatedAt: true,
         marketingConsent: true,
         marketingConsentUpdatedAt: true,
         disabledAt: true,
@@ -1719,7 +2232,7 @@ export class PrismaPersistence {
       throw new AppError(404, "CUSTOMER_NOT_FOUND", "Customer not found");
     const metricRows = await this.db.$queryRaw<PersistentCustomerRow[]>(
       Prisma.sql`
-        WITH customer_metrics AS (${customerMetricsSql})
+        WITH ${customerMetricsCte}
         SELECT m.* FROM customer_metrics m WHERE m.\`id\` = ${id}
       `,
     );
@@ -1729,6 +2242,9 @@ export class PrismaPersistence {
     return {
       ...persistentCustomerDto(profile),
       note: user.note || null,
+      customerMetafields: user.customerMetafields,
+      smsMarketingConsent: user.smsMarketingConsent,
+      smsMarketingConsentUpdatedAt: user.smsMarketingConsentUpdatedAt?.toISOString() || null,
       addresses: user.addresses,
       orders: user.orders.map((order) => ({
         id: order.id,
@@ -1768,6 +2284,9 @@ export class PrismaPersistence {
   async updateAdminCustomer(
     id: string,
     input: {
+      name?: string;
+      contactMobile?: string | null;
+      customerMetafields?: Record<string, string>;
       tags?: string[];
       note?: string | null;
       marketingConsent?: boolean;
@@ -1776,11 +2295,21 @@ export class PrismaPersistence {
     actorId: string,
   ) {
     return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${id} FOR UPDATE`;
       const before = await tx.user.findUnique({ where: { id } });
       if (!before || before.role !== "CUSTOMER")
         throw new AppError(404, "CUSTOMER_NOT_FOUND", "Customer not found");
       const now = new Date();
       const data: Prisma.UserUpdateInput = {};
+      if (input.name !== undefined) data.name = input.name;
+      if (input.contactMobile !== undefined && input.contactMobile !== before.contactMobile) {
+        data.contactMobile = input.contactMobile;
+        if (before.smsMarketingConsent) {
+          data.smsMarketingConsent = false;
+          data.smsMarketingConsentUpdatedAt = now;
+        }
+      }
+      if (input.customerMetafields !== undefined) data.customerMetafields = input.customerMetafields;
       if (input.tags !== undefined) data.tags = normalizeCustomerTags(input.tags);
       if (input.note !== undefined) data.note = input.note || null;
       if (input.marketingConsent !== undefined) {
@@ -1789,7 +2318,7 @@ export class PrismaPersistence {
           data.marketingConsentUpdatedAt = now;
       }
       if (input.accountStatus !== undefined)
-        data.disabledAt = input.accountStatus === "DISABLED" ? now : null;
+        data.disabledAt = input.accountStatus === "DISABLED" ? before.disabledAt ?? now : null;
       if (input.accountStatus === "DISABLED" && !before.disabledAt)
         data.authVersion = { increment: 1 };
       const updated = await tx.user.update({ where: { id }, data });
@@ -1805,13 +2334,15 @@ export class PrismaPersistence {
           resource: "customer",
           resourceId: id,
           before: {
-            tags: before.tags,
+            tagsChanged: input.tags !== undefined,
             notePresent: Boolean(before.note),
             marketingConsent: before.marketingConsent,
             accountStatus: before.disabledAt ? "DISABLED" : "ACTIVE",
           },
           after: {
-            tags: updated.tags,
+            customFieldsChanged: input.customerMetafields !== undefined,
+            nameChanged: before.name !== updated.name,
+            contactMobileChanged: before.contactMobile !== updated.contactMobile,
             notePresent: Boolean(updated.note),
             marketingConsent: updated.marketingConsent,
             accountStatus: updated.disabledAt ? "DISABLED" : "ACTIVE",
@@ -1833,6 +2364,7 @@ export class PrismaPersistence {
       ? {
           OR: [
             { reason: { contains: search } },
+            { reasonCode: { contains: search } },
             { order: { number: { contains: search } } },
             {
               user: {
@@ -1886,6 +2418,8 @@ export class PrismaPersistence {
         id: item.id,
         status: item.status,
         reason: item.reason,
+        reasonCode: item.reasonCode,
+        reasonLabel: item.reasonLabel,
         notes: item.notes || null,
         createdAt: item.createdAt.toISOString(),
         updatedAt: item.updatedAt.toISOString(),
@@ -1934,6 +2468,7 @@ export class PrismaPersistence {
         },
         user: { select: { id: true, name: true, email: true, mobile: true } },
         refund: { select: { id: true, status: true, amount: true } },
+        exchange: true,
         items: {
           include: {
             orderItem: { select: { id: true, name: true, sku: true } },
@@ -1948,7 +2483,10 @@ export class PrismaPersistence {
       id: item.id,
       status: item.status,
       reason: item.reason,
+      reasonCode: item.reasonCode,
+      reasonLabel: item.reasonLabel,
       notes: item.notes || null,
+      exchange: exchangeDto(item.exchange, true),
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
       itemCount: item.items.length,
@@ -1970,6 +2508,7 @@ export class PrismaPersistence {
             currency: item.order.currency,
           }
         : null,
+      manualReimbursement: item.exchange && item.exchange.status !== "CANCELLED" ? null : await this.getManualReimbursementDetail(id),
       items: item.items.map((entry) => ({
         id: entry.id,
         orderItemId: entry.orderItemId,
@@ -1994,6 +2533,7 @@ export class PrismaPersistence {
           OR: [
             { number: { contains: search } },
             { subject: { contains: search } },
+            { guestEmail: { contains: search } },
             {
               user: {
                 is: {
@@ -2058,6 +2598,7 @@ export class PrismaPersistence {
         customer: ticket.user
           ? { ...ticket.user, mobile: ticket.user.mobile || null }
           : null,
+        guestEmail: ticket.guestEmail,
       })),
       pagination: pagination(input.page, input.limit, total),
       facets: {
@@ -2077,6 +2618,7 @@ export class PrismaPersistence {
     const ticket = await this.db.supportTicket.findUnique({
       where: { id },
       include: {
+        order: { select: { id: true, number: true } },
         user: { select: { id: true, name: true, email: true, mobile: true } },
         _count: { select: { messages: true } },
         messages: {
@@ -2094,6 +2636,11 @@ export class PrismaPersistence {
       subject: ticket.subject,
       status: ticket.status,
       priority: ticket.priority,
+      satisfaction: ticket.satisfaction,
+      category: ticket.category,
+      orderId: ticket.orderId,
+      orderNumber: ticket.order?.number || null,
+      escalatedAt: ticket.escalatedAt?.toISOString() ?? null,
       createdAt: ticket.createdAt.toISOString(),
       updatedAt: ticket.updatedAt.toISOString(),
       messageCount: ticket._count.messages,
@@ -2103,6 +2650,7 @@ export class PrismaPersistence {
       customer: ticket.user
         ? { ...ticket.user, mobile: ticket.user.mobile || null }
         : null,
+      guestEmail: ticket.guestEmail,
       messages: ticket.messages.slice().reverse().map((message) => ({
         id: message.id,
         body: message.body,
@@ -2115,21 +2663,31 @@ export class PrismaPersistence {
 
   async createSupportTicket(
     userId: string,
-    input: { subject: string; message: string; priority: string },
+    input: { subject: string; message: string; priority: string; category?: string; orderId?: string },
   ) {
     const number = `SUP-${Date.now().toString(36).toUpperCase()}-${crypto
       .randomBytes(3)
       .toString("hex")
       .toUpperCase()}`;
-    return this.db.supportTicket.create({
-      data: {
-        number,
-        userId,
-        subject: input.subject,
-        priority: input.priority,
-        messages: { create: { authorId: userId, body: input.message } },
-      },
-      include: { messages: true },
+    return this.db.$transaction(async tx => {
+      if (input.orderId && !await tx.order.findFirst({ where: { id: input.orderId, userId }, select: { id: true } }))
+        throw new AppError(404, "ORDER_NOT_FOUND", "That order is not available for this account.");
+      if (!input.orderId && ["ORDER", "PAYMENT", "RETURN"].includes(input.category || "GENERAL"))
+        throw new AppError(422, "SUPPORT_ORDER_REQUIRED", "Choose the order related to your question.");
+      const ticket = await tx.supportTicket.create({
+        data: {
+          number,
+          userId,
+          subject: input.subject,
+          priority: input.priority,
+          category: input.category ?? "GENERAL",
+          orderId: input.orderId,
+          messages: { create: { authorId: userId, body: input.message } },
+        },
+        include: { messages: true },
+      });
+      await queueSupportLifecycleEmail(tx, ticket, ticket.id);
+      return ticket;
     });
   }
   listSupportTickets(userId?: string) {
@@ -2163,7 +2721,7 @@ export class PrismaPersistence {
         throw new AppError(404, "TICKET_NOT_FOUND", "Support ticket not found");
       const nextStatus =
         status || (internal ? ticket.status : customerId ? "OPEN" : "WAITING_CUSTOMER");
-      await tx.supportMessage.create({
+      const reply = await tx.supportMessage.create({
         data: { ticketId: id, authorId: actorId, body: message, internal },
       });
       await tx.supportTicket.update({
@@ -2195,6 +2753,7 @@ export class PrismaPersistence {
       });
       if (!result)
         throw new AppError(404, "TICKET_NOT_FOUND", "Support ticket not found");
+      if (!customerId && !internal) await queueSupportLifecycleEmail(tx, ticket, reply.id, true);
       return result;
     });
   }
@@ -2239,6 +2798,26 @@ export class PrismaPersistence {
     return (await this.db.wishlistItem.findMany({ where: { userId }, select: { productId: true } })).map(item => item.productId);
   }
 
+  async reorderToCart(userId: string, orderId: string, authVersion: number) {
+    return this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${userId} FOR UPDATE`;
+      const owner = await tx.user.findFirst({ where: { id: userId, authVersion, disabledAt: null, role: "CUSTOMER" }, select: { id: true } });
+      if (!owner) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
+      const order = await tx.order.findFirst({ where: { id: orderId, userId }, include: { items: { select: { variantId: true, name: true, quantity: true } } } });
+      if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+      const products = await tx.product.findMany({ where: { ...storefrontProductWhere(), variants: { some: { id: { in: order.items.map(item => item.variantId) } } } }, include: productInclude });
+      let cart = await tx.cart.findFirst({ where: { userId }, include: { items: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+      const result = planReorder(order.items, products.map(toStoredProduct), new Map(cart?.items.map(item => [item.variantId, item.quantity])));
+      if (result.changes.length) {
+        cart ||= await tx.cart.create({ data: { userId }, include: { items: true } });
+        for (const item of result.changes) {
+          await tx.cartItem.upsert({ where: { cartId_variantId: { cartId: cart.id, variantId: item.variantId } }, update: { quantity: item.quantity }, create: { cartId: cart.id, ...item } });
+        }
+      }
+      return { items: result.items };
+    });
+  }
+
   async saveCartItem(key: string, variantId: string, quantity: number) {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -2253,10 +2832,12 @@ export class PrismaPersistence {
             : guestToken ? await tx.cart.findUnique({ where: { guestToken } }) : null;
           if (!cart && quantity === 0) return;
           cart ||= await tx.cart.create({ data: { userId, guestToken, expiresAt: guestToken ? new Date(Date.now() + 30 * 86_400_000) : undefined } });
+          await tx.$queryRaw`SELECT id FROM \`Cart\` WHERE id = ${cart.id} FOR UPDATE`;
           if (quantity === 0) await tx.cartItem.deleteMany({ where: { cartId: cart.id, variantId } });
           else await tx.cartItem.upsert({
             where: { cartId_variantId: { cartId: cart.id, variantId } }, update: { quantity }, create: { cartId: cart.id, variantId, quantity },
           });
+          await tx.cart.update({ where: { id: cart.id }, data: { updatedAt: new Date() } });
         });
         return;
       } catch (error) {
@@ -2277,50 +2858,67 @@ export class PrismaPersistence {
       await this.db.wishlistItem.deleteMany({ where: { userId, productId } });
   }
 
-  async saveCoupon(coupon: {
-    code: string;
-    type: "PERCENTAGE" | "FIXED_AMOUNT" | "FREE_SHIPPING";
-    value: number;
-    minimumSpend: number;
-    maximumDiscount?: number;
-    startsAt: number;
-    endsAt: number;
-    enabled: boolean;
-    usageLimit?: number;
-    perUserLimit: number;
-    appliesTo?: "ALL_PRODUCTS" | "SELECTED_PRODUCTS";
-    productIds?: string[];
-  }) {
-    await this.db.coupon.upsert({
-      where: { code: coupon.code },
-      update: {
-        type: coupon.type,
-        value: coupon.value,
-        minimumSpend: coupon.minimumSpend,
-        maximumDiscount: coupon.maximumDiscount ?? null,
-        startsAt: new Date(coupon.startsAt),
-        endsAt: new Date(coupon.endsAt),
-        enabled: coupon.enabled,
-        usageLimit: coupon.usageLimit ?? null,
-        perUserLimit: coupon.perUserLimit,
-        appliesTo: coupon.appliesTo || "ALL_PRODUCTS",
-        productIds: coupon.appliesTo === "SELECTED_PRODUCTS" ? coupon.productIds || [] : [],
-      },
-      create: {
-        code: coupon.code,
-        type: coupon.type,
-        value: coupon.value,
-        minimumSpend: coupon.minimumSpend,
-        maximumDiscount: coupon.maximumDiscount ?? null,
-        startsAt: new Date(coupon.startsAt),
-        endsAt: new Date(coupon.endsAt),
-        enabled: coupon.enabled,
-        usageLimit: coupon.usageLimit ?? null,
-        perUserLimit: coupon.perUserLimit,
-        appliesTo: coupon.appliesTo || "ALL_PRODUCTS",
-        productIds: coupon.appliesTo === "SELECTED_PRODUCTS" ? coupon.productIds || [] : [],
-      },
-    });
+  async readCoupon(code: string) {
+    const coupon = await this.db.coupon.findUnique({ where: { code: code.trim().toUpperCase() }, include: couponInclude });
+    return coupon ? toStoredCoupon(coupon, coupon._count.orders) : null;
+  }
+
+  async readCoupons() {
+    return (await this.db.coupon.findMany({ include: couponInclude, orderBy: { code: "asc" } })).map(coupon => toStoredCoupon(coupon, coupon._count.orders));
+  }
+
+  async readCouponReport(query: CouponReportQuery) {
+    const { from, until } = orderExportDates(query);
+    const unpaid = Prisma.sql`o.status IN (${Prisma.join(couponUnpaidStatuses)})`;
+    const closed = Prisma.sql`o.status IN (${Prisma.join(couponClosedStatuses)})`;
+    const included = Prisma.sql`NOT (${unpaid} OR ${closed})`;
+    const discount = Prisma.sql`JSON_EXTRACT(o.addressSnapshot, '$.discounts.coupon')`;
+    const recordedDiscount = Prisma.sql`COALESCE(JSON_TYPE(${discount}) IN ('INTEGER', 'DOUBLE', 'DECIMAL'), false)`;
+    type Row = Pick<CouponReportRow, "code" | "currency"> & Record<Exclude<keyof CouponReportRow, "code" | "currency">, number | bigint | Prisma.Decimal>;
+    const rows = await this.db.$queryRaw<Row[]>`
+      SELECT c.code, o.currency, COUNT(*) AS placed,
+        SUM(CASE WHEN ${unpaid} THEN 1 ELSE 0 END) AS unpaid,
+        SUM(CASE WHEN ${closed} THEN 1 ELSE 0 END) AS closed,
+        SUM(CASE WHEN ${included} THEN 1 ELSE 0 END) AS orders,
+        SUM(CASE WHEN ${included} THEN o.total ELSE 0 END) AS orderValue,
+        SUM(CASE WHEN ${included} AND ${recordedDiscount} THEN CAST(JSON_UNQUOTE(${discount}) AS DECIMAL(12, 2)) ELSE 0 END) AS itemDiscount,
+        SUM(CASE WHEN ${included} AND NOT ${recordedDiscount} THEN 1 ELSE 0 END) AS itemDiscountUnknown,
+        SUM(CASE WHEN ${included} AND JSON_UNQUOTE(JSON_EXTRACT(o.addressSnapshot, '$.discounts.couponFreeShipping')) = 'true' THEN 1 ELSE 0 END) AS freeShippingOrders
+      FROM \`Order\` o INNER JOIN \`Coupon\` c ON c.id = o.couponId
+      WHERE o.createdAt >= ${from!} AND o.createdAt < ${until!}
+      GROUP BY c.code, o.currency
+      ORDER BY orders DESC, placed DESC, c.code, o.currency
+      LIMIT ${couponReportLimit + 1}
+    `;
+    return couponReport(rows.map(row => ({
+      code: row.code, currency: row.currency, placed: Number(row.placed), unpaid: Number(row.unpaid), closed: Number(row.closed),
+      orders: Number(row.orders), orderValue: Number(row.orderValue), itemDiscount: Number(row.itemDiscount),
+      itemDiscountUnknown: Number(row.itemDiscountUnknown), freeShippingOrders: Number(row.freeShippingOrders),
+    })));
+  }
+
+  async readExistingProductIds(ids: string[]) {
+    return (await this.db.product.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true } })).map(product => product.id);
+  }
+
+  async saveCoupon(coupon: Omit<StoredCoupon, "used">, createOnly = false, actorId?: string, approvedRevision?: string) {
+    const data = couponColumns(coupon);
+    try {
+      await this.db.$transaction(async tx => {
+        if (approvedRevision !== undefined && await readWorkflowCouponRevision(tx, coupon.code) !== approvedRevision)
+          throw new AppError(409, "WORKFLOW_APPROVAL_STALE", "This coupon changed since the request was approved.");
+        await validateCouponTargets(tx, coupon);
+        const saved = createOnly ? await tx.coupon.create({ data: { code: coupon.code, ...data } })
+          : await tx.coupon.upsert({ where: { code: coupon.code }, update: data, create: { code: coupon.code, ...data } });
+        if (actorId) await tx.auditLog.create({ data: { userId: actorId, action: "coupon.saved", resource: "Coupon", resourceId: saved.id,
+          after: { code: coupon.code, appliesTo: data.appliesTo, firstOrderOnly: data.firstOrderOnly, combinesWithOnlineOffer: data.combinesWithOnlineOffer },
+        } });
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (createOnly && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+        throw new AppError(409, "COUPON_EXISTS", "This coupon code already exists. Choose another code or edit the existing coupon.");
+      throw error;
+    }
   }
 
   async couponUsageForUser(code: string, userId: string) {
@@ -2340,8 +2938,57 @@ export class PrismaPersistence {
     to: string,
     actorId?: string,
     source = "ADMIN",
+    closedPaymentReference?: string,
+    approvalId?: string,
+    expectedRevision?: number,
   ) {
     await this.db.$transaction(async (tx) => {
+      const current = await tx.$queryRaw<Array<{ status: OrderStatus; userId: string | null; workspaceRevision: number; archivedAt: Date | null }>>`SELECT \`status\`, \`userId\`, \`workspaceRevision\`, \`archivedAt\` FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      if (!current[0]) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+      if (expectedRevision !== undefined && (current[0].workspaceRevision !== expectedRevision || current[0].archivedAt))
+        throw new AppError(409, "ORDER_REVISION_CHANGED", "This order changed before the bulk action was saved.");
+      if (["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(to)) await assertWholeShipment(tx, orderId);
+      if (["OUT_FOR_DELIVERY", "DELIVERED"].includes(to)) {
+        await assertDeliveryExceptionResolved(tx, orderId);
+        const pickup = await tx.shipment.findFirst({ where: { orderId, provider: "pickup" }, select: { id: true } });
+        if (pickup) throw new AppError(409, "PICKUP_REQUIRES_HANDOFF", "Use the store pickup handoff to fulfill this order.");
+      }
+      if (source === "CUSTOMER_CANCELLATION") {
+        if (!actorId || current[0].userId !== actorId || to !== "CANCELLED") throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+        if (current[0].status === "CANCELLED") return;
+        const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderOperationsInclude });
+        assertCustomerCancellation(toStoredOrder(order));
+      }
+      if (current[0].status === to) return;
+      if (current[0].status !== from) throw new AppError(409, "STALE_ORDER_STATE", "Order state changed; reload and try again");
+      const cancellationApproval = to === "CANCELLED" ? await requireCancellationApproval(tx, orderId, source, approvalId) : null;
+      if (to === "CANCELLED") {
+        const shipment = await tx.shipment.findFirst({ where: { orderId }, select: { id: true } });
+        if (shipment) throw new AppError(409, "SHIPMENT_ALREADY_CREATED", "A courier shipment already exists. Resolve the shipment before cancelling.");
+        const payments = await tx.payment.findMany({ where: { orderId }, select: { status: true, provider: true, externalId: true }, orderBy: { createdAt: "desc" } });
+        for (const payment of payments) {
+          if (payment === payments[0] || ["CAPTURED", "PARTIALLY_REFUNDED"].includes(payment.status))
+            assertCancellationPayment(payment, closedPaymentReference);
+        }
+      }
+      if (["CONFIRMED", "PROCESSING", "PACKED"].includes(to)) {
+        if (to !== "CONFIRMED") {
+          const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { addressSnapshot: true } });
+          assertConfirmedCod(order.addressSnapshot);
+        }
+        const payment = await tx.payment.findFirst({ where: { orderId }, select: { status: true }, orderBy: { createdAt: "desc" } });
+        assertFulfillablePayment(payment?.status);
+      }
+      if (to === "PACKED") {
+        const packing = await tx.orderPacking.findUnique({ where: { orderId } });
+        if (packing) {
+          const checks = packing.checks as Record<string, unknown> | null;
+          const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true } });
+          if (!items.length || items.some(item => checks?.[item.id] !== item.quantity))
+            throw new AppError(409, "PACKING_INCOMPLETE", "Verify every item quantity in the packing checklist first.");
+          await tx.orderPacking.update({ where: { orderId }, data: { revision: { increment: 1 }, packedAt: new Date() } });
+        }
+      }
       const inventoryAction =
         to === "PAID"
           ? "COMMIT"
@@ -2353,6 +3000,11 @@ export class PrismaPersistence {
                 ? "RESERVE"
                 : null;
       if (inventoryAction) {
+        // Older reconciliation commits recorded the order transition but omitted the stock ledger entry.
+        const legacyReconciliationCommit = inventoryAction === "CANCEL" && Boolean(await tx.orderHistory.findFirst({
+          where: { orderId, fromStatus: "PAYMENT_PENDING", toStatus: "PAID", source: { endsWith: ":reconciliation" } },
+          select: { id: true },
+        }));
         const items = await tx.orderItem.findMany({
           where: { orderId },
           select: { variantId: true, quantity: true, sku: true },
@@ -2361,7 +3013,7 @@ export class PrismaPersistence {
           const inventory = await tx.inventory.findUnique({ where: { variantId: item.variantId } });
           if (!inventory)
             throw new AppError(409, "INVENTORY_NOT_FOUND", `Inventory is missing for ${item.sku}`);
-          const wasCommitted = Boolean(await tx.inventoryMovement.findFirst({
+          const wasCommitted = legacyReconciliationCommit || Boolean(await tx.inventoryMovement.findFirst({
             where: { inventoryId: inventory.id, referenceId: orderId, reason: "ORDER_COMMITTED" },
           }));
           const wasRestocked = Boolean(await tx.inventoryMovement.findFirst({
@@ -2421,7 +3073,7 @@ export class PrismaPersistence {
           "Order state changed; reload and try again",
         );
       if (["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED", "RETURNED"].includes(to)) {
-        const manualShipments = await tx.shipment.findMany({ where: { orderId, provider: "manual" }, select: { id: true } });
+          const manualShipments = await tx.shipment.findMany({ where: { orderId, provider: "manual", NOT: splitShipmentWhere(orderId) }, select: { id: true } });
         if (manualShipments.length) {
           await tx.shipment.updateMany({ where: { orderId, provider: "manual" }, data: { status: to } });
           await tx.trackingEvent.createMany({ data: manualShipments.map(shipment => ({ shipmentId: shipment.id, providerEventId: `manual:${shipment.id}:${from}:${to}`, status: to, occurredAt: new Date() })), skipDuplicates: true });
@@ -2458,6 +3110,13 @@ export class PrismaPersistence {
           after: { status: to },
         },
       });
+      if (to === "CANCELLED") await queueOrderLifecycleEmail(tx, orderId, "order.cancelled", orderId, { status: to });
+      if (to === "CANCELLED") await restoreGiftCardOnCancellation(tx, orderId, actorId);
+      if (cancellationApproval && actorId) await markCancellationExecuted(tx, cancellationApproval, actorId);
+      if (to === "PROCESSING") await queueOrderLifecycleEmail(tx, orderId, "order.processing", orderId, { status: to });
+      if (to === "OUT_FOR_DELIVERY") await queueOrderLifecycleEmail(tx, orderId, "order.out_for_delivery", orderId, { status: to });
+      if (to === "DELIVERED") await queueOrderLifecycleEmail(tx, orderId, "order.delivered", orderId, { status: to });
+      if (receivedReturn) await queueOrderLifecycleEmail(tx, orderId, "return.received", receivedReturn.id, { status: "RECEIVED", returnNumber: receivedReturn.id });
     });
   }
 
@@ -2465,18 +3124,27 @@ export class PrismaPersistence {
     orderId: string,
     provider: string,
     result: { shipmentId: string; awb?: string; trackingUrl?: string; courier?: string },
+    actorId?: string,
   ) {
-    return this.db.shipment.upsert({
-      where: { idempotencyKey: `ship:${orderId}` },
-      update: {
-        provider,
-        externalId: result.shipmentId,
-        awb: result.awb,
-        courier: result.courier,
-        trackingUrl: result.trackingUrl,
-        status: "SHIPPED",
-      },
-      create: {
+    return this.db.$transaction(async tx => {
+      const [order] = await tx.$queryRaw<Array<{ status: OrderStatus }>>`SELECT status FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      if (order?.status === "PACKED") {
+        const row = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { addressSnapshot: true } });
+        const snapshot = row.addressSnapshot as StoredOrder["invoiceSnapshot"];
+        if (snapshot?.shippingSelection?.fulfillment === "PICKUP")
+          throw new AppError(409, "PICKUP_REQUIRES_HANDOFF", "Use the store pickup handoff to fulfill this order.");
+      }
+      await assertWholeShipment(tx, orderId);
+      const idempotencyKey = `ship:${orderId}`;
+      const existing = await tx.shipment.findUnique({ where: { idempotencyKey } });
+      if (existing && existing.status !== "AWAITING_AWB" && order?.status !== "PACKED")
+        return { duplicate: true };
+      if (order?.status !== "PACKED")
+        throw new AppError(409, "ORDER_NOT_PACKED", "Only packed orders can be shipped");
+      await this.assertDispatchPayment(tx, orderId);
+      if (existing && (existing.provider !== provider || (existing.externalId && existing.externalId !== result.shipmentId)))
+        throw new AppError(409, "SHIPMENT_CONFLICT", "The order already has a different shipment reference");
+      const data = {
         orderId,
         provider,
         externalId: result.shipmentId,
@@ -2484,24 +3152,104 @@ export class PrismaPersistence {
         courier: result.courier,
         trackingUrl: result.trackingUrl,
         status: "SHIPPED",
-        idempotencyKey: `ship:${orderId}`,
-      },
+        idempotencyKey,
+      };
+      const shipment = await tx.shipment.upsert({ where: { idempotencyKey }, update: data, create: data });
+      await tx.order.update({ where: { id: orderId }, data: { status: "SHIPPED" } });
+      await tx.orderHistory.create({ data: { orderId, fromStatus: "PACKED", toStatus: "SHIPPED", actorId, source: "SHIPPING" } });
+      await tx.trackingEvent.create({ data: { shipmentId: shipment.id, providerEventId: `dispatch:${shipment.id}`, status: "SHIPPED", occurredAt: new Date() } });
+      await tx.auditLog.create({ data: { userId: actorId, action: "order.status_changed", resource: "order", resourceId: orderId, before: { status: "PACKED" }, after: { status: "SHIPPED" } } });
+      await queueOrderLifecycleEmail(tx, orderId, "order.dispatched", orderId, {
+        status: "SHIPPED", ...(result.awb ? { trackingNumber: result.awb } : {}), ...(result.courier ? { courier: result.courier } : {}),
+      });
+      return { duplicate: false };
+    });
+  }
+
+  private async assertDispatchPayment(tx: Prisma.TransactionClient, orderId: string) {
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { addressSnapshot: true } });
+    assertConfirmedCod(order.addressSnapshot);
+    const payment = await tx.payment.findFirst({ where: { orderId }, select: { id: true, amount: true, status: true }, orderBy: { createdAt: "desc" } });
+    assertFulfillablePayment(payment?.status);
+    if (!payment) return;
+    const refunds = await tx.refund.aggregate({ where: { paymentId: payment.id, status: { in: ["PENDING", "SUCCEEDED"] } }, _sum: { amount: true } });
+    if (refunds._sum.amount && refunds._sum.amount.gte(payment.amount))
+      throw new AppError(409, "ORDER_REFUND_IN_PROGRESS", "Wait for the full refund to settle before dispatching this order.");
+  }
+
+  async recordParcelDispatch(orderId: string, actorId: string, key: string, input: SplitDispatch) {
+    return this.db.$transaction(tx => recordSplitDispatch(tx, orderId, actorId, key, input, () => this.assertDispatchPayment(tx, orderId)));
+  }
+
+  async recordParcelDelivery(orderId: string, shipmentId: string, actorId: string, status: SplitDeliveryStatus) {
+    return this.db.$transaction(tx => recordSplitDelivery(tx, orderId, shipmentId, actorId, status));
+  }
+
+  async saveShipmentCheckpoint(orderId: string, shipmentId?: string) {
+    return this.db.$transaction(async tx => {
+      const [order] = await tx.$queryRaw<Array<{ status: OrderStatus }>>`SELECT status FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      if (order?.status !== "PACKED") throw new AppError(409, "ORDER_NOT_PACKED", "Only packed orders can be shipped");
+      await assertWholeShipment(tx, orderId);
+      if (!shipmentId) await this.assertDispatchPayment(tx, orderId);
+      const idempotencyKey = `ship:${orderId}`;
+      const record = await tx.shipment.upsert({
+        where: { idempotencyKey }, update: {},
+        create: { orderId, provider: "shiprocket", externalId: shipmentId, status: "AWAITING_AWB", idempotencyKey },
+      });
+      if (record.provider !== "shiprocket" || (record.externalId && shipmentId && record.externalId !== shipmentId))
+        throw new AppError(409, "SHIPMENT_CONFLICT", "The order already has a different shipment reference");
+      if (shipmentId && !record.externalId) {
+        await tx.shipment.update({ where: { id: record.id }, data: { externalId: shipmentId } });
+        return shipmentId;
+      }
+      return record.externalId ?? undefined;
+    });
+  }
+
+  async applyShiprocketTracking(event: ShiprocketTrackingEvent) {
+    const shipment = await this.db.shipment.findFirst({ where: { provider: "shiprocket", awb: event.awb }, select: { id: true, orderId: true } });
+    if (!shipment) throw new AppError(404, "SHIPMENT_NOT_FOUND", "Webhook shipment was not found");
+    await this.db.$transaction(async tx => {
+      const [order] = await tx.$queryRaw<Array<{ status: OrderStatus }>>`SELECT status FROM \`Order\` WHERE id = ${shipment.orderId} FOR UPDATE`;
+      if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+      const shipmentState = await tx.shipment.findUniqueOrThrow({
+        where: { id: shipment.id }, select: { status: true },
+      });
+      const latest = await tx.trackingEvent.findFirst({ where: { shipmentId: shipment.id }, orderBy: { occurredAt: "desc" } });
+      const recorded = await tx.trackingEvent.createMany({ skipDuplicates: true, data: {
+        shipmentId: shipment.id, providerEventId: `shiprocket:${event.eventId}`, status: event.status, occurredAt: event.occurredAt,
+      } });
+      if (!recorded.count) return;
+      const target = shiprocketOrderStatus(order.status, event.status);
+      if (!isCurrentShiprocketTracking(shipmentState.status, latest?.occurredAt.getTime(), event, target)) return;
+      await tx.shipment.update({ where: { id: shipment.id }, data: { status: event.status } });
+      if (["UNDELIVERED", "RETURN_TO_SENDER", "RETURNED_TO_SENDER"].includes(event.status) && event.status !== shipmentState.status)
+        await queueOrderLifecycleEmail(tx, shipment.orderId, "order.delivery_update", event.eventId, { status: event.status });
+      if (target) {
+        await tx.order.update({ where: { id: shipment.orderId }, data: { status: target } });
+        await tx.orderHistory.create({ data: {
+          orderId: shipment.orderId, fromStatus: order.status, toStatus: target, source: "shiprocket", createdAt: event.occurredAt,
+        } });
+        if (target === "DELIVERED")
+          await queueOrderLifecycleEmail(tx, shipment.orderId, "order.delivered", shipment.orderId, { status: target });
+        if (target === "OUT_FOR_DELIVERY") await queueOrderLifecycleEmail(tx, shipment.orderId, "order.out_for_delivery", shipment.orderId, { status: target });
+      }
     });
   }
 
   async shipmentContext(orderId: string) {
     const order = await this.db.order.findUnique({
       where: { id: orderId },
-      include: { items: true },
+      include: { items: { include: { variant: { select: { weightGrams: true } } } } },
     });
     if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
-    const snapshot = order.addressSnapshot as any;
+    const snapshot = order.addressSnapshot as NonNullable<StoredOrder["invoiceSnapshot"]>;
     return {
       shippingAddress: {
         ...snapshot.shipping,
         ...snapshot.contact,
         cod: String(snapshot.paymentMethod || "").toLowerCase() === "cod",
-        weightGrams: 500,
+        weightGrams: snapshot.shippingWeightGrams ?? order.items.reduce((total, item) => total + item.variant.weightGrams * item.quantity, 0),
       },
       orderTotal: { amount: Number(order.total), currency: "INR" },
       items: order.items.map((item) => ({
@@ -2556,6 +3304,8 @@ export class PrismaPersistence {
   }) {
     try {
       await this.db.$transaction(async (tx) => {
+        if (input.orderId) await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.orderId} FOR UPDATE`;
+        if (input.orderId && input.shipmentId) await assertWholeShipment(tx, input.orderId);
         await tx.webhookEvent.create({
           data: {
             provider: input.provider,
@@ -2611,6 +3361,7 @@ export class PrismaPersistence {
             },
           });
           if (input.to === "PAID") await queueOrderConfirmation(tx, input.orderId);
+          if (input.to === "DELIVERED") await queueOrderLifecycleEmail(tx, input.orderId, "order.delivered", input.orderId, { status: "DELIVERED" });
         }
         if (input.paymentId && input.paymentStatus) {
           await tx.payment.update({
@@ -2620,6 +3371,7 @@ export class PrismaPersistence {
               gatewayTransactionId: input.externalPaymentId,
             },
           });
+          if (input.orderId && input.paymentStatus === "FAILED") await queueOrderLifecycleEmail(tx, input.orderId, "payment.failed", input.paymentId, { status: "FAILED" });
           if (input.externalPaymentId)
             await tx.paymentTransaction.create({
               data: {
@@ -2686,7 +3438,7 @@ export class PrismaPersistence {
 
   async resolveShipmentWebhook(provider: string, awb: string) {
     const shipment = await this.db.shipment.findFirst({
-      where: { provider: { equals: provider }, awb },
+      where: { provider: { equals: provider }, awb, NOT: { idempotencyKey: { startsWith: "parcel:" } } },
       include: { order: true },
     });
     if (!shipment)
@@ -2703,78 +3455,71 @@ export class PrismaPersistence {
   }
 
   async createReturnRequest(
-    userId: string,
-    input: {
-      orderId: string;
-      reason: string;
-      items?: Array<{ variantId: string; quantity: number }>;
-    },
+    actor: ReturnRequestActor,
+    input: ReturnRequestInput,
   ) {
     return this.db.$transaction(async (tx) => {
-      const order = await tx.order.findFirst({
-        where: { id: input.orderId, userId },
-        include: { items: true },
-      });
-      if (!order)
-        throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
-      if (order.status !== "DELIVERED")
-        throw new AppError(
-          409,
-          "RETURN_NOT_AVAILABLE",
-          "Returns are available only after delivery",
-        );
-      const existing = await tx.returnRequest.findFirst({
-        where: { orderId: order.id, status: { not: "REJECTED" } },
-        select: { id: true },
-      });
-      if (existing)
-        throw new AppError(
-          409,
-          "RETURN_ALREADY_EXISTS",
-          "A return is already active for this order",
-        );
-      const requested = input.items || order.items.map((item) => ({
-        variantId: item.variantId,
-        quantity: item.quantity,
-      }));
-      const seen = new Set<string>();
-      const selected = requested.map((selection) => {
-        if (seen.has(selection.variantId))
-          throw new AppError(
-            400,
-            "DUPLICATE_RETURN_ITEM",
-            "Each product variant can be selected only once",
-          );
+      if (actor.source === "ADMIN") await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.orderId} FOR UPDATE`;
+      else await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.orderId} AND userId = ${actor.id} FOR UPDATE`;
+      const order = await tx.order.findFirst({ where: { id: input.orderId, ...(actor.source === "CUSTOMER" ? { userId: actor.id } : {}) }, include: { items: { include: { variant: { select: { productId: true } } } } } });
+      if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+      const selectedItems = { exchange: true, items: { include: { orderItem: { select: { variantId: true, name: true, sku: true } } } } } as const;
+      if (actor.source === "ADMIN") assertAdminReturnOrder({ userId: order.userId, snapshot: order.addressSnapshot });
+      if (actor.operationKey) {
+        const events = await tx.orderHistory.findMany({ where: { orderId: order.id, actorId: actor.id, source: actor.source, toStatus: "RETURN_REQUESTED" }, select: { metadata: true } });
+        for (const event of events) {
+          const replayId = getReturnReplay(event.metadata, actor);
+          if (!replayId) continue;
+          const request = await tx.returnRequest.findFirst({ where: { id: replayId, orderId: order.id }, include: selectedItems });
+          if (!request) throw new AppError(409, "RETURN_REQUEST_NOT_FOUND", "The previously recorded return needs review");
+          return { request, duplicate: true };
+        }
+      }
+      const prior = await tx.returnRequest.findMany({ where: { orderId: order.id, status: { not: "REJECTED" } }, include: { items: true } });
+      if (prior.some(request => ["REQUESTED", "APPROVED", "RECEIVED"].includes(request.status)))
+        throw new AppError(409, "RETURN_ALREADY_EXISTS", "Complete the existing return before starting another request");
+      if (!["DELIVERED", "RETURNED"].includes(order.status))
+        throw new AppError(409, "RETURN_NOT_AVAILABLE", "Returns are available only after delivery");
+      const windowDays = (order.addressSnapshot as StoredOrder["invoiceSnapshot"])?.returnRequestWindowDays;
+      const delivery = windowDays ? await tx.orderHistory.findFirst({ where: { orderId: order.id, toStatus: "DELIVERED", fromStatus: { in: [...deliveryHistorySources] } }, orderBy: { createdAt: "asc" }, select: { createdAt: true } }) : undefined;
+      const deadlineOverride = checkReturnDeadline(windowDays, delivery?.createdAt.toISOString(), actor.source === "ADMIN" ? actor.deadlineReviewReason : undefined);
+      const remaining = new Map(order.items.map(item => [item.id, item.quantity]));
+      for (const request of prior) for (const item of request.items)
+        remaining.set(item.orderItemId, (remaining.get(item.orderItemId) || 0) - item.quantity);
+      const available = new Map<string, number>();
+      for (const item of order.items) available.set(item.variantId, (available.get(item.variantId) || 0) + Math.max(0, remaining.get(item.id) || 0));
+      const requested = input.items || [...available].filter(([, quantity]) => quantity > 0).map(([variantId, quantity]) => ({ variantId, quantity }));
+      if (!requested.length) throw new AppError(409, "RETURN_NOT_AVAILABLE", "All purchased items have already been returned");
+      const seen = new Set<string>(), selected: Array<{ orderItemId: string; quantity: number }> = [];
+      for (const selection of requested) {
+        if (seen.has(selection.variantId)) throw new AppError(400, "DUPLICATE_RETURN_ITEM", "Each product variant can be selected only once");
         seen.add(selection.variantId);
-        const orderItem = order.items.find(
-          (item) => item.variantId === selection.variantId,
-        );
-        if (!orderItem || selection.quantity > orderItem.quantity)
-          throw new AppError(
-            422,
-            "INVALID_RETURN_QUANTITY",
-            "Return quantity exceeds the purchased quantity",
-          );
-        return { orderItemId: orderItem.id, quantity: selection.quantity };
-      });
+        if (selection.quantity > (available.get(selection.variantId) || 0))
+          throw new AppError(422, "INVALID_RETURN_QUANTITY", "Return quantity exceeds the remaining purchased quantity");
+        let needed = selection.quantity;
+        for (const item of order.items.filter(item => item.variantId === selection.variantId)) {
+          const quantity = Math.min(needed, Math.max(0, remaining.get(item.id) || 0));
+          if (quantity > 0) selected.push({ orderItemId: item.id, quantity });
+          needed -= quantity;
+          if (!needed) break;
+        }
+      }
       const created = await tx.returnRequest.create({
         data: {
           orderId: order.id,
-          userId,
-          reason: input.reason,
+          userId: order.userId,
+          ...await snapshotReturnReason(tx, input.reasonCode, input.reason),
           status: "REQUESTED",
           items: { create: selected },
         },
-        include: {
-          items: {
-            include: {
-              orderItem: { select: { variantId: true, name: true, sku: true } },
-            },
-          },
-        },
+        include: selectedItems,
       });
+      if (input.replacementVariantId) {
+        if (order.currency !== "INR") throw new AppError(422, "EXCHANGE_CURRENCY_UNSUPPORTED", "Replacements are available for INR orders");
+        created.exchange = await createExchange(tx, created.id, input.replacementVariantId, selected.map(item => ({ quantity: item.quantity, productId: order.items.find(line => line.id === item.orderItemId)!.variant.productId })));
+      }
       const changed = await tx.order.updateMany({
-        where: { id: order.id, status: "DELIVERED" },
+        where: { id: order.id, status: order.status },
         data: { status: "RETURN_REQUESTED" },
       });
       if (changed.count !== 1)
@@ -2786,27 +3531,37 @@ export class PrismaPersistence {
       await tx.orderHistory.create({
         data: {
           orderId: order.id,
-          fromStatus: "DELIVERED",
+          fromStatus: order.status,
           toStatus: "RETURN_REQUESTED",
-          actorId: userId,
-          source: "CUSTOMER",
-          metadata: { returnRequestId: created.id },
+          actorId: actor.id,
+          source: actor.source,
+          metadata: {
+            returnRequestId: created.id,
+            ...(created.reasonCode ? { reasonCode: created.reasonCode } : {}),
+            ...(actor.operationKey && actor.bodyHash ? { operationKey: actor.operationKey, bodyHash: actor.bodyHash } : {}),
+            ...(deadlineOverride && actor.source === "ADMIN" ? { deadlineReviewReason: actor.deadlineReviewReason! } : {}),
+          },
         },
       });
       await tx.auditLog.create({
         data: {
-          userId,
+          userId: actor.id,
           action: "return.requested",
           resource: "return_request",
           resourceId: created.id,
           after: {
             orderId: order.id,
+            source: actor.source,
+            ...(created.reasonCode ? { reasonCode: created.reasonCode } : {}),
+            ...(deadlineOverride ? { deadlineOverride: true } : {}),
+            ...(input.replacementVariantId ? { replacementVariantId: input.replacementVariantId } : {}),
             itemCount: selected.length,
             totalQuantity: selected.reduce((sum, item) => sum + item.quantity, 0),
           },
         },
       });
-      return created;
+      await queueOrderLifecycleEmail(tx, order.id, "return.requested", created.id, { status: "REQUESTED", returnNumber: created.id });
+      return { request: created, duplicate: false };
     });
   }
 
@@ -2817,10 +3572,14 @@ export class PrismaPersistence {
         id: true,
         orderId: true,
         reason: true,
+        reasonCode: true,
+        reasonLabel: true,
         status: true,
         notes: true,
         createdAt: true,
         updatedAt: true,
+        exchange: true,
+        refund: { select: { status: true, amount: true, createdAt: true } },
         items: {
           select: {
             id: true,
@@ -2840,11 +3599,15 @@ export class PrismaPersistence {
     status: "APPROVED" | "REJECTED" | "RECEIVED",
     notes?: string,
     actorId?: string,
+    replacementShippingCostMinor?: number,
   ) {
+    const target = await this.db.returnRequest.findUnique({ where: { id }, select: { orderId: true } });
+    if (!target) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
     return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${target.orderId} FOR UPDATE`;
       const current = await tx.returnRequest.findUnique({
         where: { id },
-        include: { order: { select: { status: true } } },
+        include: { order: { select: { status: true, userId: true, addressSnapshot: true } }, exchange: true },
       });
       if (!current)
         throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
@@ -2872,6 +3635,10 @@ export class PrismaPersistence {
         : status === "APPROVED"
           ? "RETURN_APPROVED"
           : "DELIVERED";
+      if (current.exchange && current.exchange.status !== "CANCELLED") {
+        if (status === "APPROVED") assertAdminReturnOrder({ userId: current.order.userId, snapshot: current.order.addressSnapshot });
+        await decideExchange(tx, current.exchange, status, replacementShippingCostMinor);
+      }
       const changed = await tx.returnRequest.updateMany({
         where: { id, status: expectedReturnStatus },
         data: { status, notes },
@@ -2912,6 +3679,10 @@ export class PrismaPersistence {
           after: { status, orderStatus: nextOrderStatus, notesPresent: Boolean(notes) },
         },
       });
+      const template = status === "RECEIVED" ? "return.received" : status === "APPROVED" ? "return.approved" : "return.rejected";
+      const customerNote: Record<string, string> = status === "APPROVED" ? { instructions: notes || "Contact customer care for return instructions before sending the items." }
+        : status === "REJECTED" ? { reason: notes || "Contact customer care to review this decision." } : {};
+      await queueOrderLifecycleEmail(tx, current.orderId, template, id, { status, returnNumber: id, ...customerNote });
       return tx.returnRequest.findUnique({ where: { id } });
     });
   }
@@ -2975,7 +3746,7 @@ export class PrismaPersistence {
         providerReference: payment.externalId,
         transactionId: payment.gatewayTransactionId,
         refundedAmount: refunds
-          .filter((refund) => refund.status !== "FAILED")
+          .filter((refund) => refund.status === "SUCCEEDED")
           .reduce((sum, refund) => sum + refund.amount, 0),
         refunds,
         events: payment.transactions.map((transaction) => {
@@ -3093,16 +3864,26 @@ export class PrismaPersistence {
     amount: number,
     idempotencyKey: string,
   ) {
-    return this.db.payment.create({
-      data: {
-        orderId,
-        provider,
-        externalId,
-        status: "CREATED",
-        amount,
-        currency: "INR",
-        idempotencyKey,
-      },
+    return this.db.$transaction(async tx => {
+      const [order] = await tx.$queryRaw<Array<{ status: OrderStatus }>>`SELECT status FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      if (order?.status !== "PAYMENT_PENDING") throw new AppError(409, "STALE_ORDER_STATE", "The order no longer accepts payment");
+      const persistedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { idempotencyKey: true } });
+      if (idempotencyKey === `pay:${persistedOrder.idempotencyKey.split(".")[0]}`) {
+        const recovered = await tx.payment.updateMany({
+          where: { orderId, idempotencyKey: `pay:${persistedOrder.idempotencyKey}`, externalId: null, status: "CREATED" },
+          data: { externalId },
+        });
+        if (recovered.count) {
+          return tx.payment.findUniqueOrThrow({ where: { idempotencyKey: `pay:${persistedOrder.idempotencyKey}` } });
+        }
+        const existing = await tx.payment.findFirst({ where: { orderId, provider, externalId } });
+        if (existing) return existing;
+      }
+      return tx.payment.upsert({
+        where: { idempotencyKey },
+        update: {},
+        create: { orderId, provider, externalId, status: "CREATED", amount, currency: "INR", idempotencyKey },
+      });
     });
   }
 
@@ -3117,7 +3898,10 @@ export class PrismaPersistence {
       errorDescription?: string;
     },
   ) {
+    const target = await this.db.payment.findUnique({ where: { id: paymentId }, select: { orderId: true } });
+    if (!target) throw new AppError(404, "PAYMENT_NOT_FOUND", "Payment was not found");
     return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${target.orderId} FOR UPDATE`;
       await tx.$queryRaw`SELECT \`id\` FROM \`Payment\` WHERE \`id\` = ${paymentId} FOR UPDATE`;
       const payment = await tx.payment.findUnique({
         where: { id: paymentId },
@@ -3166,13 +3950,12 @@ export class PrismaPersistence {
         const changed = await tx.order.updateMany({ where: { id: payment.orderId, status: "PAYMENT_PENDING" }, data: { status: "PAID" } });
         if (changed.count !== 1) throw new AppError(409, "STALE_ORDER_STATE", "Order changed during payment verification");
         for (const item of items) {
+          const inventory = await tx.inventory.findUnique({ where: { variantId: item.variantId }, select: { id: true } });
+          if (!inventory) throw new AppError(409, "INVENTORY_NOT_FOUND", `Inventory is missing for ${item.sku}`);
           const count = await tx.$executeRaw`UPDATE \`Inventory\` SET \`onHand\` = \`onHand\` - ${item.quantity}, \`reserved\` = \`reserved\` - ${item.quantity}, \`version\` = \`version\` + 1 WHERE \`variantId\` = ${item.variantId} AND \`onHand\` >= ${item.quantity} AND \`reserved\` >= ${item.quantity}`;
           if (count !== 1) throw new AppError(409, "INVENTORY_CONFLICT", "Reserved inventory could not be committed");
+          await tx.inventoryMovement.create({ data: { inventoryId: inventory.id, referenceId: payment.orderId, quantity: -item.quantity, reason: "ORDER_COMMITTED" } });
         }
-        await tx.order.update({
-          where: { id: payment.orderId },
-          data: { status: "PAID" },
-        });
         await tx.orderHistory.create({
           data: {
             orderId: payment.orderId,
@@ -3184,12 +3967,31 @@ export class PrismaPersistence {
         });
       }
       if (status.status === "CAPTURED") await queueOrderConfirmation(tx, payment.orderId);
+      if (status.status === "FAILED") await queueOrderLifecycleEmail(tx, payment.orderId, "payment.failed", payment.id, { status: "FAILED" });
       return {
         paymentId: payment.id,
         orderNumber: payment.order.number,
         ...status,
       };
     });
+  }
+
+  private async reconcileRefundOrderStatus(tx: Prisma.TransactionClient, input: { paymentId: string; orderId: string; paymentStatus: string; refundId: string; returnRequestId?: string | null; actorId?: string; failed?: boolean }) {
+    const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { status: true } });
+    if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+    const returnedFlow = Boolean(input.returnRequestId) || Boolean(await tx.refund.findFirst({ where: { paymentId: input.paymentId, returnRequestId: { not: null } }, select: { id: true } }));
+    if (!returnedFlow) return;
+    if (!["RETURNED", "REFUND_PENDING", "REFUNDED"].includes(order.status)) {
+      if (input.returnRequestId) throw new AppError(409, "STALE_ORDER_STATE", "Order state changed before refund completion");
+      return;
+    }
+    const pending = await tx.refund.count({ where: { paymentId: input.paymentId, status: "PENDING" } });
+    const next = pending > 0 ? "REFUND_PENDING" : input.paymentStatus === "REFUNDED" ? "REFUNDED" : "RETURNED";
+    if (order.status === next) return;
+    const changed = await tx.order.updateMany({ where: { id: input.orderId, status: order.status }, data: { status: next } });
+    if (changed.count !== 1) throw new AppError(409, "STALE_ORDER_STATE", "Order state changed before refund completion");
+    await tx.orderHistory.create({ data: { orderId: input.orderId, fromStatus: order.status, toStatus: next, actorId: input.actorId, source: "REFUND",
+      metadata: { refundId: input.refundId, ...(input.returnRequestId ? { returnRequestId: input.returnRequestId } : {}), ...(input.failed ? { result: "FAILED" } : {}) } } });
   }
 
   async beginRefund(
@@ -3199,24 +4001,32 @@ export class PrismaPersistence {
     reason: string,
     actorId?: string,
     requestedReturnId?: string,
+    approvalId?: string,
   ) {
-    if (!Number.isFinite(amount) || amount <= 0)
-      throw new AppError(
-        422,
-        "REFUND_AMOUNT_INVALID",
-        "Refund amount must be a finite positive number",
-      );
+    const amountMinor = requireRefundAmount(amount);
+    amount = amountMinor / 100;
     return this.db.$transaction(
       async (tx) => {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+        if (!locked.length) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+        const assertNoDispatchForFullRefund = async (remainingMinor: number) => {
+          if (amountMinor !== remainingMinor) return;
+          const dispatch = await tx.shipment.findFirst({ where: { orderId, status: "AWAITING_AWB" }, select: { id: true } });
+          if (dispatch) throw new AppError(409, "ORDER_DISPATCH_IN_PROGRESS", "Resolve the open courier dispatch before submitting a full refund.");
+          const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+          if (["PACKED", "SHIPPED"].includes(order.status) && await tx.shipment.findFirst({ where: splitShipmentWhere(orderId), select: { id: true } }))
+            throw new AppError(409, "ORDER_DISPATCH_IN_PROGRESS", "Complete parcel fulfilment before submitting a full refund.");
+        };
         const resolveReceivedReturn = async (preferredId?: string | null) => {
           const selectedId = preferredId || requestedReturnId;
           const request = selectedId
-            ? await tx.returnRequest.findUnique({ where: { id: selectedId } })
+            ? await tx.returnRequest.findUnique({ where: { id: selectedId }, include: { exchange: { select: { status: true } } } })
             : await tx.returnRequest.findFirst({
                 where: {
                   orderId,
                   status: { in: ["APPROVED", "RECEIVED"] },
                 },
+                include: { exchange: { select: { status: true } } },
                 orderBy: { updatedAt: "desc" },
               });
           if (selectedId && !request)
@@ -3234,6 +4044,11 @@ export class PrismaPersistence {
               "RETURN_NOT_RECEIVED",
               "The selected return is not received and ready for refund",
             );
+          assertReturnNotExchange(request?.exchange);
+          if (!request && !selectedId) {
+            const exchange = await tx.returnExchange.findFirst({ where: { request: { orderId }, status: { in: ["REQUESTED", "APPROVED", "RECEIVED", "DISPATCHED", "DELIVERED"] } }, select: { status: true } });
+            if (exchange) throw new AppError(409, "EXCHANGE_RETURN_REQUIRED", "Select a separate received refund return for this order with a replacement");
+          }
           return request?.status === "RECEIVED" ? request.id : undefined;
         };
         const markReturnRefundPending = async (returnRequestId?: string) => {
@@ -3310,6 +4125,7 @@ export class PrismaPersistence {
               provider: existingPayment.provider,
               externalId: existingPayment.externalId,
             };
+          if (existing.status === "FAILED") await assertRefundApproval(tx, orderId, amountMinor, reason, requestedReturnId, approvalId);
           if (existing.status === "PENDING") {
             if (!existingPayment.externalId)
               throw new AppError(
@@ -3358,15 +4174,16 @@ export class PrismaPersistence {
             _sum: { amount: true },
           });
           if (
-            amount >
-            Number(existingPayment.amount) -
-              Number(committed._sum.amount || 0)
+            amountMinor >
+            refundMinorUnits(Number(existingPayment.amount)) -
+              refundMinorUnits(Number(committed._sum.amount || 0))
           )
             throw new AppError(
               422,
               "REFUND_AMOUNT_INVALID",
               "Refund exceeds the remaining captured amount",
             );
+          await assertNoDispatchForFullRefund(refundMinorUnits(Number(existingPayment.amount)) - refundMinorUnits(Number(committed._sum.amount || 0)));
           const returnRequestId = await resolveReceivedReturn(
             existing.returnRequestId,
           );
@@ -3423,14 +4240,16 @@ export class PrismaPersistence {
           );
         const committed = payment.refunds
           .filter((refund) => ["PENDING", "SUCCEEDED"].includes(refund.status))
-          .reduce((sum, refund) => sum + Number(refund.amount), 0);
-        if (amount > Number(payment.amount) - committed)
+          .reduce((sum, refund) => sum + refundMinorUnits(Number(refund.amount)), 0);
+        if (amountMinor > refundMinorUnits(Number(payment.amount)) - committed)
           throw new AppError(
             422,
             "REFUND_AMOUNT_INVALID",
             "Refund exceeds the remaining captured amount",
           );
+        await assertNoDispatchForFullRefund(refundMinorUnits(Number(payment.amount)) - committed);
         const returnRequestId = await resolveReceivedReturn();
+        await assertRefundApproval(tx, orderId, amountMinor, reason, returnRequestId, approvalId);
         const refund = await tx.refund.create({
           data: {
             paymentId: payment.id,
@@ -3455,7 +4274,13 @@ export class PrismaPersistence {
   }
 
   async completeRefund(id: string, externalId: string, actorId?: string) {
+    const target = await this.db.refund.findUnique({ where: { id }, select: { payment: { select: { orderId: true } } } });
+    if (!target) throw new AppError(404, "REFUND_NOT_FOUND", "Refund was not found");
     return this.db.$transaction(async (tx) => {
+      // Read refund/payment state only after acquiring the same order lock as
+      // reservations, failures and return decisions. Distinct confirmations
+      // must aggregate each other's committed success, not a stale snapshot.
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${target.payment.orderId} FOR UPDATE`;
       const existing = await tx.refund.findUnique({ where: { id } });
       if (!existing)
         throw new AppError(404, "REFUND_NOT_FOUND", "Refund was not found");
@@ -3469,12 +4294,14 @@ export class PrismaPersistence {
           "REFUND_REFERENCE_CONFLICT",
           "Refund was already completed with another provider reference",
         );
-      const changed =
-        existing.status === "SUCCEEDED"
-          ? { count: 0 }
-          : await tx.refund.updateMany({
+      if (existing.status === "SUCCEEDED") {
+        const payment = await tx.payment.findUniqueOrThrow({ where: { id: existing.paymentId } });
+        const total = await tx.refund.aggregate({ where: { paymentId: payment.id, status: "SUCCEEDED" }, _sum: { amount: true } });
+        return { refund: existing, paymentStatus: payment.status, refundedAmount: refundMinorUnits(Number(total._sum.amount || 0)) / 100 };
+      }
+      const changed = await tx.refund.updateMany({
               where: { id, status: { in: ["PENDING", "FAILED"] } },
-              data: { externalId, status: "SUCCEEDED" },
+              data: { externalId, status: "SUCCEEDED", completedAt: new Date() },
             });
       const refund = await tx.refund.findUnique({ where: { id } });
       if (!refund || refund.status !== "SUCCEEDED")
@@ -3492,9 +4319,12 @@ export class PrismaPersistence {
         where: { paymentId: payment.id, status: "SUCCEEDED" },
         _sum: { amount: true },
       });
-      const refundedAmount = Number(refunded._sum.amount || 0);
+      const refundedMinor = refundMinorUnits(Number(refunded._sum.amount || 0));
+      const refundedAmount = refundedMinor / 100;
+      if (changed.count === 1 && payment.provider === "gift_card")
+        await creditGiftCardRefund(tx, payment.orderId, refundMinorUnits(Number(refund.amount)), refundedMinor);
       const paymentStatus =
-        refundedAmount >= Number(payment.amount)
+        refundedMinor >= refundMinorUnits(Number(payment.amount))
           ? "REFUNDED"
           : "PARTIALLY_REFUNDED";
       await tx.payment.update({
@@ -3518,36 +4348,9 @@ export class PrismaPersistence {
               "Return state changed before refund completion",
             );
         }
-        const nextOrderStatus =
-          paymentStatus === "REFUNDED" ? "REFUNDED" : "RETURNED";
-        const changedOrder = await tx.order.updateMany({
-          where: { id: payment.orderId, status: "REFUND_PENDING" },
-          data: { status: nextOrderStatus },
-        });
-        if (changedOrder.count === 1)
-          await tx.orderHistory.create({
-            data: {
-              orderId: payment.orderId,
-              fromStatus: "REFUND_PENDING",
-              toStatus: nextOrderStatus,
-              actorId,
-              source: "REFUND",
-              metadata: { returnRequestId: refund.returnRequestId, refundId: id },
-            },
-          });
-        else {
-          const order = await tx.order.findUnique({
-            where: { id: payment.orderId },
-            select: { status: true },
-          });
-          if (order?.status !== nextOrderStatus)
-            throw new AppError(
-              409,
-              "STALE_ORDER_STATE",
-              "Order state changed before refund completion",
-            );
-        }
       }
+      await this.reconcileRefundOrderStatus(tx, { paymentId: payment.id, orderId: payment.orderId, paymentStatus, refundId: id, returnRequestId: refund.returnRequestId, actorId });
+      await markApprovedRefundExecuted(tx, payment.orderId, refund.idempotencyKey, actorId);
       if (changed.count === 1)
         await tx.auditLog.create({
           data: {
@@ -3564,12 +4367,35 @@ export class PrismaPersistence {
             },
           },
         });
+      await queueOrderLifecycleEmail(tx, payment.orderId, "refund.succeeded", id, { status: "SUCCEEDED", amount: Number(refund.amount), reference: externalId, refundMethod: "ONLINE" });
       return { refund, paymentStatus, refundedAmount };
     });
   }
 
+  async recordRefundSubmission(id: string, externalId: string, status: "PENDING" | "FAILED") {
+    const target = await this.db.refund.findUniqueOrThrow({ where: { id }, select: { payment: { select: { orderId: true } } } });
+    return this.db.$transaction(async tx => {
+      const { orderId } = target.payment;
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      const refund = await tx.refund.findUniqueOrThrow({ where: { id }, include: { payment: true } });
+      if (refund.externalId && refund.externalId !== externalId)
+        throw new AppError(409, "REFUND_REFERENCE_CONFLICT", "The refund has another provider reference");
+      if (refund.status !== "PENDING") return refund.status;
+      await tx.refund.update({ where: { id }, data: { externalId, status } });
+      if (status === "FAILED")
+        await this.reconcileRefundOrderStatus(tx, { paymentId: refund.paymentId, orderId, paymentStatus: refund.payment.status, refundId: id, returnRequestId: refund.returnRequestId, failed: true });
+      await queueOrderLifecycleEmail(tx, orderId, status === "PENDING" ? "refund.pending" : "refund.failed", id, {
+        status, amount: Number(refund.amount), reference: externalId, refundMethod: "ONLINE",
+      });
+      return status;
+    });
+  }
+
   async failRefund(id: string) {
+    const target = await this.db.refund.findUnique({ where: { id }, select: { payment: { select: { orderId: true } } } });
+    if (!target) return;
     await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${target.payment.orderId} FOR UPDATE`;
       const refund = await tx.refund.findUnique({
         where: { id },
         include: { payment: { select: { orderId: true } } },
@@ -3579,25 +4405,12 @@ export class PrismaPersistence {
         where: { id, status: "PENDING" },
         data: { status: "FAILED" },
       });
-      if (changed.count !== 1 || !refund.returnRequestId) return;
-      const restored = await tx.order.updateMany({
-        where: { id: refund.payment.orderId, status: "REFUND_PENDING" },
-        data: { status: "RETURNED" },
+      if (changed.count !== 1) return;
+      const payment = await tx.payment.findUniqueOrThrow({ where: { id: refund.paymentId } });
+      await this.reconcileRefundOrderStatus(tx, { paymentId: payment.id, orderId: payment.orderId, paymentStatus: payment.status, refundId: id, returnRequestId: refund.returnRequestId, failed: true });
+      if (refund.externalId) await queueOrderLifecycleEmail(tx, payment.orderId, "refund.failed", id, {
+        status: "FAILED", amount: Number(refund.amount), reference: refund.externalId, refundMethod: "ONLINE",
       });
-      if (restored.count === 1)
-        await tx.orderHistory.create({
-          data: {
-            orderId: refund.payment.orderId,
-            fromStatus: "REFUND_PENDING",
-            toStatus: "RETURNED",
-            source: "REFUND",
-            metadata: {
-              returnRequestId: refund.returnRequestId,
-              refundId: refund.id,
-              result: "FAILED",
-            },
-          },
-        });
     });
   }
 
@@ -3608,11 +4421,24 @@ export class PrismaPersistence {
     couponCode?: string,
     paymentExternalId?: string,
     notificationBusiness?: StorefrontConfig,
+    draftGuard?: DraftFinalizeGuard,
   ) {
     for (let attempt = 0; ; attempt++) {
       try {
-        await this.db.$transaction(
+        return await this.db.$transaction(
       async (tx) => {
+        if (draftGuard) {
+          await tx.$queryRaw`SELECT id FROM \`DraftOrder\` WHERE id = ${draftGuard.id} FOR UPDATE`;
+          const draft = await tx.draftOrder.findUnique({ where: { id: draftGuard.id }, select: { status: true, revision: true, placedOrderId: true } });
+          if (!draft) throw missingDraftOrder();
+          if (draft.status === "CONVERTED" && draft.placedOrderId) return { id: draft.placedOrderId, duplicate: true };
+          requireCurrentDraftOrder(draft, draftGuard.revision);
+        }
+        if (order.userId) {
+          // Serialize all new orders for this account, including regular orders
+          // and orders using a different first-order coupon.
+          await tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${order.userId} FOR UPDATE`;
+        }
         const scopedKey = /^([a-f0-9]{64})\.[a-f0-9]{64}$/.exec(order.idempotencyKey);
         if (scopedKey) {
           const prefix = scopedKey[1]!, lockKey = `checkout-lock:${prefix}`;
@@ -3632,13 +4458,25 @@ export class PrismaPersistence {
           where: { id: { in: order.lines.map(line => line.variantId) } },
           include: { product: true },
         });
+        const gst = order.invoiceSnapshot?.gst;
+        const gstPolicy = gst && await verifyGstRevision(tx, gst, order.userId);
         for (const line of order.lines) {
           const variant = variants.find(candidate => candidate.id === line.variantId);
-          if (!variant || !variant.active || variant.product.deletedAt || variant.product.status !== "ACTIVE")
+          if (!variant || !variant.active || (draftGuard ? variant.product.deletedAt || variant.product.status !== "ACTIVE" : !isStorefrontProduct(variant.product)))
             throw new AppError(409, "PRODUCT_UNAVAILABLE", "A product in your bag is no longer available");
           const currentTax = number(variant.price) * line.quantity * number(variant.product.taxRate) / 100;
-          if (Math.abs(number(variant.price) - line.unitPrice) > 0.001 || Math.abs(currentTax - line.tax) > 0.001)
+          const currentGst = gstPolicy && productGst(gstPolicy, { hsnCode: variant.product.hsnCode, taxRate: number(variant.product.taxRate) });
+          const expectedGst = gst?.lines.find(candidate => candidate.variantId === line.variantId && candidate.quantity === line.quantity);
+          const invalidTax = currentGst
+            ? !expectedGst || expectedGst.variantId !== line.variantId || currentGst.rate !== expectedGst.sourceRate || currentGst.hsn !== expectedGst.hsn || currentGst.category !== expectedGst.category
+            : Math.abs(currentTax - line.tax) > 0.001;
+          if (Math.abs(number(variant.price) - line.unitPrice) > 0.001 || invalidTax)
             throw new AppError(409, "CHECKOUT_PRICE_CHANGED", "Product pricing has changed. Review the updated total before placing your order.");
+        }
+        if (couponCode) {
+          // Serialize orders using the same code and hold its pricing rules steady
+          // through the durable eligibility and usage checks.
+          await tx.$queryRaw`SELECT id FROM \`Coupon\` WHERE code = ${couponCode.trim().toUpperCase()} FOR UPDATE`;
         }
         const coupon = couponCode
           ? await tx.coupon.findUnique({
@@ -3647,18 +4485,21 @@ export class PrismaPersistence {
           : null;
         if (couponCode && !coupon)
           throw new AppError(422, "COUPON_NOT_APPLICABLE", "Coupon is no longer available");
+        const automatic = order.invoiceSnapshot?.discounts;
+        const discountLines = order.lines.map(line => ({ productId: variants.find(item => item.id === line.variantId)?.productId || "",
+          unitPrice: line.unitPrice, quantity: line.quantity }));
+        const evaluatedCoupon = coupon ? await evaluateCoupon(tx, toStoredCoupon(coupon, 0), discountLines) : undefined;
+        if (!draftGuard && automatic?.automaticShippingBasis !== undefined) {
+          await verifyAutomaticDiscount(tx, discountLines, evaluatedCoupon, automatic.automaticShippingBasis, automatic.automatic ?? null);
+        }
         if (coupon) {
-          const variants = await tx.productVariant.findMany({ where: { id: { in: order.lines.map(line => line.variantId) } }, select: { id: true, productId: true } });
-          const productByVariant = new Map(variants.map(variant => [variant.id, variant.productId]));
-          const benefit = couponBenefit({
-            code: coupon.code, type: coupon.type, value: number(coupon.value), minimumSpend: number(coupon.minimumSpend),
-            maximumDiscount: coupon.maximumDiscount === null ? undefined : number(coupon.maximumDiscount),
-            startsAt: coupon.startsAt.getTime(), endsAt: coupon.endsAt.getTime(), enabled: coupon.enabled, used: 0,
-            appliesTo: coupon.appliesTo === "SELECTED_PRODUCTS" ? "SELECTED_PRODUCTS" : "ALL_PRODUCTS",
-            productIds: Array.isArray(coupon.productIds) ? coupon.productIds.filter((id): id is string => typeof id === "string") : [],
-          }, order.lines.map(line => ({ productId: productByVariant.get(line.variantId) || "", unitPrice: line.unitPrice, quantity: line.quantity })));
+          const rule = toStoredCoupon(coupon, 0);
+          await assertPersistedCouponCustomer(tx, rule, order.userId);
+          const benefit = evaluatedCoupon!;
           if (Math.abs(benefit.discount - (order.invoiceSnapshot?.discounts?.coupon ?? order.discount)) > 0.001 ||
-              (order.invoiceSnapshot?.discounts?.couponFreeShipping !== undefined && benefit.freeShipping !== order.invoiceSnapshot.discounts.couponFreeShipping))
+              (order.invoiceSnapshot?.discounts?.couponFreeShipping !== undefined && benefit.freeShipping !== order.invoiceSnapshot.discounts.couponFreeShipping) ||
+              (order.invoiceSnapshot?.discounts?.couponCombinesWithOnlineOffer !== undefined && order.invoiceSnapshot.discounts.couponCombinesWithOnlineOffer !== rule.combinesWithOnlineOffer) ||
+              (!rule.combinesWithOnlineOffer && (order.invoiceSnapshot?.discounts?.onlinePayment ?? 0) > 0))
             throw new AppError(409, "CHECKOUT_PRICE_CHANGED", "Coupon eligibility changed. Review the updated total before placing your order.");
           const usage = await tx.order.count({
             where: { couponId: coupon.id },
@@ -3727,6 +4568,7 @@ export class PrismaPersistence {
                 sku: line.sku,
                 attributes: {},
                 unitPrice: line.unitPrice,
+                unitCostSnapshot: variants.find(variant => variant.id === line.variantId)?.unitCost ?? null,
                 quantity: line.quantity,
                 tax: line.tax,
               })),
@@ -3734,7 +4576,8 @@ export class PrismaPersistence {
             history: {
               create: {
                 toStatus: order.status as OrderStatus,
-                source: "CHECKOUT",
+                source: draftGuard ? "ADMIN_DRAFT" : "CHECKOUT",
+                actorId: draftGuard?.actorId,
               },
             },
             payments:
@@ -3743,20 +4586,33 @@ export class PrismaPersistence {
                 : {
                     create: {
                       provider,
-                      status: "CREATED",
+                      status: provider === "gift_card" ? "CAPTURED" : "CREATED",
                       amount: order.total,
                       currency: "INR",
-                      externalId: paymentExternalId,
+                      externalId: provider === "gift_card" ? `gift:${order.id}` : paymentExternalId,
+                      verifiedAt: provider === "gift_card" ? new Date() : undefined,
                       idempotencyKey: `pay:${order.idempotencyKey}`,
                     },
                   },
           },
         });
-        if (provider === "cod") await queueOrderConfirmation(tx, order.id);
+        if (provider === "gift_card") {
+          const gift = order.invoiceSnapshot?.giftCard;
+          if (!order.userId || !gift || gift.amountMinor !== Math.round(order.total * 100))
+            throw new AppError(422, "GIFT_CARD_REQUIRED", "Checkout is missing a valid gift card amount.");
+          await debitGiftCard(tx, order.id, order.userId, gift.id, gift.amountMinor);
+        }
+        if (provider === "cod" || provider === "gift_card") await queueOrderConfirmation(tx, order.id);
+        else if (order.payment?.status === "FAILED") await queueOrderLifecycleEmail(tx, order.id, "payment.failed", order.id, { status: "FAILED" });
+        if (draftGuard) {
+          const revision = draftGuard.revision + 1;
+          await tx.draftOrder.update({ where: { id: draftGuard.id }, data: { status: "CONVERTED", revision, payload: Prisma.DbNull, placedOrderId: order.id } });
+          await tx.auditLog.create({ data: draftAudit(draftGuard.id, draftGuard.actorId, "converted", revision, order.id) });
+        }
+        return { id: order.id, duplicate: false };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
-        return;
       } catch (error) {
         if (attempt >= 2 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
       }
@@ -3837,7 +4693,7 @@ export class PrismaPersistence {
 type PersistentCustomerRow = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   mobile: string | null;
   tags: string[];
   marketingConsent: boolean;
@@ -3852,89 +4708,78 @@ type PersistentCustomerRow = {
   lastOrderAt: Date | null;
   lastPaidOrderAt: Date | null;
   spendByCurrency: Prisma.JsonValue;
+  abandonedCart: number | bigint | boolean;
 };
 
-const customerMetricsSql = Prisma.sql`
-  SELECT
-    u.\`id\`,
-    u.\`name\`,
-    u.\`email\`,
-    u.\`mobile\`,
-    u.\`tags\`,
-    u.\`marketingConsent\`,
-    u.\`marketingConsentUpdatedAt\`,
-    u.\`disabledAt\`,
-    u.\`createdAt\`,
-    u.\`updatedAt\`,
-    COUNT(o.\`id\`) AS \`orderCount\`,
-    COUNT(CASE WHEN o.\`status\` IN (
-        'PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'SHIPPED',
-        'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED',
-        'RETURN_APPROVED', 'RETURNED', 'REFUND_PENDING'
-      ) THEN o.\`id\` END) AS \`paidOrderCount\`,
-    COUNT(CASE WHEN o.\`currency\` = 'INR' AND o.\`status\` IN (
-        'PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'SHIPPED',
-        'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED',
-        'RETURN_APPROVED', 'RETURNED', 'REFUND_PENDING'
-      ) THEN o.\`id\` END) AS \`inrPaidOrderCount\`,
-    COALESCE(SUM(
-      CASE WHEN o.\`currency\` = 'INR' AND o.\`status\` IN (
-        'PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'SHIPPED',
-        'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED',
-        'RETURN_APPROVED', 'RETURNED', 'REFUND_PENDING'
-      ) THEN GREATEST(
-        o.\`total\` - COALESCE((
-          SELECT SUM(r.\`amount\`)
-          FROM \`Refund\` r
-          INNER JOIN \`Payment\` p ON p.\`id\` = r.\`paymentId\`
-          WHERE p.\`orderId\` = o.\`id\` AND r.\`status\` = 'SUCCEEDED'
-        ), 0),
-        0
-      ) ELSE 0 END
-    ), 0) AS \`totalSpent\`,
-    MAX(o.\`createdAt\`) AS \`lastOrderAt\`,
-    MAX(CASE WHEN o.\`status\` IN (
-        'PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'SHIPPED',
-        'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED',
-        'RETURN_APPROVED', 'RETURNED', 'REFUND_PENDING'
-      ) THEN o.\`createdAt\` END) AS \`lastPaidOrderAt\`
-    ,COALESCE(MAX(currency_metrics.\`spendByCurrency\`), '[]') AS \`spendByCurrency\`
-  FROM \`User\` u
-  LEFT JOIN \`Order\` o ON o.\`userId\` = u.\`id\`
-  -- Aggregate before joining: a derived table cannot reference outer u.id on
-  -- MariaDB, even though newer MySQL releases permit that correlated query.
+const customerFundingSql = Prisma.sql`
+  SELECT o.id, o.userId, o.currency, o.createdAt,
+    CASE WHEN COALESCE(payments.captureCount, 0) > 0
+          AND payments.captureCount = payments.uniqueCaptures
+          AND payments.captured = o.total AND payments.refunds BETWEEN 0 AND o.total
+          AND (o.status <> 'REFUNDED' OR payments.refunds = o.total)
+        THEN o.total - payments.refunds
+        WHEN o.status IN ('DELIVERED', 'RETURN_REQUESTED', 'RETURN_APPROVED', 'RETURNED', 'REFUND_PENDING', 'REFUNDED')
+          AND JSON_UNQUOTE(JSON_EXTRACT(o.addressSnapshot, '$.paymentMethod')) = 'cod'
+          AND NOT EXISTS (SELECT 1 FROM Payment p0 WHERE p0.orderId = o.id)
+          AND EXISTS (SELECT 1 FROM OrderHistory oh WHERE oh.orderId = o.id
+             AND oh.toStatus = 'DELIVERED' AND oh.fromStatus IN ('SHIPPED','OUT_FOR_DELIVERY'))
+          AND (o.status <> 'REFUNDED' OR CAST(JSON_EXTRACT(o.addressSnapshot, '$.manualReimbursement.amount') AS DECIMAL(12,2)) = o.total)
+        THEN GREATEST(0, o.total - COALESCE(CAST(JSON_EXTRACT(o.addressSnapshot, '$.manualReimbursement.amount') AS DECIMAL(12,2)), 0))
+        ELSE NULL END AS net
+  FROM \`Order\` o
   LEFT JOIN (
-    SELECT spend.\`userId\`, JSON_ARRAYAGG(JSON_OBJECT(
-      'currency', spend.currency,
-      'totalSpent', spend.\`totalSpent\`,
-      'paidOrderCount', spend.\`paidOrderCount\`,
-      'averageOrderValue', CASE WHEN spend.\`paidOrderCount\` > 0
-        THEN ROUND(spend.\`totalSpent\` / spend.\`paidOrderCount\`, 2) ELSE 0 END
-    )) AS \`spendByCurrency\`
-    FROM (
-      SELECT o2.\`userId\`, o2.\`currency\` AS currency,
-        SUM(GREATEST(o2.\`total\` - COALESCE((
-          SELECT SUM(r2.\`amount\`) FROM \`Refund\` r2
-          INNER JOIN \`Payment\` p2 ON p2.\`id\` = r2.\`paymentId\`
-          WHERE p2.\`orderId\` = o2.\`id\` AND r2.\`status\` = 'SUCCEEDED'
-        ), 0), 0)) AS \`totalSpent\`, COUNT(*) AS \`paidOrderCount\`
-      FROM \`Order\` o2
-      WHERE o2.\`userId\` IS NOT NULL AND o2.\`status\` IN (
-        'PAID', 'CONFIRMED', 'PROCESSING', 'PACKED', 'SHIPPED',
-        'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURN_REQUESTED',
-        'RETURN_APPROVED', 'RETURNED', 'REFUND_PENDING'
-      )
-      GROUP BY o2.\`userId\`, o2.\`currency\`
-    ) spend GROUP BY spend.\`userId\`
-  ) currency_metrics ON currency_metrics.\`userId\` = u.\`id\`
-  WHERE u.\`role\` = 'CUSTOMER'
-  GROUP BY u.\`id\`
+    SELECT p.orderId, p.currency, COUNT(*) AS captureCount,
+      COUNT(DISTINCT p.provider, p.gatewayTransactionId) AS uniqueCaptures,
+      SUM(p.amount) AS captured, SUM(COALESCE(r.total, 0)) AS refunds
+    FROM Payment p
+    LEFT JOIN (SELECT paymentId, SUM(amount) AS total FROM Refund WHERE status = 'SUCCEEDED' GROUP BY paymentId) r ON r.paymentId = p.id
+    WHERE p.status IN ('CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+      AND p.verifiedAt IS NOT NULL AND TRIM(p.gatewayTransactionId) <> ''
+    GROUP BY p.orderId, p.currency
+  ) payments ON payments.orderId = o.id AND payments.currency = o.currency
+  WHERE o.userId IS NOT NULL AND o.status NOT IN ('FAILED', 'CANCELLED')
 `;
+
+const customerMetricsSql = Prisma.sql`
+  SELECT u.id, u.name, u.email, COALESCE(u.contactMobile, u.mobile) AS mobile, u.tags, u.marketingConsent,
+    u.marketingConsentUpdatedAt, u.disabledAt, u.createdAt, u.updatedAt,
+    COALESCE(order_totals.orderCount, 0) AS orderCount, order_totals.lastOrderAt,
+    COALESCE(spending.paidOrderCount, 0) AS paidOrderCount,
+    COALESCE(spending.inrPaidOrderCount, 0) AS inrPaidOrderCount,
+    COALESCE(spending.totalSpent, 0) AS totalSpent,
+    spending.lastPaidOrderAt, COALESCE(spending.spendByCurrency, '[]') AS spendByCurrency,
+    EXISTS(SELECT 1 FROM Cart cart
+      WHERE cart.userId = u.id AND cart.updatedAt BETWEEN NOW() - INTERVAL 30 DAY AND NOW() - INTERVAL 1 DAY
+        AND (cart.expiresAt IS NULL OR cart.expiresAt > NOW())
+        AND EXISTS (SELECT 1 FROM CartItem ci WHERE ci.cartId = cart.id AND ci.quantity > 0)
+        AND (order_totals.lastOrderAt IS NULL OR order_totals.lastOrderAt < cart.updatedAt)
+    ) AS abandonedCart
+  FROM User u
+  LEFT JOIN (
+    SELECT userId, COUNT(id) AS orderCount, MAX(createdAt) AS lastOrderAt FROM \`Order\`
+    WHERE userId IS NOT NULL GROUP BY userId
+  ) order_totals ON order_totals.userId = u.id
+  LEFT JOIN (
+    SELECT spend.userId, SUM(spend.paidOrderCount) AS paidOrderCount,
+      SUM(CASE WHEN spend.currency = 'INR' THEN spend.paidOrderCount ELSE 0 END) AS inrPaidOrderCount,
+      SUM(CASE WHEN spend.currency = 'INR' THEN spend.totalSpent ELSE 0 END) AS totalSpent,
+      MAX(spend.lastPaidOrderAt) AS lastPaidOrderAt,
+      JSON_ARRAYAGG(JSON_OBJECT('currency', spend.currency, 'totalSpent', spend.totalSpent,
+        'paidOrderCount', spend.paidOrderCount, 'averageOrderValue', ROUND(spend.totalSpent / spend.paidOrderCount, 2)
+      )) AS spendByCurrency
+    FROM (
+      SELECT f.userId, f.currency, COUNT(*) AS paidOrderCount, SUM(f.net) AS totalSpent, MAX(f.createdAt) AS lastPaidOrderAt
+      FROM funded_customer_orders f WHERE f.net IS NOT NULL GROUP BY f.userId, f.currency
+    ) spend GROUP BY spend.userId
+  ) spending ON spending.userId = u.id
+  WHERE u.role = 'CUSTOMER'
+`;
+const customerMetricsCte = Prisma.sql`funded_customer_orders AS (${customerFundingSql}), customer_metrics AS (${customerMetricsSql})`;
 
 function persistentCustomerDto(row: PersistentCustomerRow) {
   const totalSpent = number(row.totalSpent);
   const spendByCurrency = jsonArray(row.spendByCurrency);
-  const segments = [] as Array<"NEW" | "REPEAT" | "HIGH_VALUE" | "AT_RISK">;
+  const segments: NonNullable<AdminCustomerQuery["segment"]>[] = [];
   if (row.createdAt.getTime() >= Date.now() - 30 * 86_400_000)
     segments.push("NEW");
   if (row.paidOrderCount >= 2) segments.push("REPEAT");
@@ -3945,6 +4790,10 @@ function persistentCustomerDto(row: PersistentCustomerRow) {
     row.lastPaidOrderAt.getTime() < Date.now() - 90 * 86_400_000
   )
     segments.push("AT_RISK");
+  if (row.createdAt.getTime() < Date.now() - 90 * 86_400_000 &&
+      (!row.lastPaidOrderAt || row.lastPaidOrderAt.getTime() < Date.now() - 90 * 86_400_000))
+    segments.push("INACTIVE");
+  if (row.abandonedCart) segments.push("ABANDONED_CART");
   return {
     id: row.id,
     name: row.name,

@@ -18,15 +18,12 @@ export interface PaymentProvider {
   }): Promise<{ refundId: string; status?: "PENDING" | "SUCCEEDED" | "FAILED" }>;
   lookup(externalOrderId:string):Promise<import("./payment-lifecycle.js").GatewayStatus>;
 }
+export type ShippingInput = { origin: string; destination: string; weightGrams: number; cod: boolean };
+export type ShippingRate = import("./delivery-service-contract.js").DeliveryRateExtras & {
+  service: string; label: string; amount: Money; etaDays: number; etaMinDays?: number;
+};
 export interface ShippingProvider {
-  rates(input: {
-    origin: string;
-    destination: string;
-    weightGrams: number;
-    cod: boolean;
-  }): Promise<
-    Array<{ service: string; label: string; amount: Money; etaDays: number; etaMinDays?: number }>
-  >;
+  rates(input: ShippingInput): Promise<ShippingRate[]>;
   createShipment(input: {
     orderId: string;
     service: string;

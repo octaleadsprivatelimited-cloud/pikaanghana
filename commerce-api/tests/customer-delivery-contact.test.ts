@@ -65,6 +65,21 @@ it.each([undefined, "", "1234567890", "987654321", "98765432100", "+19876543210"
   expect({ stock: variant.stock, reserved: variant.reserved, orders: store.orders.size }).toEqual(before);
 });
 
+it("preserves an explicit billing address separately from delivery through order placement", async () => {
+  const variant = store.listProducts()[0]!.variants[0]!;
+  const billingAddress = { line1: "3 Invoice Street", city: "Pune", state: "Maharashtra", postalCode: "411001", country: "IN" };
+  const placed = await request("/api/v1/checkout", { customerId: customer.id, body: {
+    lines: [{ variantId: variant.id, quantity: 1 }], postalCode: address.postalCode,
+    contact: { name: customer.name, email: customer.email, phone: "9876543210" },
+    shippingAddress: address, billingAddress, paymentProvider: "cod", acceptedTerms: "2026-12-07",
+  } });
+  expect(placed.status).toBe(201);
+  expect(store.orders.get(placed.body.data.order.id)?.invoiceSnapshot).toMatchObject({ shipping: { line1: address.line1, postalCode: address.postalCode }, billing: billingAddress });
+  const invoice = await fetch(`${base}/api/v1/orders/${placed.body.data.order.id}/invoice`, { headers: { authorization: `Bearer ${tokenFor(customer.id)}` } });
+  expect(invoice.headers.get("content-type")).toContain("application/pdf");
+  expect((await invoice.arrayBuffer()).byteLength).toBeGreaterThan(1_000);
+});
+
 describe.skipIf(process.env.RUN_DB_TESTS !== "1")("saved delivery phone in MySQL", () => {
   it("keeps legacy addresses and round-trips the new delivery phone column", async () => {
     const p = new PrismaPersistence();

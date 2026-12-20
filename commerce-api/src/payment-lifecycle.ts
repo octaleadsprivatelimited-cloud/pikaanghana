@@ -1,4 +1,24 @@
 import {z} from "zod";
+import { AppError } from "./errors.js";
+
+export function assertCancellationPayment(
+  payment: { provider?: string; status?: string; externalId?: string | null } | null | undefined,
+  closedReference?: string,
+) {
+  if (!payment || payment.status === "REFUNDED") return;
+  if (payment.provider === "gift_card") return;
+  if (["CAPTURED", "PARTIALLY_REFUNDED"].includes(payment.status || ""))
+    throw new AppError(409, "REFUND_BEFORE_CANCELLATION", "Complete the full payment refund before cancelling this order.");
+  if (payment.provider === "development" || payment.externalId?.startsWith("test_pay_")) return;
+  if (payment.provider === "manual_bank" && payment.status === "CREATED") return;
+  if (!closedReference || payment.externalId !== closedReference)
+    throw new AppError(409, "PAYMENT_SESSION_OPEN", "Confirm this payment session is closed with the payment provider before cancelling.");
+}
+
+export function assertFulfillablePayment(paymentStatus?: string) {
+  if (paymentStatus === "REFUNDED")
+    throw new AppError(409, "ORDER_PAYMENT_REFUNDED", "The order was fully refunded. Cancel the order if it has not been dispatched.");
+}
 const attemptToken=z.string().min(80).max(2000);
 export const paymentClientEventSchema=z.object({orderNumber:z.string().trim().min(3).max(40),providerOrderId:z.string().trim().min(3).max(200),attemptToken,type:z.enum(["CANCELLED","FAILED"]),gatewayPaymentId:z.string().trim().max(200).optional(),errorCode:z.string().trim().max(100).optional(),errorDescription:z.string().trim().max(300).optional()}).strict();
 export const paymentRetrySchema=z.object({orderNumber:z.string().trim().min(3).max(40),provider:z.string().trim().min(2).max(40),attemptToken}).strict();

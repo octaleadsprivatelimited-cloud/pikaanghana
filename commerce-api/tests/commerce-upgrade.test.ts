@@ -128,6 +128,7 @@ describe("complete commerce integration", () => {
     const checkout = await request(
       "/api/v1/checkout",
       {
+        acceptedTerms: "2026-12-07",
         lines: [{ variantId: variant.id, quantity: 1 }],
         postalCode: "500081",
         paymentProvider: "cashfree",

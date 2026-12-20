@@ -4,13 +4,8 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 const requireApi = createRequire(new URL('./commerce-api/package.json', import.meta.url));
-const serveStatic = requireApi('express').static(fileURLToPath(new URL('./.output/public/', import.meta.url)));
 import { prepareHostingerDatabase } from './commerce-api/dist/src/hostinger-startup.js';
-import { createApp } from './commerce-api/dist/src/app.js';
-import { storefrontProductDto } from './commerce-api/dist/src/admin-products.js';
-import { startNotificationWorker } from './commerce-api/dist/src/notification-worker.js';
 import { baseSecurityHeaders } from './commerce-api/dist/src/http-security.js';
-import { middleware } from './.output/server/index.mjs';
 
 const origin = new URL(process.env.APP_URL || 'http://localhost:5190').origin;
 process.env.CORS_ORIGINS ||= origin;
@@ -59,13 +54,43 @@ const server = createServer(async (req, res) => {
 // Hostinger expects listen() within three seconds. Bind before migrations, but
 // keep every route unavailable until persistent storage and the app are ready.
 const port = Number(process.env.PORT || '4020');
-server.listen(port, '0.0.0.0', () => console.log(`Storefront and API listening on port ${port}; initializing database.`));
+await new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(port, '0.0.0.0', () => {
+    server.removeListener('error', reject);
+    console.log(`Storefront and API listening on port ${port}; initializing database.`);
+    resolve();
+  });
+});
 await prepareHostingerDatabase();
-const { app, config, store, persistence, readStorefront } = await createApp();
+const [{ createApp }, { loadGst }, { storefrontProductDetailDto, storefrontProductDto }, { isStorefrontProduct }, { productRelationshipIds }, { startNotificationWorker }, { middleware }] = await Promise.all([
+  import('./commerce-api/dist/src/app.js'),
+  import('./commerce-api/dist/src/gst.js'),
+  import('./commerce-api/dist/src/admin-products.js'),
+  import('./commerce-api/dist/src/catalog-publication.js'),
+  import('./commerce-api/dist/src/product-presentation.js'),
+  import('./commerce-api/dist/src/notification-worker.js'),
+  import('./.output/server/index.mjs'),
+]);
+const serveStatic = requireApi('express').static(fileURLToPath(new URL('./.output/public/', import.meta.url)));
+const { app, config, store, persistence, readStorefront, readContentPage, readCollections, readStoreTheme } = await createApp();
 globalThis[Symbol.for('pikaanghana.publicStorefrontReader')] = readStorefront;
+globalThis[Symbol.for('pikaanghana.publicContentPageReader')] = readContentPage;
+globalThis[Symbol.for('pikaanghana.publicCollectionsReader')] = readCollections;
+globalThis[Symbol.for('pikaanghana.publicStoreThemeReader')] = readStoreTheme;
 globalThis[Symbol.for('pikaanghana.publicCatalogReader')] = async () => {
   const products = persistence ? await persistence.readStorefrontProducts() : store.listProducts();
-  return products.filter(product => product.status === 'ACTIVE').map(storefrontProductDto);
+  const { policy } = await loadGst(persistence?.db, new URL(origin).hostname);
+  return products.filter(product => isStorefrontProduct(product)).map(product => storefrontProductDto(product, policy));
+};
+globalThis[Symbol.for('pikaanghana.publicProductReader')] = async (key) => {
+  const products = persistence ? null : store.listProducts().filter(product => isStorefrontProduct(product));
+  const product = persistence ? await persistence.readStorefrontProduct(key) : products.find(item => item.id === key || item.slug === key);
+  if (!product) return null;
+  const ids = productRelationshipIds(product.presentation);
+  const visible = ids.length ? (persistence ? await persistence.readStorefrontProducts(ids) : products.filter(item => ids.includes(item.id))) : [];
+  const { policy } = await loadGst(persistence?.db, new URL(origin).hostname);
+  return storefrontProductDetailDto(product, new Set(visible.map(item => item.id)), policy);
 };
 const stopNotifications = persistence && config.NODE_ENV === 'production'
   ? startNotificationWorker({ db: persistence.db, config }) : async () => {};

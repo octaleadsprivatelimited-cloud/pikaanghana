@@ -1,1 +1,1 @@
-export { additionalAnnouncement, deliveryAnnouncement, deliveryEstimate, freeDeliveryQualifies } from "../../commerce-api/src/delivery-policy";
+export { additionalAnnouncement, deliveryAnnouncement, deliveryEstimate, freeDeliveryQualifies, hasManualDeliveryZones } from "../../commerce-api/src/delivery-policy";

@@ -152,7 +152,7 @@ describe("browser customer session recovery", () => {
     expect(fetcher.mock.calls).toHaveLength(2);
   });
 
-  it("signals expired account sessions for portal reauthentication, while Google errors stay on the login form", async () => {
+  it.each(["google", "mobile"])("signals expired account sessions while %s sign-in errors stay on the login form", async provider => {
     sessionStorage.setItem(tokenKey, "expired");
     const fetcher = vi.fn(async () => response(null, 401));
     vi.stubGlobal("fetch", fetcher);
@@ -164,7 +164,7 @@ describe("browser customer session recovery", () => {
     expect(expired).toHaveBeenCalled();
     expired.mockClear();
     fetcher.mockClear();
-    await expect(commerceApi("/api/v1/auth/google", { method: "POST", body: "{}" })).rejects.toMatchObject({ status: 401 });
+    await expect(commerceApi(`/api/v1/auth/${provider}`, { method: "POST", body: "{}" })).rejects.toMatchObject({ status: 401 });
     expect(fetcher.mock.calls).toHaveLength(1);
     expect(expired).not.toHaveBeenCalled();
   });
@@ -191,7 +191,7 @@ describe("browser customer session recovery", () => {
     expect(request.mock.calls[0]![0]).toContain("commerce-session:");
   });
 
-  it.each(["/api/v1/auth/google", "/api/v1/auth/logout"])("waits for older refresh responses before %s replaces the cookie", async (path) => {
+  it.each(["/api/v1/auth/google", "/api/v1/auth/mobile", "/api/v1/auth/logout"])("waits for older refresh responses before %s replaces the cookie", async (path) => {
     sessionStorage.setItem(tokenKey, "expired");
     const pending = deferred<Response>();
     const fetcher = vi.fn(async (url: string, init: RequestInit) => {

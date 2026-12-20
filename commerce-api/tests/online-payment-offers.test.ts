@@ -18,7 +18,7 @@ async function call(path: string, method = "GET", body?: unknown, authenticated 
 }
 const setPolicy = (patch = {}) => call("/api/v1/admin/storefront-config", "PUT", { ...defaultStorefrontConfig, manualDeliveryEnabled: true, ...patch }, true);
 const quoteInput = (paymentProvider = "cashfree", extra = {}) => ({ lines: [{ variantId, quantity: 1 }], postalCode: "500081", paymentProvider, ...extra });
-const checkoutInput = (expectedTotal?: number) => ({ ...quoteInput(), expectedTotal, contact: { name: "Offer fixture", email: "offer@example.com", phone: "9876543210" }, shippingAddress: { line1: "Fixture Street", city: "Hyderabad", state: "Telangana", country: "IN" } });
+const checkoutInput = (expectedTotal?: number) => ({ acceptedTerms: "2026-12-07", ...quoteInput(), expectedTotal, contact: { name: "Offer fixture", email: "offer@example.com", phone: "9876543210" }, shippingAddress: { line1: "Fixture Street", city: "Hyderabad", state: "Telangana", country: "IN" } });
 function configureCashfree(environment = "LIVE") {
   store.integrations.set("offer-cashfree", { id: "offer-cashfree", kind: "PAYMENT", provider: "cashfree", enabled: true, priority: 1, environment, encryptedCredentials: new SecretVault(config.INTEGRATION_ENCRYPTION_KEY).encrypt({ clientId: "fixture-app", clientSecret: "fixture-secret" }), publicConfig: {}, updatedAt: new Date().toISOString() });
 }
@@ -51,6 +51,21 @@ it("applies percentage online discounts after coupons and never discounts COD, t
   expect(online.status).toBe(200); expect(online.body.data).toMatchObject({ couponDiscount: 50, onlinePaymentDiscount: 45, discount: 95, subtotal: 500, tax: 25, shipping: 59, total: 489 });
   expect((await call("/api/v1/checkout/quote", "POST", quoteInput("cod", { couponCode: "OFFER50" }))).body.data).toMatchObject({ couponDiscount: 50, onlinePaymentDiscount: 0, discount: 50, total: 534 });
   expect(gatewayRequest).not.toHaveBeenCalled();
+});
+it("excludes the online offer from coupon quotes, delivery rates and final pricing when combinations are disabled", async () => {
+  await setPolicy({ onlinePaymentDiscountEnabled: true, onlinePaymentDiscountValue: 10 });
+  store.coupons.set("EXCLUSIVE50", { code: "EXCLUSIVE50", type: "FIXED_AMOUNT", value: 50, minimumSpend: 0, startsAt: 0,
+    endsAt: Date.now() + 60000, used: 0, perUserLimit: 1, enabled: true, combinesWithOnlineOffer: false,
+  });
+  const online = await call("/api/v1/checkout/quote", "POST", quoteInput("cashfree", { couponCode: "EXCLUSIVE50" }));
+  expect(online.status).toBe(200);
+  expect(online.body.data).toMatchObject({ couponDiscount: 50, onlinePaymentDiscount: 0, total: 534, onlinePaymentOffer: null,
+    rates: [{ total: 534 }],
+  });
+  const placed = await call("/api/v1/checkout", "POST", { ...checkoutInput(534), couponCode: "EXCLUSIVE50" }, false, crypto.randomUUID());
+  expect(placed.status).toBe(201);
+  expect(placed.body.data.order).toMatchObject({ couponDiscount: 50, onlinePaymentDiscount: 0, total: 534 });
+  expect(JSON.parse(String(gatewayRequest.mock.calls[0]![1]?.body)).order_amount).toBe(534);
 });
 it("replaces fixed offers, caps them and removes the active offer when disabled or zero", async () => {
   await setPolicy({ onlinePaymentDiscountEnabled: true, onlinePaymentDiscountType: "FIXED_AMOUNT", onlinePaymentDiscountValue: 80 });
@@ -101,6 +116,6 @@ it("rejects invalid discount settings and unauthenticated admin changes", async 
   expect(onlinePaymentDiscount({ ...defaultStorefrontConfig, onlinePaymentDiscountEnabled: true, onlinePaymentDiscountValue: 10 }, false, 500, 0)).toBe(0);
 });
 it("includes the confirmed online discount in customer email charges", () => {
-  const email = renderEmailNotification("order.confirmed", { storeName: "pikaanghana", orderNumber: "PG-OFFER", paymentLabel: "Paid online", charges: { subtotal: 500, couponDiscount: 50, onlinePaymentDiscount: 45, discount: 95, tax: 25, shipping: 59, total: 489 } });
+  const email = renderEmailNotification("order.confirmed", { storeName: "pikaanghana", orderNumber: "PG-OFFER", paymentLabel: "Paid online", items: [{ name: "Fixture garment", sku: "PG-OFFER-M", quantity: 1, unitPrice: 500 }], charges: { subtotal: 500, couponDiscount: 50, onlinePaymentDiscount: 45, discount: 95, tax: 25, shipping: 59, total: 489 } });
   expect(email.text).toContain("Online-payment discount: -INR 45.00"); expect(email.text).toContain("Coupon discount: -INR 50.00"); expect(email.text).toContain("Grand total: INR 489.00");
 });

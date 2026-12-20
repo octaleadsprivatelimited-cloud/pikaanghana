@@ -1,0 +1,27 @@
+.admin-drafts { margin-bottom: 16px; }
+.admin-drafts .panel-head { flex-wrap: wrap; gap: 10px; }
+.admin-draft-browser, .admin-draft-editor { display: grid; gap: 16px; padding: 16px; min-width: 0; }
+.admin-draft-controls { display: flex; align-items: end; gap: 8px 12px; flex-wrap: wrap; }
+.admin-draft-editor fieldset { min-width: 0; border: 1px solid var(--p-line); padding: 12px; border-radius: 4px; }
+.admin-draft-editor legend { padding-inline: 4px; font-size: 13px; font-weight: 600; }
+.admin-draft-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 12px; }
+.admin-draft-controls label, .admin-draft-editor label { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+.admin-draft-controls select, .admin-draft-editor input, .admin-draft-editor select { width: 100%; min-width: 0; min-height: 40px; padding: 7px 9px; border: 1px solid var(--p-line); border-radius: 4px; }
+.admin-draft-list { display: grid; gap: 10px; margin-block: 10px; }
+.admin-draft-list li { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; justify-content: space-between; border: 1px solid var(--p-line); padding: 10px; border-radius: 4px; }
+.admin-draft-list li div { display: grid; gap: 4px; }
+.admin-draft-list li span { overflow-wrap: anywhere; }
+.admin-draft-list li label { max-width: 100px; }
+.admin-draft-quote { display: grid; gap: 10px; border: 1px solid var(--p-line); padding: 12px; border-radius: 4px; }
+.admin-draft-quote dl { margin: 0; }
+.admin-draft-quote dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-block: 4px; }
+.admin-draft-quote dl div:last-child { font-weight: 600; }
+.admin-draft-quote button { justify-self: start; }
+.admin-draft-browser [role="alert"], .admin-draft-editor [role="alert"] { color: #782b27; }
+@media (max-width: 720px) {
+  .admin-draft-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-draft-browser :is(button, select), .admin-draft-editor :is(button, input, select) { min-height: 44px; }
+}
+@media (max-width: 430px) {
+  .admin-draft-fields { grid-template-columns: minmax(0, 1fr); }
+}

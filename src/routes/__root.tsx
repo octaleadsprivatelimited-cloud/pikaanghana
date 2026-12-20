@@ -9,15 +9,18 @@ import {
   useLocation,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { StorefrontProvider, useHasStorefrontProvider, useStorefrontConfig } from "../lib/storefront-config";
+import { StorefrontProvider, useHasStorefrontProvider } from "../lib/storefront-config";
 import { loadStorefront } from "../lib/storefront-loader";
 import { PromotionsProvider } from "../lib/promotions";
 import { MobileAppNav } from "../components/store/MobileAppNav";
 import { AnalyticsConsent } from "../components/store/AnalyticsConsent";
+import { StoreNotFound } from "../components/store/StoreNotFound";
 import { StorePage } from "../components/store/StoreHeader";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { storefrontPreview } from "../lib/storefront-preview";
 import { StoreNotifications } from "../components/store/StoreNotifications";
+import { loadStoreTheme, StoreThemeProvider } from "../lib/store-theme";
+import { useLocalCampaignTracking } from "../lib/local-campaign-tracking";
 
 import appCss from "../styles.css?url";
 import fixesCss from "../feature-fixes.css?url";
@@ -33,23 +36,12 @@ import brandingCss from "../branding-settings.css?url";
 import homeDeliveryCss from "../home-delivery.css?url";
 import editorialThemeCss from "../editorial-theme.css?url";
 import homeProductsCss from "../home-products.css?url";
+import notFoundCss from "../not-found.css?url";
+import storeThemeCss from "../components/store/store-theme.css?url";
 
 function NotFoundComponent() {
   const hasProvider = useHasStorefrontProvider();
-  return hasProvider ? <NotFoundPage /> : <StorefrontProvider><NotFoundPage /><AnalyticsConsent /></StorefrontProvider>;
-}
-function NotFoundPage() {
-  const config = useStorefrontConfig();
-  return (
-    <><title>{`Page not found | ${config.storeName}`}</title><meta name="robots" content="noindex, follow" /><StorePage><main className="store-not-found">
-      <div className="not-found-art" aria-hidden="true"><span>4</span><i><Search /></i><span>4</span></div>
-      <p className="eyebrow">A little off the style trail</p>
-      <h1>We couldn’t find this page.</h1>
-      <p>This link may have changed, or the product may no longer be available. Explore the shop to find your next favourite.</p>
-      <div className="not-found-actions"><Link to="/shop">Explore the shop <ArrowRight /></Link><Link to="/">Back to home</Link></div>
-      <div className="not-found-help"><Link to="/track">Track an order</Link><Link to="/contact">Contact us</Link></div>
-    </main></StorePage></>
-  );
+  return hasProvider ? <StoreNotFound /> : <StorefrontProvider><StoreNotFound /><AnalyticsConsent /></StorefrontProvider>;
 }
 
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
@@ -57,38 +49,40 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   const router = useRouter();
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+    <main className="store-route-error">
+      <div>
+        <a href="/" className="route-error-brand">pikaanghana</a>
+        <h1>
           This page didn't load
         </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p>
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <div className="route-error-actions">
           <button
             onClick={() => {
               router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Try again
           </button>
           <a
             href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
             Go home
           </a>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient; hostname?: string; clientEntry?: string; nonce?: string }>()({
-  loader: ({ context }) => loadStorefront(context.hostname),
+  loader: async ({ context }) => {
+    const [config, theme] = await Promise.all([loadStorefront(context.hostname), loadStoreTheme()]);
+    return { config, theme };
+  },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -125,6 +119,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       { rel: "stylesheet", href: homeDeliveryCss },
       { rel: "stylesheet", href: editorialThemeCss },
       { rel: "stylesheet", href: homeProductsCss },
+      { rel: "stylesheet", href: notFoundCss },
+      { rel: "stylesheet", href: storeThemeCss },
       { rel: "icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "apple-touch-icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "manifest", href: import.meta.env.DEV || storefrontPreview ? "/site.webmanifest" : "/api/v1/storefront/manifest" },
@@ -154,13 +150,16 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const pathname = useLocation({ select: location => location.pathname });
+  const search = useLocation({ select: location => location.searchStr });
   const previewAccountPage = storefrontPreview && /^\/(checkout|login|account|admin|track|transaction)(\/|$)/.test(pathname);
   const { queryClient } = Route.useRouteContext();
-  const initialConfig = Route.useLoaderData();
+  const { config, theme } = Route.useLoaderData();
+  useLocalCampaignTracking(pathname, search, Boolean(config?.analyticsPromptEnabled));
 
   return (
     <QueryClientProvider client={queryClient}>
-      <StorefrontProvider initialConfig={initialConfig}>
+      <StorefrontProvider initialConfig={config}>
+        <StoreThemeProvider initial={theme}>
         <PromotionsProvider>
           <StoreNotifications />
           {storefrontPreview && <div className="storefront-preview-notice" role="status">Website preview · Ordering opens soon</div>}
@@ -173,6 +172,7 @@ function RootComponent() {
           <MobileAppNav />
           <AnalyticsConsent />
         </PromotionsProvider>
+        </StoreThemeProvider>
       </StorefrontProvider>
     </QueryClientProvider>
   );

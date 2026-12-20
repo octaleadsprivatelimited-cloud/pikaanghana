@@ -1,0 +1,8 @@
+.admin-commerce-evidence { display: grid; gap: .65rem; min-width: 0; padding: .9rem; }
+.admin-commerce-evidence form, .admin-commerce-evidence fieldset { display: grid; gap: .6rem; min-width: 0; }
+.admin-commerce-evidence form > label, .admin-commerce-evidence fieldset > label { display: grid; gap: .25rem; }
+.admin-commerce-evidence form > label:has(input[type=checkbox]) { display: flex; align-items: center; gap: .5rem; }
+.admin-commerce-evidence input:not([type=checkbox]), .admin-commerce-evidence select, .admin-commerce-evidence textarea { width: 100%; padding: .5rem; border: 1px solid #bbaa9f; border-radius: .35rem; font: inherit; }
+.admin-commerce-evidence button { justify-self: start; }
+.admin-commerce-evidence li { margin-block: .35rem; overflow-wrap: anywhere; }
+.admin-commerce-evidence fieldset { border: 1px solid #bbaa9f; padding: .6rem; }

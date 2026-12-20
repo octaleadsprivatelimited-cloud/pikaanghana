@@ -18,6 +18,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CommerceApiError, commerceApi } from "@/lib/commerce-api";
+import type { AuthProviders } from "@/lib/firebase-auth";
+import { AdminEmailTemplatesWorkspace } from "./AdminEmailTemplatesWorkspace";
+import { AdminEmailQueue } from "./AdminEmailQueue";
 
 type IntegrationEnvironment = "TEST" | "LIVE";
 type IntegrationKind =
@@ -92,6 +95,8 @@ type FirebaseStatus = {
   enabled: boolean;
   projectId: string;
   authDomain: string;
+  googleEnabled: boolean;
+  mobileEnabled: boolean;
 };
 
 type IntegrationTestResponse = IntegrationDto & {
@@ -255,12 +260,12 @@ export function AdminIntegrationsWorkspace() {
           commerceApi<IntegrationListResponse>(
             `/api/v1/admin/integrations?environment=${environment}`,
           ),
-          commerceApi<{ firebase: FirebaseStatus }>("/api/v1/auth/providers")
+          commerceApi<AuthProviders>("/api/v1/auth/providers")
             .catch(() => null),
         ]);
         if (requestId !== requestIdRef.current) return;
         setItems(result.items);
-        setFirebaseStatus(providers?.firebase || null);
+        setFirebaseStatus(providers?.firebase ? { ...providers.firebase, googleEnabled: providers.google?.enabled === true, mobileEnabled: providers.mobileOtp?.enabled === true } : null);
       } catch (error) {
         if (requestId !== requestIdRef.current) return;
         if (error instanceof CommerceApiError && error.status === 401)
@@ -692,18 +697,18 @@ export function AdminIntegrationsWorkspace() {
         <section className="panel integration-security-note">
           <KeyRound />
           <div>
-            <h3>Google sign-in with Firebase</h3>
-            <p>{firebaseStatus ? (firebaseStatus.enabled
-              ? "Google sign-in is configured for this deployment."
-              : "Google sign-in needs Firebase configuration before customers or staff can sign in.")
+            <h3>Google and mobile sign-in</h3>
+            <p>{firebaseStatus ? `Google: ${firebaseStatus.googleEnabled ? "configured" : "not enabled"}. Mobile OTP: ${firebaseStatus.mobileEnabled ? "configured" : "not enabled"}.`
               : "Authentication status could not be loaded. Refresh to try again."}</p>
             {firebaseStatus?.projectId && <p>Project: <strong>{firebaseStatus.projectId}</strong></p>}
             {firebaseStatus?.authDomain && <p>Authentication domain: <strong>{firebaseStatus.authDomain}</strong></p>}
-            <p>Authentication is managed in Firebase Console and the hosting configuration. This status applies to the current deployment and is independent of the Test/Live provider workspace.</p>
+            <p>Provider configuration and enabled login methods are managed in Firebase Console and private hosting settings. Configured does not confirm a live provider test. Administrator sign-in requires the store’s approved Google identity.</p>
             <a href="https://console.firebase.google.com/" target="_blank" rel="noreferrer">Open Firebase Console</a>
           </div>
         </section>
       )}
+
+      {filter === "COMMUNICATION" && <><AdminEmailTemplatesWorkspace /><AdminEmailQueue /></>}
 
       {visible.length ? (
         <div className="integration-provider-grid">

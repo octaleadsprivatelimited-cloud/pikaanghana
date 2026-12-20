@@ -1,4 +1,5 @@
 import { commerceApi } from "./commerce-api";
+import { clearLocalTrafficIdentity, trackLocalTraffic } from "./local-store-traffic";
 
 export type AnalyticsItem = {
   item_id: string;
@@ -66,6 +67,7 @@ export function saveAnalyticsConsent(value: { analytics: boolean; advertising: b
   const previous = readAnalyticsConsent();
   const next: AnalyticsConsent = { ...value, updatedAt: Date.now(), version: 1 };
   try { localStorage.setItem(CONSENT_KEY, JSON.stringify(next)); } catch { return false; }
+  if (!next.analytics) clearLocalTrafficIdentity();
   const revoked = (previous?.analytics && !next.analytics) || (previous?.advertising && !next.advertising);
   if (revoked) {
     stopAnalytics();
@@ -222,6 +224,7 @@ function syncPage() {
   const consent = readAnalyticsConsent();
   const page = safeUrl();
   if (!consent || !page) { lastPage = ""; previousPage = ""; return; }
+  if (consent.analytics) trackLocalTraffic("VISIT");
   const pageKey = `${page}:${Boolean(consent.analytics && gaReady)}:${Boolean(consent.advertising && metaReady && metaAllowed())}`;
   if (lastPage === pageKey) return;
   if (consent.analytics && gaReady) browser().gtag?.("event", "page_view", { page_location: page, page_referrer: previousPage, page_title: `pikaanghana | ${analyticsPath(window.location.pathname)}`, send_to: config.ga4MeasurementId });
@@ -267,6 +270,9 @@ function rememberSent(key: string, persistent: boolean) {
 export function trackCommerceEvent(name: string, input: AnalyticsPayload, options?: { dedupeKey?: string }): boolean {
   try { return dispatchCommerceEvent(name, input, options); } catch { return false; }
 }
+export function trackLocalSearch(hasResults: boolean) {
+  if (readAnalyticsConsent()?.analytics) trackLocalTraffic(hasResults ? "SEARCH" : "NO_RESULTS");
+}
 function dispatchCommerceEvent(name: string, input: AnalyticsPayload, options?: { dedupeKey?: string }): boolean {
   if (typeof window === "undefined" || !eventNames.has(name) || !analyticsPath(window.location.pathname)) return false;
   const consent = readAnalyticsConsent();
@@ -274,6 +280,9 @@ function dispatchCommerceEvent(name: string, input: AnalyticsPayload, options?: 
   startProviders();
   const payload = sanitizeAnalyticsPayload(input);
   if (name === "purchase" && (!payload.transaction_id || !payload.items?.length || payload.value === undefined || payload.currency !== "INR")) return false;
+  if (consent.analytics && name === "add_to_cart") trackLocalTraffic("CART");
+  if (consent.analytics && name === "begin_checkout") trackLocalTraffic("CHECKOUT");
+  if (consent.analytics && name === "purchase") trackLocalTraffic("PURCHASE");
   const persistent = name === "purchase";
   const dedupe = persistent ? payload.transaction_id : options?.dedupeKey;
   let sent = false;

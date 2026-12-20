@@ -7,14 +7,9 @@ export type Principal = {
   role: string;
   permissions: string[];
   authVersion?: number;
+  authTime?: number;
+  sessionFamily?: string;
 };
-declare global {
-  namespace Express {
-    interface Request {
-      principal?: Principal;
-    }
-  }
-}
 export function signAccessToken(principal: Principal, secret: string) {
   return jwt.sign(principal, secret, {
     algorithm: "HS256",

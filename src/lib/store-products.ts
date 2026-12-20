@@ -4,15 +4,20 @@ import {
   type VariantOption,
 } from "@/data/commerce";
 import { commerceApi } from "./commerce-api";
+import type { ProductAssetKind, ProductPresentation } from "../../commerce-api/src/product-presentation-contract";
 
 export type StoreProduct = {
   id: string;
   slug: string;
   name: string;
+  preview?: true;
   category: string;
   taxRate?: number;
+  priceIncludesTax?: boolean;
   description?: string;
+  presentation?: ProductPresentation;
   brand?: string;
+  createdAt?: string;
   specifications?: Record<string, string>;
   seoTitle?: string;
   seoDescription?: string;
@@ -20,7 +25,7 @@ export type StoreProduct = {
   media?: Array<{
     url: string;
     alt: string;
-    type: "IMAGE" | "VIDEO";
+    type: ProductAssetKind;
     position: number;
     variantId?: string;
   }>;
@@ -68,8 +73,10 @@ export function mapProduct(item: StoreProduct, index: number): Product {
     id: item.id,
     slug: item.slug,
     name: item.name,
+    preview: item.preview,
     category: item.category,
     taxRate: item.taxRate || 0,
+    priceIncludesTax: item.priceIncludesTax,
     price: variant?.price || 0,
     mrp: variant?.mrp || variant?.price || 0,
 
@@ -79,8 +86,11 @@ export function mapProduct(item: StoreProduct, index: number): Product {
     image: image?.url,
     imageAlt: image?.alt || item.name,
     images: images.map(({ url, alt }) => ({ url, alt: alt || item.name })),
+    media: item.media,
     description: item.description,
+    presentation: item.presentation,
     brand: item.brand,
+    createdAt: item.createdAt,
     specifications: item.specifications,
     seoTitle: item.seoTitle,
     seoDescription: item.seoDescription,

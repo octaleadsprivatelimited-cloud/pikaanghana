@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, get } from 'node:http';
 import { middleware } from '../.output/server/index.mjs';
 import { defaultStorefrontConfig } from '../commerce-api/dist/src/storefront-config.js';
+import { blankStoreTheme } from '../commerce-api/dist/src/store-theme-contract.js';
 
 // Exercise the actual compiled SSR bundle while no API is listening at PORT.
 // This reproduces hosted environments where same-process loopback fetch fails.
@@ -13,6 +14,14 @@ globalThis[readerKey] = () => catalog;
 const settingsReaderKey = Symbol.for('pikaanghana.publicStorefrontReader');
 let storefrontSettings = { ...defaultStorefrontConfig, manualDeliveryEnabled: true, deliveryCharge: 62, freeShippingThreshold: 800 };
 globalThis[settingsReaderKey] = async () => storefrontSettings;
+const themeReaderKey = Symbol.for('pikaanghana.publicStoreThemeReader');
+let theme = null;
+globalThis[themeReaderKey] = async () => theme;
+const contentReaderKey = Symbol.for('pikaanghana.publicContentPageReader');
+globalThis[contentReaderKey] = async slug => slug === 'local-cms-fixture' ? {
+  slug, title: 'Published story', seoTitle: 'A published fixture for search', seoDescription: 'Storefront content from the saved public version.',
+  body: 'First paragraph.\n\nSecond paragraph.', publishedAt: '2026-12-20T10:00:00.000Z',
+} : null;
 const server = createServer((req, res) => middleware(req, res));
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
@@ -29,7 +38,8 @@ const request = path => new Promise((resolve, reject) => {
 try {
   const nonces = new Set();
   const pages = ['/', '/shop', '/cart', '/checkout', '/login', '/track', '/account', '/privacy', '/terms', '/shipping-returns', '/contact',
-    ...['overview', 'products', 'orders', 'customers', 'returns', 'support', 'inventory', 'payments', 'shipping', 'marketing', 'analytics', 'integrations', 'settings'].map(section => `/admin/${section}`)];
+    '/pages/local-cms-fixture', '/pages/about', '/pages/faq',
+    ...['overview', 'products', 'orders', 'customers', 'returns', 'support', 'inventory', 'payments', 'shipping', 'marketing', 'content', 'analytics', 'integrations', 'settings'].map(section => `/admin/${section}`)];
   for (const path of pages) {
     const response = await request(path);
     assert.equal(response.status, 200, `${path} must render without loopback API access`);
@@ -50,6 +60,11 @@ try {
     }
   }
   const home = await request('/');
+  const brands = [...home.body.matchAll(/<a\b[^>]*class="brand(?: [^"]*)?"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.ok(brands.length >= 2, 'render the header and footer branding');
+  for (const brand of brands) {
+    assert.ok(brand[1].includes('pikaanghana') && !/<(?:img|i)\b/.test(brand[1]), 'default page branding must show the name without the P badge');
+  }
   const heroEnd = home.body.indexOf('</section>', home.body.indexOf('class="hero home-hero"'));
   const afterHero = home.body.slice(heroEnd + '</section>'.length).match(/<section\b([^>]*)>/)?.[1];
   assert.ok(afterHero?.includes('id="new"'), 'home favourites must immediately follow the hero');
@@ -67,6 +82,56 @@ try {
   assert.equal(unknown.status, 404);
   assert.ok(unknown.body.includes('Explore the shop'));
   assert.ok(unknown.body.includes('Page not found | pikaanghana'));
+  assert.ok(unknown.body.includes('name="q"') && unknown.body.includes('action="/shop"'), '404 search must lead back to the real catalog');
+  const unknownAdmin = await request('/admin/not-a-real-section');
+  assert.equal(unknownAdmin.status, 404, 'unknown admin sections must not silently render the overview');
+  assert.ok(unknownAdmin.body.includes('We couldn’t find this page.'));
+  const story = await request('/pages/local-cms-fixture');
+  assert.equal(story.status, 200);
+  assert.match(story.body, /<title>A published fixture for search<\/title>/);
+  assert.ok(story.body.includes('Published story') && story.body.includes('Second paragraph.'), 'CMS content must render before hydration');
+  const draft = await request('/pages/local-cms-draft');
+  assert.equal(draft.status, 404, 'unpublished content must return a real 404');
+  assert.match(draft.body, /<meta\b[^>]*name="robots"[^>]*content="noindex,/);
+  theme = {
+    ...blankStoreTheme,
+    header: [{ label: 'The edit', href: '/shop', groups: [
+      { title: 'Clothing', links: [{ label: 'Shop clothing', href: '/shop' }] },
+      { title: 'Store information', links: [{ label: 'Sizing questions', href: '/pages/faq' }] },
+    ] }],
+    footer: [{ title: 'Store help', links: [{ label: 'Contact us', href: '/contact' }] }],
+    slides: [{
+      image: '/images/desktop-fixture.png', mobileImage: '/images/mobile-fixture.png', alt: 'Local theme illustration',
+      eyebrow: '', heading: 'The summer collection', body: '', link: null,
+    }, {
+      image: '/images/second-fixture.png', mobileImage: '', alt: 'Second theme illustration',
+      eyebrow: '', heading: 'The evening collection', body: '', link: null,
+    }],
+    sections: [{ kind: 'html', id: 'theme-smoke', heading: 'About our fabrics', body: '<p><strong>Locally themed.</strong></p>',
+      media: '', caption: '', link: null, selections: [] }],
+    replaceDefaultHome: true,
+    design: { ...blankStoreTheme.design, buttons: 'round', cart: 'stacked' },
+  };
+  const themedHome = await request('/');
+  assert.equal(themedHome.status, 200);
+  for (const value of ['The summer collection', '/images/mobile-fixture.png', 'Next slide',
+    'theme-mega-menu', 'Store information', 'Store help', '<strong>Locally themed.</strong>']) {
+    assert.ok(themedHome.body.includes(value), `published theme SSR rendering must include ${value}`);
+  }
+  assert.ok(!themedHome.body.includes('id="new"'), 'the published custom homepage can replace the built-in layout');
+  const themedCart = await request('/cart');
+  assert.match(themedCart.body, /data-theme-cart="stacked"/);
+  assert.match(themedCart.body, /data-theme-buttons="round"/);
+  assert.ok(themedCart.body.includes('Sizing questions'), 'the published menu is reused on internal pages');
+  theme = null;
+  assert.match((await request('/pages/about')).body, /About pikaanghana/);
+  assert.match((await request('/pages/faq')).body, /How do I check a size/);
+  const returnsPolicy = await request('/shipping-returns');
+  assert.ok(returnsPolicy.body.includes('Shipping, returns and refunds'));
+  assert.ok(!returnsPolicy.body.includes('Our no-refund policy'));
+  assert.ok(returnsPolicy.body.includes('No change-of-mind returns or refunds'), 'keep the existing commercial restriction');
+  assert.ok(returnsPolicy.body.includes('Pending refunds are still being processed') && returnsPolicy.body.includes('no reimbursement due'), 'explain refund processing and zero-due completion honestly');
+  assert.ok(returnsPolicy.body.includes('tab=Returns') && returnsPolicy.body.includes('tab=Payments'), 'link the policy to the actual customer workspaces');
   const transaction = await request('/transaction/PG-smoke');
   assert.equal(transaction.status, 200);
   assert.ok(transaction.body.includes('noindex, nofollow'));
@@ -96,5 +161,6 @@ try {
 } finally {
   delete globalThis[readerKey];
   delete globalThis[settingsReaderKey];
+  delete globalThis[contentReaderKey];
   await new Promise(resolve => server.close(resolve));
 }

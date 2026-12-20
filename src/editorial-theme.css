@@ -21,6 +21,8 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 .mobile-app-nav a:focus-visible { outline: 2px solid var(--store-accent); outline-offset: 4px; }
 .storefront-preview-notice { background: var(--store-primary); color: #f4f0e8; font-size: 10px; letter-spacing: .08em; }
 .store-shell .announcement { background: var(--store-accent); color: #f4f0e8; letter-spacing: .12em; }
+.campaign-announcement { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 14px; padding: 8px 16px; text-align: center; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.campaign-announcement a { padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
 .store-shell .store-header { background: #f4f0e8f2; border-color: var(--line); }
 .store-shell .store-header .brand { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); justify-self: center; transition: color .25s ease; }
 .store-shell .store-header nav { grid-column: 1; justify-self: start; }

@@ -1,0 +1,5 @@
+.store-insight-ranks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.insight-meter { display: flex; align-items: center; gap: 8px; min-width: 8rem; }
+.insight-meter meter { width: 7rem; }
+.store-insight-options { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 10px; border: 1px solid var(--p-line, #d5cec7); }
+.store-insight-options label { display: flex; align-items: center; gap: 6px; }

@@ -1,0 +1,29 @@
+.catalog-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--p-line);
+}
+
+.catalog-bulk-actions select {
+  min-height: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--p-line);
+  border-radius: 6px;
+}
+
+.catalog-table input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--p-ink);
+}
+.catalog-description-editor,.catalog-metafields,.catalog-relationships{display:grid;gap:.7rem}
+.catalog-format-buttons{display:flex;gap:.35rem;flex-wrap:wrap}
+.catalog-description-preview,.catalog-media-library{padding:.7rem;border:1px solid var(--line,#ccc);border-radius:.4rem}
+.catalog-media-library summary{cursor:pointer}
+.catalog-media-library ul,.catalog-choice-list{display:grid;gap:.4rem;padding:0;list-style:none}
+.catalog-choice-list li{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;overflow-wrap:anywhere}
+.product-admin-card label.catalog-checkbox{display:flex;gap:.55rem;align-items:center}
+.product-admin-card label.catalog-checkbox input{min-height:0;width:auto}

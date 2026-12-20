@@ -1,5 +1,8 @@
+import { publicCatalogGst } from "./gst.js";
+import type { GstPolicy } from "./gst-contract.js";
 import { AppError } from "./errors.js";
 import type { StoredProduct, StoredVariant } from "./store.js";
+import { safeProductAsset } from "./product-presentation-contract.js";
 
 export type AdminProductQuery = {
   search?: string;
@@ -50,12 +53,14 @@ function pagination(page: number, limit: number, total: number) {
 
 function inventory(variant: StoredVariant) {
   const available = Math.max(0, variant.stock - variant.reserved);
+  const lowStockAt = variant.lowStockAt ?? 5;
   return {
     onHand: variant.stock,
     reserved: variant.reserved,
     available,
-    lowStockAt: 5,
-    lowStock: available <= 5,
+    lowStockAt,
+    lowStock: available <= lowStockAt,
+    version: variant.inventoryVersion ?? 0,
   };
 }
 
@@ -75,11 +80,13 @@ function productSummary(product: StoredProduct) {
     name: product.name,
     slug: product.slug,
     status: product.status,
+    storefrontEnabled: product.storefrontEnabled ?? true,
+    publishAt: product.publishAt ?? null,
     category: product.category,
     brand: product.brand,
     thumbnail: product.media
       .slice()
-      .sort((a, b) => a.position - b.position)[0]?.url,
+      .sort((a, b) => a.position - b.position).find((item) => item.type === "IMAGE")?.url,
     variantCount: product.variants.length,
     activeVariantCount: activeVariants.length,
     totalOnHand,
@@ -111,6 +118,7 @@ export function adminProductDetailDto(product: StoredProduct) {
     specifications: product.specifications,
     seoTitle: product.seoTitle,
     seoDescription: product.seoDescription,
+    presentation: product.presentation,
     options: [...options].map(([name, values]) => ({ name, values })),
     media: product.media
       .slice()
@@ -125,13 +133,17 @@ export function adminProductDetailDto(product: StoredProduct) {
       mrp: variant.mrp,
       attributes: variant.attributes,
       weightGrams: variant.weightGrams,
+      barcode: variant.barcode,
+      dimensions: variant.dimensions,
+      unitCost: variant.unitCost,
       inventory: inventory(variant),
     })),
   };
 }
 
-export function storefrontProductDto(product: StoredProduct) {
+export function storefrontProductDto(product: StoredProduct, policy?: GstPolicy) {
   const detail = adminProductDetailDto(product);
+  const gst = publicCatalogGst(policy, product);
   const activeVariantIds = new Set(
     product.variants.filter((variant) => variant.active).map((variant) => variant.id),
   );
@@ -143,14 +155,14 @@ export function storefrontProductDto(product: StoredProduct) {
     category: detail.category,
     brand: detail.brand,
     status: detail.status,
-    taxRate: detail.taxRate,
+    taxRate: gst.rate,
+    ...(gst.priceIncludesTax && { priceIncludesTax: true }),
     hsnCode: detail.hsnCode,
     specifications: detail.specifications,
     seoTitle: detail.seoTitle,
     seoDescription: detail.seoDescription,
-    media: detail.media.filter(
-      (item) => !item.variantId || activeVariantIds.has(item.variantId),
-    ),
+    presentation: detail.presentation && { ...detail.presentation, relationships: undefined },
+    media: detail.media.filter(item => safeProductAsset(item.url, item.type) && (!item.variantId || activeVariantIds.has(item.variantId))),
     variants: detail.variants
       .filter((variant) => variant.active)
       .map((variant) => ({
@@ -169,10 +181,16 @@ export function storefrontProductDto(product: StoredProduct) {
   };
 }
 
-export function listAdminProducts(
-  products: StoredProduct[],
-  query: AdminProductQuery,
-) {
+export function storefrontProductDetailDto(product: StoredProduct, approved: ReadonlySet<string>, policy?: GstPolicy) {
+  const detail = storefrontProductDto(product, policy);
+  if (!product.presentation?.relationships) return detail;
+  return { ...detail, presentation: {
+    ...detail.presentation,
+    relationships: Object.fromEntries(Object.entries(product.presentation.relationships).map(([kind, ids]) => [kind, ids.filter(id => approved.has(id))])),
+  } };
+}
+
+function matchingAdminProducts(products: StoredProduct[], query: AdminProductQuery) {
   const search = query.search?.trim().toLowerCase() || "";
   const category = query.category?.trim().toLowerCase() || "";
   const searched = products.filter((product) => {
@@ -181,7 +199,9 @@ export function listAdminProducts(
       product.slug,
       product.category,
       product.brand || "",
-      ...product.variants.flatMap((variant) => [variant.sku, variant.title]),
+      product.presentation?.typeLabel || "",
+      ...(product.presentation?.tags ?? []),
+      ...product.variants.flatMap((variant) => [variant.sku, variant.title, variant.barcode]),
     ]
       .join(" ")
       .toLowerCase();
@@ -192,6 +212,15 @@ export function listAdminProducts(
       (!query.status || query.status === "ALL" || product.status === query.status) &&
       (!category || product.category.toLowerCase() === category),
   );
+  return { searched, filtered };
+}
+
+export function catalogProductsForExport(products: StoredProduct[], query: AdminProductQuery) {
+  return matchingAdminProducts(products, query).filtered;
+}
+
+export function listAdminProducts(products: StoredProduct[], query: AdminProductQuery) {
+  const { searched, filtered } = matchingAdminProducts(products, query);
   const direction = query.sortOrder === "asc" ? 1 : -1;
   const sortBy = query.sortBy || "updatedAt";
   const items = filtered.map(productSummary).sort((a, b) => {
@@ -236,6 +265,7 @@ export function listAdminInventory(
         variantId: variant.id,
         active: variant.active,
         sku: variant.sku,
+        barcode: variant.barcode,
         title: variant.title,
         attributes: variant.attributes,
         ...inventory(variant),
@@ -244,7 +274,7 @@ export function listAdminInventory(
     .filter((item) => {
       const matchesSearch =
         !search ||
-        `${item.product} ${item.sku} ${item.title}`
+        `${item.product} ${item.sku} ${item.title} ${item.barcode ?? ""}`
           .toLowerCase()
           .includes(search);
       return matchesSearch && (!query.lowStock || item.lowStock);

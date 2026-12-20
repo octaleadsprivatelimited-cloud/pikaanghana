@@ -1,0 +1,25 @@
+.admin-order-workspace { display: grid; gap: 12px; margin-block: 16px; padding: 16px; min-width: 0; }
+.admin-order-workspace header, .admin-order-workspace footer, .admin-order-workspace h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-order-workspace header { justify-content: space-between; }
+.admin-order-workspace h3 { font: 16px Georgia, serif; }
+.admin-order-workspace h3 svg { width: 16px; }
+.admin-order-workspace fieldset { display: grid; gap: 12px; min-width: 0; }
+.admin-order-workspace label { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+.admin-order-workspace :is(input, textarea), .admin-order-view-filters :is(input, select) { width: 100%; min-width: 0; min-height: 38px; padding: 7px 9px; border: 1px solid var(--p-line); border-radius: 4px; }
+.admin-order-workspace footer { margin-top: 12px; }
+.admin-order-workspace :is(button, input) { min-height: 40px; }
+.admin-order-custom-fields { display: grid; gap: 8px; justify-items: start; }
+.admin-order-custom-field { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: end; gap: 8px; }
+.admin-order-workspace dd, .customer-order-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-order-workspace dt { font-weight: 600; }
+.admin-order-workspace dl > div + div { margin-top: 8px; }
+.admin-order-view-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 12px; }
+.admin-order-view-filters label { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+.admin-order-view-summary { display: block; margin-top: 4px; }
+.customer-order-note { padding-block: 12px; }
+.customer-order-note h4 { font-weight: 600; }
+@media (max-width: 640px) {
+  .admin-order-view-filters, .admin-order-custom-field { grid-template-columns: 1fr; }
+  .admin-order-workspace :is(button, input) { min-height: 44px; }
+  .admin-order-view-filters :is(input, select) { min-height: 44px; }
+}

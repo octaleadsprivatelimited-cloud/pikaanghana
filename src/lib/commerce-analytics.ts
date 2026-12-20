@@ -1,4 +1,4 @@
-import { products as previewProducts, type Product, type Variant } from "../data/commerce";
+import type { Product, Variant } from "../data/commerce";
 import type { AnalyticsItem } from "./analytics";
 
 /** Storefront and checkout API amounts are already in rupees, never paise. */
@@ -7,7 +7,7 @@ export const commerceAmount = (amount: number) => Math.round(amount * 100) / 100
 export function productAnalyticsItem(product: Product, variant?: Variant, quantity = 1): AnalyticsItem | undefined {
   // The SSR preview catalog is replaced by the API catalog. Do not report its
   // placeholder products, prices or stock as live commerce impressions.
-  if (previewProducts.includes(product)) return undefined;
+  if (product.preview) return undefined;
   const option = variant || product.variants?.find((item) => item.stock > 0) || product.variants?.[0];
   if (!option) return undefined;
   return {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronRight,
@@ -226,8 +226,8 @@ function TicketRow({
     <button className="ops-ticket-row" type="button" onClick={onOpen}>
       <i className="ops-avatar">{initials(ticket.customer?.name)}</i>
       <span className="ops-ticket-person">
-        <b>{ticket.customer?.name || "Deleted customer"}</b>
-        <small>{ticket.customer?.email || "Identity removed"}</small>
+        <b>{ticket.customer?.name || (ticket.guestEmail ? "Guest contact" : "Deleted customer")}</b>
+        <small>{ticket.customer?.email || ticket.guestEmail || "Identity removed"}</small>
       </span>
       <span className="ops-ticket-subject">
         <b>{ticket.subject}</b>
@@ -257,12 +257,20 @@ function TicketDetailContent({
     `/api/v1/admin/support/${encodeURIComponent(ticketId)}`,
   );
   const ticket = resource.data;
+  const refreshConversation = useRef(resource.reload);
+  refreshConversation.current = resource.reload;
+  useEffect(() => {
+    if (!ticketId) return;
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") refreshConversation.current(); }, 8000);
+    return () => window.clearInterval(timer);
+  }, [ticketId]);
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const [message, setMessage] = useState("");
   const [replyStatus, setReplyStatus] =
     useState<TicketStatus>("WAITING_CUSTOMER");
   const [savingMessage, setSavingMessage] = useState(false);
   const [savingDetails, setSavingDetails] = useState(false);
+  const [escalation, setEscalation] = useState("");
   const mutationLock = useRef(false);
   const mounted = useMountedRef();
   const mutationBusy = savingMessage || savingDetails;
@@ -358,6 +366,8 @@ function TicketDetailContent({
               <p>#{ticket.number}</p>
               <h3>{ticket.subject}</h3>
               <span>Opened {formatDate(ticket.createdAt, true)}</span>
+              {ticket.category && <p>{ticket.category.toLowerCase()}</p>}
+              {ticket.orderId && <a href={`/admin/orders?orderId=${encodeURIComponent(ticket.orderId)}`}>Order {ticket.orderNumber || ""}</a>}
             </div>
             <div className="ops-ticket-controls">
               <label>
@@ -397,13 +407,30 @@ function TicketDetailContent({
               </label>
             </div>
           </section>
+          {ticket.escalatedAt ? <p>Escalated {formatDate(ticket.escalatedAt, true)}</p> : (ticket.status === "OPEN" || ticket.status === "WAITING_CUSTOMER") && <details className="ops-detail-card">
+            <summary>Escalate to priority review</summary>
+            <form onSubmit={async event => {
+              event.preventDefault();
+              if (mutationLock.current) return;
+              mutationLock.current = true;
+              setSavingDetails(true);
+              try {
+                const updated = await commerceApi<TicketDetail>(`/api/v1/admin/support/${ticketId}/escalate`, { method: "POST", body: JSON.stringify({ message: escalation }) });
+                if (mounted.current) { resource.setData(updated); setEscalation(""); toast.success("Ticket escalated"); onChanged(); }
+              } catch (error) { if (mounted.current) toast.error(error instanceof Error ? error.message : "Ticket could not be escalated"); }
+              finally { mutationLock.current = false; if (mounted.current) setSavingDetails(false); }
+            }}>
+              <label>Internal escalation reason<textarea value={escalation} onChange={event => setEscalation(event.target.value)} required minLength={5} maxLength={1000} /></label>
+              <button className="secondary" disabled={mutationBusy}>Record escalation</button>
+            </form>
+          </details>}
 
           <section className="ops-ticket-customer">
             <i>{initials(ticket.customer?.name)}</i>
             <span>
-              <b>{ticket.customer?.name || "Deleted customer"}</b>
+              <b>{ticket.customer?.name || (ticket.guestEmail ? "Guest contact" : "Deleted customer")}</b>
               <small>
-                {ticket.customer?.email || "Customer identity removed"}
+                {ticket.customer?.email || ticket.guestEmail || "Customer identity removed"}
               </small>
               {ticket.customer?.mobile && (
                 <small>{ticket.customer.mobile}</small>
@@ -536,6 +563,7 @@ function TicketDetailContent({
             </div>
           </section>
 
+          {ticket.satisfaction != null && <p>Customer satisfaction · {ticket.satisfaction}/5</p>}
           {ticket.status === "RESOLVED" && (
             <section className="ops-resolved-callout">
               <CheckCircle2 />

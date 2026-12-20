@@ -438,3 +438,23 @@
 .google-account-proof summary { cursor:pointer; }
 .google-account-proof label { display:grid; gap:6px; margin:12px 0; }
 .google-account-proof input { padding:12px; border:1px solid #ccc; border-radius:8px; }
+.auth-method-divider { display: flex; align-items: center; gap: 14px; margin: 28px 0 24px; color: #70676a; font-size: 12px; }
+.auth-method-divider::before, .auth-method-divider::after { content: ""; height: 1px; flex: 1; background: #d9d1ce; }
+.mobile-auth-form { width: 100%; max-width: 500px; margin: 18px 0; text-align: left; }
+.mobile-auth-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.mobile-auth-form label { display: block; font-size: 13px; font-weight: 600; color: #1c0710; margin: 0; }
+.mobile-auth-number { display: flex; align-items: center; border: 1px solid #bbaaa9; border-radius: 9px; background: #fffdfa; min-width: 0; }
+.mobile-auth-number > span { padding: 0 14px; border-right: 1px solid #ded6d2; font-size: 12px; color: #622f2e; flex: none; }
+.mobile-auth-form .mobile-auth-number input, .mobile-auth-form input.mobile-auth-code { width: 100%; min-width: 0; min-height: 48px; padding: 12px; font-size: 16px; color: #1c0710; background: #fffdfa; border: 0; border-radius: 9px; margin: 0; }
+.mobile-auth-form input.mobile-auth-code { border: 1px solid #bbaaa9; letter-spacing: .28em; }
+.mobile-auth-number:focus-within { outline: 2px solid #622f2e; outline-offset: 3px; }
+.mobile-auth-form input:focus-visible, .mobile-auth-form button:focus-visible { outline: 2px solid #622f2e; outline-offset: 3px; }
+.mobile-auth-form .mobile-auth-submit { width: 100%; border: 1px solid #1c0710; border-radius: 9px; background: #1c0710; color: #fff; min-height: 48px; padding: 12px 18px; font-size: 14px; font-weight: 600; }
+.mobile-auth-form button:disabled { opacity: .5; cursor: not-allowed; }
+.mobile-auth-actions { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
+.mobile-auth-actions button, .mobile-auth-retry { text-decoration: underline; font-size: 12px; min-height: 44px; color: #622f2e; }
+.mobile-auth-form .mobile-auth-consent { margin: 12px 0 0; color: #70676a; font-size: 11px; line-height: 1.7; }
+.mobile-auth-consent a { text-decoration: underline; }
+.mobile-auth-captcha { min-width: 0; }
+.portal .mobile-auth-form { padding: 0 20px 12px; }
+.portal .account-auth-methods article { min-width: 0; overflow-wrap: anywhere; }

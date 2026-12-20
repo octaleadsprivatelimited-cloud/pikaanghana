@@ -45,7 +45,7 @@ async function start(persistence: PrismaPersistence | null = null, providerReque
 }
 
 function checkout(variantId: string, paymentProvider = "cod") {
-  return {
+  return { acceptedTerms: "2026-12-07",
     lines: [{ variantId, quantity: 2 }], postalCode: "500081", paymentProvider,
     contact: { name: "Test Buyer", email: "buyer@example.com", phone: "9876543210" },
     shippingAddress: { line1: "10 Test Street", city: "Hyderabad", state: "Telangana", country: "IN" },
@@ -147,6 +147,43 @@ describe("checkout failure recovery", () => {
     expect(requests[1]?.headers["x-idempotency-key"]).toBe(requests[0]?.headers["x-idempotency-key"]);
     expect(requests[1]?.body.order_id).toBe(requests[0]?.body.order_id);
     expect(variant).toMatchObject(before);
+  });
+
+  it("uses one Cashfree replacement after an expired session and an ambiguous retry", async () => {
+    const writes: Array<{ id: string; key: string }> = [];
+    let paymentStatus: string | undefined = "PENDING";
+    const providerRequest = vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "GET") {
+        if (String(url).endsWith("/payments")) return Response.json(paymentStatus ? [{ payment_status: paymentStatus }] : []);
+        const externalId = String(url).split("/").at(-1);
+        return new Response(JSON.stringify({ order_id: externalId, order_status: "EXPIRED" }));
+      }
+      const body = JSON.parse(String(init?.body));
+      writes.push({ id: body.order_id, key: (init?.headers as Record<string, string>)["x-idempotency-key"]! });
+      if (writes.length === 2) throw new Error("Replacement response lost");
+      return new Response(JSON.stringify({ order_id: body.order_id, payment_session_id: "fixture-session" }));
+    });
+    const { store, post } = await start(null, providerRequest);
+    store.integrations.set("cashfree-test", {
+      id: "cashfree-test", kind: "PAYMENT", provider: "cashfree", enabled: true, priority: 1, environment: "TEST",
+      encryptedCredentials: new SecretVault(config.INTEGRATION_ENCRYPTION_KEY).encrypt({ clientId: "test-id", clientSecret: "test-secret" }),
+      publicConfig: {}, updatedAt: new Date().toISOString(),
+    });
+    const variant = store.listProducts()[0]!.variants[0]!;
+    const created = await post("/api/v1/checkout", checkout(variant.id, "cashfree"), { "idempotency-key": crypto.randomUUID() });
+    expect(created.status).toBe(201);
+    const { order, paymentAttemptToken } = created.body.data;
+    const retry = (provider: string) => post("/api/v1/payments/retry", { orderNumber: order.number, provider, attemptToken: paymentAttemptToken });
+    expect((await retry("razorpay")).body.error.code).toBe("PAYMENT_PROVIDER_CHANGE_BLOCKED");
+    expect((await retry("cashfree")).body.error.code).toBe("PAYMENT_TERMINATION_PENDING");
+    paymentStatus = "SUCCESS";
+    expect((await retry("cashfree")).body.error.code).toBe("PAYMENT_ALREADY_PAID");
+    expect(writes).toHaveLength(1);
+    paymentStatus = "FAILED";
+    expect((await retry("cashfree")).status).toBe(503);
+    expect((await retry("cashfree")).status).toBe(201);
+    expect(writes[2]).toEqual(writes[1]);
+    expect(writes[1]?.id).not.toBe(writes[0]?.id);
   });
 });
 

@@ -34,5 +34,10 @@ export function confirmedOrLatestPayment(payments: CustomerPayment[]) {
 }
 export function loginReturnPath(search: string) {
   const value = new URLSearchParams(search).get("returnTo");
-  return value && /^\/transaction\/[^/?#]+$/.test(value) ? value : null;
+  if (!value) return null;
+  if (/^\/transaction\/[^/?#]+$/.test(value)) return value;
+  if (!value.startsWith("/track?")) return null;
+  const params = new URLSearchParams(value.slice("/track?".length));
+  const number = params.get("orderNumber");
+  return params.size === 1 && number && /^[A-Za-z0-9_-]{3,40}$/.test(number) ? `/track?${new URLSearchParams({ orderNumber: number })}` : null;
 }

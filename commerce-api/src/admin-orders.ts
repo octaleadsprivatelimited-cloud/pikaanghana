@@ -4,6 +4,8 @@ import type {
   StoredShipment,
   StoredUser,
 } from "./store.js";
+import { splitFulfilmentTotals } from "./customer-safe-dto.js";
+import { orderWorkspace } from "./order-workspace.js";
 
 const roundMoney = (value: number) => Math.round(value * 100) / 100;
 
@@ -37,6 +39,8 @@ const adminShipmentDto = (shipment?: StoredShipment) =>
         status: shipment.status,
         createdAt: shipment.createdAt,
         events: shipment.events.map((event) => ({ ...event })),
+        items: shipment.items,
+        codExpectedMinor: shipment.codExpectedMinor,
       }
     : null;
 
@@ -62,6 +66,9 @@ export function adminOrderDto(order: StoredOrder, customer?: StoredUser) {
     id: order.id,
     number: order.number,
     status: order.status,
+    workspace: order.workspace ?? orderWorkspace(null),
+    workspaceRedacted: snapshot.redacted === true,
+    ...(snapshot.gst && { fiscalPricing: true }),
     createdAt: order.createdAt,
     customer: {
       id: customer?.id || order.userId || null,
@@ -78,7 +85,9 @@ export function adminOrderDto(order: StoredOrder, customer?: StoredUser) {
       country: address.country || null,
       gstin: snapshot.gstin || null,
     },
+    billingAddress: snapshot.billing || null,
     lineItems: order.lines.map((line) => ({
+      orderItemId: line.orderItemId,
       variantId: line.variantId,
       name: line.name,
       sku: line.sku,
@@ -93,9 +102,11 @@ export function adminOrderDto(order: StoredOrder, customer?: StoredUser) {
       discount: order.discount,
       tax: order.tax,
       shipping: order.shipping,
+      ...(snapshot.codFee ? { codFee: snapshot.codFee } : {}),
       total: order.total,
       currency: payment?.currency || "INR",
     },
+    manualReimbursement: order.invoiceSnapshot?.manualReimbursement || null,
     payment: payment
       ? {
           provider: payment.provider || "payment-provider",
@@ -104,7 +115,7 @@ export function adminOrderDto(order: StoredOrder, customer?: StoredUser) {
           amount: capturedAmount,
           currency: payment.currency || "INR",
           refundedAmount,
-          refundableAmount: ["CAPTURED", "PARTIALLY_REFUNDED"].includes(
+          refundableAmount: payment.provider !== "manual_bank" && ["CAPTURED", "PARTIALLY_REFUNDED"].includes(
             payment.status || "",
           )
             ? roundMoney(Math.max(0, capturedAmount - committedRefundAmount))
@@ -126,6 +137,8 @@ export function adminOrderDto(order: StoredOrder, customer?: StoredUser) {
         ? { ...order.shippingSelection }
         : null,
       shipment: adminShipmentDto(order.shipment),
+      parcels: order.parcels?.map(parcel => adminShipmentDto(parcel)!),
+      fulfillment: splitFulfilmentTotals(order),
     },
     history: order.history.map((entry) => ({
       from: entry.from || null,

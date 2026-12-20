@@ -1,4 +1,5 @@
-import { productRouteKey } from "@/lib/product-url";
+import { productPath, productRouteKey } from "@/lib/product-url";
+import { ProductAlertControls } from "./ProductAlertControls";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { productAnalyticsItem } from "@/lib/commerce-analytics";
@@ -10,6 +11,7 @@ import {
   Heart,
   Minus,
   Plus,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Truck,
@@ -20,13 +22,21 @@ import { useCommerceCart } from "@/lib/commerce-cart";
 import { storefrontPreview } from "@/lib/storefront-preview";
 import { useStoreProducts } from "@/lib/store-products";
 import { useStorefrontConfig } from "@/lib/storefront-config";
-import { deliveryAnnouncement, deliveryEstimate } from "@/lib/delivery-policy";
+import { deliveryAnnouncement, deliveryEstimate, hasManualDeliveryZones } from "@/lib/delivery-policy";
 import { StorePage } from "./StoreHeader";
 import { toast } from "sonner";
 import { notifyBagAdded } from "@/lib/store-notifications";
 import { Route } from "@/routes/product.$productId";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ProductImageZoom } from "./ProductImageZoom";
+import { RecentlyViewedProducts } from "./RecentlyViewedProducts";
+import { ProductDescription } from "./ProductDescription";
+import { ProductRelationships } from "./ProductRelationships";
+import { ProductReviews } from "./ProductReviews";
+import { ProductQuestions } from "./ProductQuestions";
+import { ProductDeliveryEstimate } from "./ProductDeliveryEstimate";
+import { ProductModelViewer } from "./ProductModelViewer";
+import "./product-discovery.css";
 function initialProductOptions(product: Product | undefined, requestedVariantId?: string) {
   const variants = product?.variants || [];
   const requested = variants.find((variant) => variant.id === requestedVariantId);
@@ -43,7 +53,7 @@ export function ProductDetailPage() {
   const products = useStoreProducts(initialProducts);
   const storefront = useStorefrontConfig();
   const legacyProduct = fallbackProducts.find((item) => item.id === productId);
-  const product =
+  const catalogProduct =
     products.find((item) => item.id === productId || item.slug === productId || item.id === loadedProduct?.id) || loadedProduct ||
     (legacyProduct
       ? products.find(
@@ -52,6 +62,9 @@ export function ProductDetailPage() {
             item.category.toLowerCase() === legacyProduct.category.toLowerCase(),
         )
       : undefined);
+  const product = catalogProduct && loadedProduct?.id === catalogProduct.id
+    ? { ...catalogProduct, presentation: { ...catalogProduct.presentation, relationships: loadedProduct.presentation?.relationships } }
+    : catalogProduct;
   const [qty, setQty] = useState(1);
   const [selection, setSelection] = useState(() => ({ productId: product?.id, requestedVariantId, options: initialProductOptions(product, requestedVariantId) }));
   // Route changes must render the requested option immediately, including SSR.
@@ -63,6 +76,7 @@ export function ProductDetailPage() {
   const [gallerySelection, setGallerySelection] = useState({ key: "", url: "" });
   const [wishlistBusy, setWishlistBusy] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [manualShare, setManualShare] = useState({ productId: "", url: "" });
   useEffect(() => { setQty(1); }, [product?.id, requestedVariantId]);
   const selectedVariant = product?.variants?.find(
     (variant) =>
@@ -90,9 +104,10 @@ export function ProductDetailPage() {
     : [];
   const basePrice = selectedVariant?.price ?? product.price;
   const baseMrp = selectedVariant?.mrp ?? product.mrp;
-  const price = priceIncludingTax(basePrice, product.taxRate);
-  const mrp = priceIncludingTax(baseMrp, product.taxRate);
+  const price = priceIncludingTax(basePrice, product.taxRate, product.priceIncludesTax);
+  const mrp = priceIncludingTax(baseMrp, product.taxRate, product.priceIncludesTax);
   const hasAvailableVariant = Boolean(product.variants?.some((variant) => variant.stock > 0));
+  const displayedInStock = selectedVariant ? selectedVariant.stock > 0 : hasAvailableVariant;
   const missingOptions = selectableOptions
     .map((option) => option.name)
     .filter((name) => !selected[name]);
@@ -120,14 +135,16 @@ export function ProductDetailPage() {
     );
   const primaryImage = selectedVariant?.image || product.image;
   const primaryAlt = selectedVariant?.imageAlt || product.imageAlt || product.name;
-  const galleryImages = [
-    ...(primaryImage ? [{ url: primaryImage, alt: primaryAlt }] : []),
-    ...(product.images || []).filter((image) => image.url !== primaryImage),
-  ].filter((image, index, images) => images.findIndex((item) => item.url === image.url) === index);
+  const typedMedia = product.media?.filter(item => !item.variantId || selectedVariant?.id === item.variantId);
+  const galleryImages = (product.media?.length ? typedMedia ?? [] : [
+    ...(primaryImage ? [{ url: primaryImage, alt: primaryAlt, type: "IMAGE" as const }] : []),
+    ...(product.images || []).map(item => ({ ...item, type: "IMAGE" as const })),
+  ]).filter((image, index, images) => images.findIndex((item) => item.url === image.url) === index);
   const galleryKey = `${product.id}:${selectedVariant?.id || "default"}`;
+  const defaultAsset = galleryImages.find(item => item.type === "IMAGE" && item.url === primaryImage) ?? galleryImages[0];
   const activeImage = gallerySelection.key === galleryKey
-    ? galleryImages.find((image) => image.url === gallerySelection.url) || galleryImages[0]
-    : galleryImages[0];
+    ? galleryImages.find((image) => image.url === gallerySelection.url) || defaultAsset
+    : defaultAsset;
   const toggleWishlist = async () => {
     setWishlistBusy(true);
     try {
@@ -137,6 +154,23 @@ export function ProductDetailPage() {
       toast.error("Wishlist could not be updated. Please try again.");
     } finally {
       setWishlistBusy(false);
+    }
+  };
+  const shareProduct = async () => {
+    const url = new URL(productPath(product), window.location.origin).href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: product.name, url });
+        return;
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Product link copied");
+    } catch {
+      setManualShare({ productId: product.id, url });
     }
   };
   const add = async () => {
@@ -162,23 +196,26 @@ export function ProductDetailPage() {
           <ChevronRight />
           <span>{product.name}</span>
         </div>
-        <section className="product-detail">
-          <div className="product-gallery" aria-label="Product photos">
-            {activeImage ? <ProductImageZoom key={`${galleryKey}:${activeImage.url}`} src={activeImage.url} alt={activeImage.alt} /> : <div className="detail-art main">{product.glyph}</div>}
-            {galleryImages.length > 1 && <div className="product-thumbnails" aria-label="Choose a product photo">
+        <section className={`product-detail${product.presentation?.template === "gallery" ? " product-detail-gallery-layout" : ""}`}>
+          <div className="product-gallery" aria-label="Product media">
+            {!activeImage ? <div className="detail-art main">{product.glyph}</div> : activeImage.type === "VIDEO" ?
+              <video key={`${galleryKey}:${activeImage.url}`} className="detail-product-video" src={activeImage.url} controls playsInline preload="none" aria-label={activeImage.alt} /> : activeImage.type === "MODEL" ?
+                <ProductModelViewer key={`${galleryKey}:${activeImage.url}`} url={activeImage.url} name={activeImage.alt} /> :
+                <ProductImageZoom key={`${galleryKey}:${activeImage.url}`} src={activeImage.url} alt={activeImage.alt} />}
+            {galleryImages.length > 1 && <div className="product-thumbnails" aria-label="Choose product media">
               {galleryImages.map((image, index) => <button
                 type="button"
                 key={image.url}
-                aria-label={`View product photo ${index + 1}`}
+                aria-label={`View product ${image.type === "IMAGE" ? "photo" : image.type === "VIDEO" ? "video" : "3D model"} ${index + 1}`}
                 aria-pressed={activeImage?.url === image.url}
                 onClick={() => setGallerySelection({ key: galleryKey, url: image.url })}
               >
-                <img src={image.url} alt={image.alt} loading="lazy" />
+                {image.type === "IMAGE" ? <img src={image.url} alt={image.alt} loading="lazy" /> : <span>{image.type === "VIDEO" ? "Video" : "3D"}</span>}
               </button>)}
             </div>}
           </div>
           <div className="buy-panel">
-            <p className="eyebrow">{product.category}</p>
+            <p className="eyebrow">{product.presentation?.typeLabel || product.category}</p>
             <h1>{product.name}</h1>
             <div className="detail-price">
               {money(price)} {baseMrp > basePrice && <s>{money(mrp)}</s>}
@@ -187,12 +224,15 @@ export function ProductDetailPage() {
               )}
             </div>
             <p className="tax-note">Inclusive of all taxes</p>
-            <p className={`product-availability${hasAvailableVariant ? " available" : ""}`}>
-              <span aria-hidden="true" />{hasAvailableVariant ? "In stock" : "Currently sold out"}
+            <button className="product-share" type="button" onClick={() => void shareProduct()}><Share2 size={16} /> Share product</button>
+            {manualShare.productId === product.id && <label className="product-share-link">
+              Product link
+              <input type="url" readOnly value={manualShare.url} onFocus={event => event.currentTarget.select()} />
+            </label>}
+            <p className={`product-availability${displayedInStock ? " available" : ""}`}>
+              <span aria-hidden="true" />{displayedInStock ? "In stock" : "Currently sold out"}
             </p>
-            <p className="detail-copy">
-              {product.description || "Explore thoughtful silhouettes for everyday dressing."}
-            </p>
+            <ProductDescription value={product.description || "Explore thoughtful silhouettes for everyday dressing."} formatted={product.presentation?.descriptionFormat === "formatted"} />
             {selectableOptions.map((opt) => (
               <div className="option-picker" key={opt.name}>
                 <div>
@@ -242,7 +282,7 @@ export function ProductDetailPage() {
                 disabled={adding || cart.pending || !selectedVariant || selectedVariant.stock < 1}
               >
                 <ShoppingBag />
-                {adding ? "Adding…" : !hasAvailableVariant ? "Sold out" : selectionPending ? selectionPrompt : "Add to bag"}
+                {adding ? "Adding…" : !displayedInStock ? "Sold out" : selectionPending ? selectionPrompt : "Add to bag"}
               </button>
               <button className="save" aria-label={wishlist.saved.includes(product.id) ? "Remove from wishlist" : "Save to wishlist"} aria-pressed={wishlist.saved.includes(product.id)} disabled={wishlistBusy} onClick={() => void toggleWishlist()}>
                 <Heart fill={wishlist.saved.includes(product.id) ? "currentColor" : "none"} />
@@ -258,14 +298,14 @@ export function ProductDetailPage() {
                 void add().then(saved => { if (saved) void navigate({ to: "/checkout" }); });
               }}
             >
-              {storefrontPreview ? "Ordering opens soon" : !hasAvailableVariant ? "Sold out" : selectionPending ? `${selectionPrompt} to buy` : "Buy it now"}
+              {storefrontPreview ? "Ordering opens soon" : !displayedInStock ? "Sold out" : selectionPending ? `${selectionPrompt} to buy` : "Buy it now"}
             </a>
             <div className="delivery-box">
               <div>
                 <Truck />
                 <span>
                   <b>Delivery</b>
-                  <small>{deliveryAnnouncement(storefront)} · Estimated {deliveryEstimate(storefront)}</small>
+                  <small>{deliveryAnnouncement(storefront)}{!hasManualDeliveryZones(storefront) && ` · Estimated ${deliveryEstimate(storefront)}`}</small>
                 </span>
               </div>
               <div>
@@ -283,11 +323,14 @@ export function ProductDetailPage() {
                 </span>
               </div>
             </div>
+            {!storefrontPreview && <ProductDeliveryEstimate productId={product.id} variantId={selectedVariant?.id} quantity={qty} selectionRequired={selectionPending} />}
+            {!storefrontPreview && selectedVariant && <ProductAlertControls key={selectedVariant.id} variantId={selectedVariant.id} available={selectedVariant.stock > 0} currentPrice={priceIncludingTax(selectedVariant.price, product.taxRate, product.priceIncludesTax)} />}
             <section className="product-details-accordion" aria-label="Product information">
               <details open>
                 <summary>Product details<Plus aria-hidden="true" /></summary>
             <dl>
               {Object.entries(product.specifications || {}).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              {(product.presentation?.metafields ?? []).map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.type === "url" ? <a href={field.value} rel="noreferrer" target="_blank">View {field.label}</a> : field.type === "boolean" ? (field.value === "true" ? "Yes" : "No") : field.value}</dd></div>)}
               {product.brand ? <div><dt>Brand</dt><dd>{product.brand}</dd></div> : null}
               {selectedVariant?.sku && <div>
                 <dt>SKU</dt>
@@ -298,12 +341,18 @@ export function ProductDetailPage() {
               <details>
                 <summary>Delivery & returns<Plus aria-hidden="true" /></summary>
                 <p>Delivery availability and charges are shown at checkout. For order concerns and the applicable return terms, see our <a href="/shipping-returns">delivery and refund policy</a>.</p>
+                <p>Displayed prices include applicable GST{product.taxRate === undefined ? "." : ` at ${product.taxRate}%.`}</p>
+                {storefront.returnRequestWindowDays > 0 && <p>Eligible online returns can be requested within {storefront.returnRequestWindowDays} days of delivery.</p>}
+                {product.presentation?.warranty && <p className="product-warranty">Warranty: {product.presentation.warranty}</p>}
                 <a className="product-help-link" href="/contact">Need help? Contact us <ChevronRight size={14} /></a>
               </details>
             </section>
           </div>
         </section>
-
+        {!storefrontPreview && <ProductReviews key={product.id} id={product.id} />}
+        {!storefrontPreview && <ProductQuestions key={product.id} id={product.id} />}
+        <ProductRelationships product={product} catalog={products} />
+        <RecentlyViewedProducts productId={product.id} products={products} />
       </main>
       <DialogContent className="max-w-[calc(100vw-32px)] sm:max-w-lg">
         <DialogHeader>

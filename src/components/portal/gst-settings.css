@@ -1,0 +1,49 @@
+.gst-settings,
+.gst-documents {
+  display: grid;
+  min-width: 0;
+  gap: .75rem;
+  padding: 1rem;
+}
+.gst-documents > summary {
+  cursor: pointer;
+  padding-block: .3rem;
+}
+.gst-settings form,
+.gst-settings fieldset,
+.gst-documents form,
+.gst-documents fieldset {
+  display: grid;
+  min-width: 0;
+  gap: .6rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.gst-settings .form-grid,
+.gst-documents .form-grid {
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+}
+.gst-settings label,
+.gst-documents label {
+  display: grid;
+  margin: 0;
+  gap: .3rem;
+}
+.gst-settings .gst-check,
+.gst-documents .gst-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.gst-check input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+}
+.gst-documents button {
+  margin: .25rem 0;
+}

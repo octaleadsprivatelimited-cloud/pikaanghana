@@ -27,5 +27,8 @@ it("counts only successful refunds and keeps pending refunds separate", () => {
 });
 it("returns Google sign-in only to an internal transaction page", () => {
   expect(loginReturnPath("?returnTo=%2Ftransaction%2FPG-123")).toBe("/transaction/PG-123");
+  expect(loginReturnPath(`?returnTo=${encodeURIComponent("/track?orderNumber=PG-123")}`)).toBe("/track?orderNumber=PG-123");
+  expect(loginReturnPath(`?returnTo=${encodeURIComponent("/track?orderNumber=PG-123&contact=private@example.test")}`)).toBeNull();
+  expect(loginReturnPath(`?returnTo=${encodeURIComponent("/track?orderNumber=PG-123&orderNumber=PG-456")}`)).toBeNull();
   for (const value of ["//evil.test", "https://evil.test", "/login", "/transaction/one?email=secret", "/transaction/one#secret"]) expect(loginReturnPath(`?returnTo=${encodeURIComponent(value)}`)).toBeNull();
 });

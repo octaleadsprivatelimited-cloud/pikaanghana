@@ -3,13 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { PrismaPersistence } from "../src/persistence.js";
 import type { StoredUser } from "../src/store.js";
 
-const customer: StoredUser = {
+const customer = {
   id: "f6aa50e2-5e73-47c6-9c0d-15c68c095e1b",
   name: "Persisted Google Customer",
   email: "persisted@example.com",
   role: "CUSTOMER",
   permissions: [],
-};
+} satisfies StoredUser;
 
 function persistedUser(user: StoredUser = customer) {
   const now = new Date();
@@ -76,7 +76,7 @@ describe("Google identity persistence", () => {
       authIdentity: {
         findUnique: vi
           .fn()
-          .mockResolvedValueOnce({ id: "identity-1", userId: customer.id })
+          .mockResolvedValueOnce({ id: "identity-1", userId: customer.id, user: { role: "CUSTOMER" } })
           .mockResolvedValueOnce({ userId: customer.id })
           .mockResolvedValueOnce({ userId: "another-user" })
           .mockResolvedValueOnce({

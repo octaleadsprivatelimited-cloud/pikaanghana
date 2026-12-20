@@ -1,12 +1,16 @@
-# Vercel deployment
+# Legacy Vercel configuration
 
-## Current temporary frontend preview
+**Hostinger is the selected deployment target.** Follow [HOSTINGER.md](./HOSTINGER.md). `pnpm build` prepares Hostinger; CI no longer builds or publishes Vercel. The Vercel commands and configurations below are retained only for explicit compatibility testing.
 
-`vercel.json` deploys only the Vite/Nitro storefront. `pnpm build` and `pnpm build:vercel` explicitly build in production mode with `VITE_STOREFRONT_PREVIEW=true`. The public URL is https://pikaanghana.vercel.app, deployed from `codex/pikaanghana` in `octaleadsprivatelimited-cloud/pikaanghana`.
+Both Vercel configuration files now contain `git.deploymentEnabled=false`, using the [documented Vercel Git setting](https://vercel.com/docs/project-configuration/git-configuration). This local setting does not alter the remote project until a later push, and no push or deployment is part of this update. The existing hosted preview and domain/DNS have not been changed.
+
+## Retained temporary frontend preview
+
+The retained `vercel.json` profile builds only the Vite/Nitro storefront when explicitly invoked. `pnpm build:vercel` builds in production mode with `VITE_STOREFRONT_PREVIEW=true`; the default `pnpm build` uses Hostinger. The previously published preview URL is https://pikaanghana.vercel.app, from `codex/pikaanghana` in `octaleadsprivatelimited-cloud/pikaanghana`.
 
 The preview reads the eight sample garments from bundled clothing data and images. Search, filtering, product variants, the local bag and local wishlist work without an API or database. Checkout, sign-in, account, admin and tracking pages display an opening-soon notice. No orders, payments or account changes are accepted. No MySQL credentials or backend environment variables are required for this profile. The custom domain is not configured by this change.
 
-The project framework remains **Services** and Node.js **24**, with only the `app` service active. Push to the production branch to trigger the connected GitHub deployment. The API source remains in the repository for later activation but is not built or deployed by this profile.
+The retained profile uses framework **Services** and Node.js **24**, with only the `app` service. Automatic Git deployment is disabled in the local configuration. The API source is not built by this profile.
 
 Validate the exact deployment output with:
 
@@ -50,7 +54,7 @@ Configure these privately in the pikaanghana Vercel project before enabling prod
 - A dedicated hosted MySQL `DATABASE_URL` and `USE_DATABASE=true`. Local Docker ports and volumes cannot be reached from Vercel. Run `pnpm --dir commerce-api db:deploy` with the production credentials before using the API. Do not seed demo products into production automatically.
 - Fresh production `JWT_SECRET`, `JWT_REFRESH_SECRET` and `INTEGRATION_ENCRYPTION_KEY`. Never upload local `.env` or copy secrets from another client.
 - Client-owned Firebase settings and `STORE_ADMIN_EMAIL` for Google sign-in/admin; payment, shipping, email and analytics settings as needed. They remain disconnected until the client supplies accounts. Production readiness checks intentionally block unconfigured live payment/shipping flows.
-- **Durable media storage:** existing admin image uploads write to `UPLOAD_DIR`. Vercel Functions do not provide a durable writable filesystem. The `/uploads/*` rewrite preserves the current API path but does not make uploads persistent. Connect a durable object-storage adapter (or a separately hosted persistent API) before enabling admin uploads; an HTTPS `PUBLIC_UPLOAD_BASE_URL` alone does not configure storage.
+- **Durable media storage:** select `MEDIA_STORAGE_PROVIDER=s3` and configure the dedicated S3-compatible endpoint, bucket, credentials, signing region and key prefix. Set `PUBLIC_UPLOAD_BASE_URL` to the public image/CDN URL for that prefix; the adapter does not change bucket permissions. Production Vercel functions reject local-disk uploads. `/uploads/*` preserves legacy routing but does not turn local files into durable storage. Admin editors show configuration status, not a successful connection test. Existing files are not migrated automatically, and published files are retained after references are removed. See README.md for the storage contract.
 - **Notification worker:** the default export in `src/app.ts` initializes the API without starting the standalone server's repeating worker. Run `pnpm --dir commerce-api notifications:process` on a secure scheduler/worker against the same database for email retries. Do not rely on a function instance staying alive after requests.
 
 The repository contains backend source and migrations, not a production database, user accounts or uploaded images. Database/media/worker setup is required before claiming full production readiness.

@@ -1,23 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  ArrowDownRight,
-  ArrowUpRight,
   BarChart3,
   Box,
   ChevronRight,
   CircleDollarSign,
   Code2,
   CreditCard,
+  Download,
   ExternalLink,
   FileText,
   Globe2,
   LayoutDashboard,
   LifeBuoy,
-  MoreHorizontal,
   Package,
-  Plus,
   RefreshCw,
   RotateCcw,
   Save,
@@ -30,10 +27,34 @@ import {
   Zap,
 } from "lucide-react";
 import { PortalShell } from "./PortalShell";
+import { AdminStaffWorkspace, PersonalStaffWorkspace } from "./AdminStaffWorkspace";
+import { RecordedCodReimbursement, type CodReimbursementSummary } from "./RecordedCodReimbursement";
 import { AdminCouponsWorkspace } from "./AdminCouponsWorkspace";
+import { AdminAutomaticOffers, AdminSearchRules } from "./AdminDiscoveryAndOffers";
+import { AdminCommerceWorkflowApprovals, AdminMerchantNotifications } from "./AdminMerchantWorkflows";
+import { AccountDevices, AdminIssueGiftCard } from "./AccountCommerceTools";
+import { AdminReviewModeration } from "../store/ProductReviews";
+import { AdminProductQuestions } from "../store/ProductQuestions";
+import { AdminRewardsPanel } from "./CustomerRewards";
+import { AdminContentWorkspace } from "./AdminContentWorkspace";
 import { AdminNewsletterWorkspace } from "./AdminNewsletterWorkspace";
+import { AdminCommerceReport } from "./AdminCommerceReport";
+import { AdminPaymentSettlements } from "./AdminPaymentSettlements";
+import { AdminFinanceLedger, AdminReceipts } from "./AdminFinanceOperations";
+import { AdminLocalSettlementFeeds } from "./AdminLocalSettlementFeeds";
+import { AdminSettlementReport } from "./AdminSettlementReport";
+import { AdminMerchantExpenses } from "./AdminMerchantExpenses";
+import { AdminFinanceSummary } from "./AdminFinanceSummary";
+import { AdminPaymentReviews } from "./AdminPaymentReviews";
+import { AdminOrderMessages } from "./AdminOrderMessages";
+import { AdminReceivablesReport } from "./AdminReceivablesReport";
+import { AdminCommerceAnalysis } from "./AdminCommerceAnalysis";
+import { AdminMerchandisePerformance } from "./AdminMerchandisePerformance";
+import { AdminCodRemittances } from "./AdminCodRemittances";
+import { AdminDraftOrders } from "./AdminDraftOrders";
+import { AdminOrderParcels, type AdminParcel } from "./AdminOrderParcels";
 import { money } from "@/data/commerce";
-import { CommerceApiError, commerceApi, sessionExpiredEvent } from "@/lib/commerce-api";
+import { CommerceApiError, commerceApi, commerceDownload, saveCommerceDownload, sessionExpiredEvent } from "@/lib/commerce-api";
 import {
   hasPortalPermission,
   loadPortalSession,
@@ -46,9 +67,25 @@ import { PortalRedirect } from "./PortalRedirect";
 import { defaultStorefrontConfig, publishStorefrontConfig, type StorefrontConfig } from "@/lib/storefront-config";
 import { BrandingSettingsForm, brandingFields, type BrandingKind } from "./BrandingSettingsForm";
 import { AdminPromotionsWorkspace } from "./AdminPromotionsWorkspace";
+import { AdminLocalCampaigns } from "./AdminLocalCampaigns";
+import { localCampaignHost } from "@/lib/local-campaign-tracking";
 import { AdminInventoryWorkspace, AdminProductsWorkspace } from "./AdminProductsWorkspace";
+import { AdminWarehouseWorkspace } from "./AdminWarehouseWorkspace";
+import type { ReturnDetail } from "./customer-ops/types";
 import { AdminIntegrationsWorkspace } from "./AdminIntegrationsWorkspace";
 import { AdminAcquisitionPanel } from "./AdminAcquisitionPanel";
+import { AdminManagedCollections } from "./AdminManagedCollections";
+import { AdminStoreInsights, AdminTrafficAndAudit } from "./AdminStoreInsights";
+import { AdminOrderWorkspace, type AdminOrderWorkspaceData } from "./AdminOrderWorkspace";
+import { AdminApprovalPolicy, AdminOrderPacking, OrderApprovalPanel, OrderApprovalQueue } from "./AdminOrderEvidence";
+import { AdminPlacedOrderEdit } from "./AdminPlacedOrderEdit";
+import { ManualDeliveryZones } from "./ManualDeliveryZones";
+import { GstOrderDocuments } from "./GstOrderDocuments";
+import { AdminGstSettings } from "./AdminGstSettings";
+import { DeliveryServiceSettings } from "./DeliveryServiceSettings";
+import { DeliveryExceptions, DeliveryOrderActions } from "./DeliveryOperations";
+import type { DeliveryRateExtras } from "../../../commerce-api/src/delivery-service-contract";
+import { orderChannels, orderFulfilmentViews, orderPaymentViews, type AdminOrderViews } from "../../../commerce-api/src/admin-order-view-contract";
 import {
   AdminCustomerOperations,
   type CustomerOperationsTab,
@@ -57,222 +94,37 @@ import {
 const navDefinitions: Array<[string, React.ReactNode, string[]]> = [
   ["Overview", <LayoutDashboard />, []],
   ["Products", <Package />, ["products:read", "products:create", "products:update"]],
-  ["Orders", <ShoppingCart />, ["orders:read", "orders:update"]],
+  ["Orders", <ShoppingCart />, ["orders:read"]],
   ["Customers", <Users />, ["customers:read", "customers:update"]],
-  ["Returns", <RotateCcw />, ["returns:read", "returns:update"]],
+  ["Returns", <RotateCcw />, ["returns:read"]],
   ["Support", <LifeBuoy />, ["support:read", "support:update"]],
-  ["Inventory", <Box />, ["inventory:read", "inventory:update"]],
-  ["Payments", <CreditCard />, ["payments:read", "orders:refund"]],
-  ["Shipping", <Truck />, ["shipping:create", "orders:read"]],
+  ["Inventory", <Box />, ["inventory:read", "inventory:update", "warehouse:read"]],
+  ["Payments", <CreditCard />, ["payments:read"]],
+  ["Shipping", <Truck />, ["orders:read"]],
   ["Marketing", <Zap />, ["marketing:update"]],
+  ["Content", <FileText />, ["content:read"]],
   ["Analytics", <BarChart3 />, ["analytics:read"]],
   ["Integrations", <Code2 />, ["settings:read", "settings:update"]],
   ["Settings", <Settings />, ["settings:read", "settings:update"]],
 ];
 
-type AdminAnalytics = {
-  revenue: number;
-  orders: number;
-  averageOrderValue: number;
-  customers: number;
-  failedOrders: number;
-  refunds: number;
-};
-
-type InventoryCountResponse = {
-  items: unknown[];
-  pagination: { total: number };
-};
-
-function Dashboard({
-  onNavigate,
-  can,
-}: {
+function Dashboard({ onNavigate, can }: {
   onNavigate: (tab: string) => void;
   can: (...permissions: string[]) => boolean;
 }) {
-  const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
-  const [orders, setOrders] = useState<AdminOrdersResponse | null>(null);
-  const [lowStock, setLowStock] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [analyticsResult, ordersResult, inventoryResult] = await Promise.all([
-        can("analytics:read")
-          ? commerceApi<AdminAnalytics>("/api/v1/admin/analytics")
-          : Promise.resolve(null),
-        can("orders:read")
-          ? commerceApi<AdminOrdersResponse>("/api/v1/admin/orders?page=1&pageSize=5")
-          : Promise.resolve(null),
-        can("inventory:read")
-          ? commerceApi<InventoryCountResponse>(
-              "/api/v1/admin/inventory?page=1&limit=1&lowStock=true",
-            )
-          : Promise.resolve(null),
-      ]);
-      setAnalytics(analyticsResult);
-      setOrders(ordersResult);
-      setLowStock(inventoryResult?.pagination.total ?? null);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Dashboard data could not be loaded");
-    } finally {
-      setLoading(false);
-    }
-  }, [can]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const summary = orders?.summary;
-  const metrics: Array<[string, string, string, boolean, React.ReactNode]> = [
-    ["Revenue", money(analytics?.revenue ?? summary?.orderValue ?? 0), "Completed orders", true, <CircleDollarSign />],
-    ["Orders", String(analytics?.orders ?? summary?.totalOrders ?? 0), `${summary?.activeCount ?? 0} active`, true, <ShoppingCart />],
-    ["Customers", String(analytics?.customers ?? 0), "Registered customers", true, <Users />],
-    ["Low stock", lowStock === null ? "—" : `${lowStock} items`, "Available at threshold", lowStock === 0, <AlertTriangle />],
+  const actions = [
+    { icon: <Package />, label: "Manage products", destination: "Products", allowed: can("products:read", "products:create", "products:update") },
+    { icon: <FileText />, label: "Review orders", destination: "Orders", allowed: can("orders:read") },
+    { icon: <Box />, label: "Manage inventory", destination: "Inventory", allowed: can("inventory:read", "inventory:update", "warehouse:read") },
+    { icon: <ExternalLink />, label: "View storefront", destination: "storefront", allowed: true },
   ];
-  const actions: Array<[React.ReactNode, string, string, string]> = [
-    [<Plus />, "Add a product", "Create products and variants", "Products"],
-    [<FileText />, "Review orders", `${summary?.activeCount ?? 0} active orders`, "Orders"],
-    [<RefreshCw />, "Manage inventory", `${lowStock ?? 0} low-stock SKUs`, "Inventory"],
-    [<ExternalLink />, "View storefront", "Open the customer site", "storefront"],
-  ];
-
-  return (
-    <>
-      {error && (
-        <p className="settings-error" role="alert">
-          <AlertTriangle /> {error}
-          <button type="button" onClick={() => void load()}>Try again</button>
-        </p>
-      )}
-      <div className="metric-grid">
-        {metrics.map(([l, v, d, up, icon]) => (
-          <article className="metric" key={String(l)}>
-            <div>
-              <span>{icon}</span>
-              <small>{loading ? "Loading…" : "Live"}</small>
-            </div>
-            <p>{l}</p>
-            <h3>{v}</h3>
-            <em className={up ? "up" : "down"}>
-              {up ? <ArrowUpRight /> : <ArrowDownRight />}
-              {d}
-            </em>
-          </article>
-        ))}
-      </div>
-      <div className="admin-grid">
-        <section className="panel sales-panel">
-          <div className="panel-head">
-            <div>
-              <h2>Revenue overview</h2>
-              <p>Authoritative commerce totals</p>
-            </div>
-            <button type="button" onClick={() => void load()} disabled={loading}>
-              <RefreshCw className={loading ? "spin" : undefined} /> Refresh
-            </button>
-          </div>
-          <div className="sales-total">
-            <span>
-              <b>{money(analytics?.revenue ?? summary?.orderValue ?? 0)}</b>
-              <small>Total revenue</small>
-            </span>
-            <span>
-              <b>{analytics?.orders ?? summary?.totalOrders ?? 0}</b>
-              <small>Orders</small>
-            </span>
-            <span>
-              <b>{money(analytics?.averageOrderValue ?? 0)}</b>
-              <small>Avg. order</small>
-            </span>
-          </div>
-          <div className="live-breakdown">
-            <span><b>{summary?.activeCount ?? 0}</b><small>Active orders</small></span>
-            <span><b>{summary?.readyToShip ?? 0}</b><small>Ready to ship</small></span>
-            <span><b>{analytics?.failedOrders ?? 0}</b><small>Failed orders</small></span>
-            <span><b>{analytics?.refunds ?? 0}</b><small>Refunded orders</small></span>
-          </div>
-        </section>
-        <section className="panel actions">
-          <div className="panel-head">
-            <div>
-              <h2>Quick actions</h2>
-              <p>Common store tasks</p>
-            </div>
-          </div>
-          {actions.map(([i, t, s, destination]) => (
-            <button
-              key={String(t)}
-              type="button"
-              onClick={() => destination === "storefront" ? window.location.assign("/") : onNavigate(destination)}
-              disabled={destination !== "storefront" && !navDefinitions.some(([label]) => label === destination)}
-            >
-              {i}
-              <span>
-                <b>{t}</b>
-                <small>{s}</small>
-              </span>
-              <ChevronRight />
-            </button>
-          ))}
-        </section>
-      </div>
-      <Orders rows={orders?.items ?? []} onViewAll={() => onNavigate("Orders")} />
-    </>
-  );
-}
-function Orders({ rows, onViewAll }: { rows: AdminOrderDTO[]; onViewAll: () => void }) {
-  return (
-    <section className="panel orders">
-      <div className="panel-head">
-        <div>
-          <h2>Recent orders</h2>
-          <p>Latest activity across your store</p>
-        </div>
-          <button type="button" onClick={onViewAll}>
-            View all <ChevronRight />
-        </button>
-      </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Order</th>
-              <th>Customer</th>
-              <th>Product / variant</th>
-              <th>Total</th>
-              <th>Payment</th>
-              <th>Fulfilment</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length ? rows.map((order) => {
-              const line = order.lineItems[0];
-              return (
-                <tr key={order.id}>
-                  <td>{order.number}</td>
-                  <td>{order.customer?.name || order.customer?.email || "Guest"}</td>
-                  <td>{line ? `${line.name || line.sku || "Product"}${line.quantity > 1 ? ` × ${line.quantity}` : ""}` : "—"}</td>
-                  <td>{money(order.totals.total)}</td>
-                  <td className="status-cell"><span className={`status ${String(order.payment?.status || "pending").toLowerCase()}`}>{order.payment?.status || "Pending"}</span></td>
-                  <td className="status-cell"><span className={`status ${order.status.toLowerCase()}`}>{order.status.replaceAll("_", " ")}</span></td>
-                  <td><button type="button" aria-label={`Open ${order.number}`} onClick={onViewAll}><MoreHorizontal /></button></td>
-                </tr>
-              );
-            }) : (
-              <tr><td colSpan={7}>No orders have been placed yet.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
+  return <section className="panel actions">
+    <div className="panel-head"><h2>Quick actions</h2></div>
+    {actions.filter(action => action.allowed).map(({ icon, label, destination }) => <button key={destination} type="button"
+      onClick={() => destination === "storefront" ? window.location.assign("/") : onNavigate(destination)}>
+      {icon}<b>{label}</b><ChevronRight />
+    </button>)}
+  </section>;
 }
 
 function WhiteLabelSettings() {
@@ -332,7 +184,6 @@ function WhiteLabelSettings() {
         setForm(saved);
       }
       publishStorefrontConfig(saved);
-      if (saved.assetCleanupPending) toast.warning("Settings saved. Previous upload cleanup is pending; publish again to retry.");
       toast.success(successMessage);
     } catch (reason) {
       const message =
@@ -356,8 +207,7 @@ function WhiteLabelSettings() {
       const saved = await commerceApi<StorefrontConfig>(`/api/v1/admin/storefront-config/assets/${kind}`, { method: "POST", body });
       updateForm({ [brandingFields[kind]]: saved[brandingFields[kind]] });
       publishStorefrontConfig(saved);
-      if (saved.assetCleanupPending) toast.warning("Logo published. Previous upload cleanup is pending; publish settings again to retry.");
-      else toast.success("Image published. Unused previous uploads removed.");
+      toast.success("Image published. Previous published files are retained.");
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "Logo could not be uploaded";
       setError(message); toast.error(message);
@@ -391,7 +241,8 @@ function WhiteLabelSettings() {
     <>
       <section className="panel form-panel" id="delivery-rules">
         <div className="panel-head"><div><h2>Checkout &amp; delivery</h2><p>One delivery policy for the top bar, product pages, bag and checkout</p></div></div>
-        <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.manualDeliveryEnabled} onChange={event => updateForm({ manualDeliveryEnabled: event.target.checked })} /><span><b>Use fixed delivery charges</b><small>Arrange dispatch yourself. Checkout also needs at least one available payment method.</small></span></label>
+        <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.requireCheckoutAccount} onChange={event => updateForm({ requireCheckoutAccount: event.target.checked })} /><span><b>Require a customer account at checkout</b><small>Shoppers must sign in before placing an order.</small></span></label>
+        <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.manualDeliveryEnabled} onChange={event => updateForm({ manualDeliveryEnabled: event.target.checked })} /><span><b>Use manual delivery rates</b><small>Arrange dispatch yourself. Checkout also needs at least one available payment method.</small></span></label>
         <div className="form-row">
           <label>Delivery charge (₹)<input type="number" min="0" max="100000" step="0.01" value={form.deliveryCharge} onChange={event => updateForm({ deliveryCharge: Number(event.target.value) })} /></label>
           <label>Free delivery from (₹)<input type="number" min="0" max="100000000" step="0.01" value={form.freeShippingThreshold} onChange={event => updateForm({ freeShippingThreshold: Number(event.target.value) })} /></label>
@@ -400,12 +251,24 @@ function WhiteLabelSettings() {
           <label>Earliest delivery (business days)<input type="number" min="1" max="60" value={form.deliveryMinDays} onChange={event => updateForm({ deliveryMinDays: Number(event.target.value) })} /></label>
           <label>Latest delivery (business days)<input type="number" min="1" max="60" value={form.deliveryMaxDays} onChange={event => updateForm({ deliveryMaxDays: Number(event.target.value) })} /></label>
         </div>
-        <p className="delivery-rules-help">The free-delivery threshold applies to the item subtotal before GST. Set the threshold or delivery charge to 0 for free delivery on every order. Saving replaces the active policy; already placed orders keep their confirmed charges.</p>
+        <ManualDeliveryZones config={form} disabled={saving} change={updateForm} />
+        <label>Catalog weight units<select value={form.weightUnit ?? "g"} onChange={event => updateForm({ weightUnit: event.target.value === "kg" ? "kg" : "g" })}>
+          <option value="g">Grams (g)</option><option value="kg">Kilograms (kg)</option>
+        </select></label>
+        <DeliveryServiceSettings value={form.configuredDelivery} disabled={saving} onChange={configuredDelivery => updateForm({ configuredDelivery })} />
+        <p className="delivery-rules-help">The free-delivery threshold applies to the item subtotal before GST. A threshold of 0 makes delivery free to every serviceable PIN code. Orders keep their confirmed charges.</p>
         <button className="primary" type="button" disabled={saving || !Number.isFinite(form.deliveryCharge) || form.deliveryMaxDays < form.deliveryMinDays} onClick={() => void save("Delivery pricing and checkout availability updated")}><Save />{saving ? "Saving…" : "Save delivery settings"}</button>
       </section>
       <section className="panel form-panel" id="payment-rules">
         <div className="panel-head"><div><h2>Payments &amp; online offers</h2><p>Choose payment methods and optionally reward customers who pay online</p></div></div>
         <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.codEnabled} onChange={event => updateForm({ codEnabled: event.target.checked })} /><span><b>Enable cash on delivery</b><small>Switch off to accept online payments only. If no live online provider is configured, checkout stays closed.</small></span></label>
+        <div className="form-row"><label>Cash-on-delivery fee (₹)<input type="number" min="0" max="100000" step="0.01" value={form.codFee} onChange={event => updateForm({ codFee: Number(event.target.value) })} /></label>
+          <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.requireCodConfirmation} onChange={event => updateForm({ requireCodConfirmation: event.target.checked })} /><span><b>Verify COD before fulfilment</b><small>Store staff record confirmation in Payments.</small></span></label>
+        </div>
+        {import.meta.env.DEV && <>
+          <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.manualBankTransferEnabled} onChange={event => updateForm({ manualBankTransferEnabled: event.target.checked })} /><span><b>Allow local bank transfer testing</b><small>Use synthetic bank feed records and test payment instructions.</small></span></label>
+          {form.manualBankTransferEnabled && <label>Local bank transfer instructions<textarea rows={3} maxLength={500} value={form.manualBankInstructions} onChange={event => updateForm({ manualBankInstructions: event.target.value })} /></label>}
+        </>}
         <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.onlinePaymentDiscountEnabled} onChange={event => updateForm({ onlinePaymentDiscountEnabled: event.target.checked })} /><span><b>Enable online-payment discount</b><small>Optional. Cash-on-delivery orders never receive this offer.</small></span></label>
         <div className="form-row">
           <label>Online discount format<select value={form.onlinePaymentDiscountType} onChange={event => updateForm({ onlinePaymentDiscountType: event.target.value as StorefrontConfig["onlinePaymentDiscountType"], onlinePaymentDiscountValue: 0 })}><option value="PERCENTAGE">Percentage (%)</option><option value="FIXED_AMOUNT">Fixed amount (₹)</option></select></label>
@@ -413,6 +276,12 @@ function WhiteLabelSettings() {
         </div>
         <p className="delivery-rules-help">{form.onlinePaymentDiscountEnabled && form.onlinePaymentDiscountValue > 0 ? `Offer: ${form.onlinePaymentDiscountType === "PERCENTAGE" ? `${form.onlinePaymentDiscountValue}%` : money(form.onlinePaymentDiscountValue)} off when paying online.` : "No online discount is active."} The offer applies to the item subtotal after coupons, excluding GST and delivery, and is capped at the remaining item value with at least ₹1 payable online. Set 0 or switch it off to remove the offer. Saving replaces the active offer; existing orders keep their confirmed totals.</p>
         <button className="primary" type="button" disabled={saving || !Number.isFinite(form.onlinePaymentDiscountValue) || form.onlinePaymentDiscountValue < 0 || form.onlinePaymentDiscountValue > (form.onlinePaymentDiscountType === "PERCENTAGE" ? 100 : 100000)} onClick={() => void save("Payment methods and online offer updated")}><Save />{saving ? "Saving…" : "Save payment settings"}</button>
+      </section>
+      <section className="panel form-panel" id="return-window">
+        <div className="panel-head"><div><h2>Online return window</h2><p>Set the number of calendar days after delivery for new orders. Existing orders keep their saved window.</p></div></div>
+        <label>Days after delivery<input type="number" min={0} max={365} step={1} value={form.returnRequestWindowDays ?? 0} onChange={event => updateForm({ returnRequestWindowDays: Number(event.target.value) })} /></label>
+        <p className="delivery-rules-help">Set 0 to leave the online form open. After the window closes, the customer can contact support and staff can record a reviewed request.</p>
+        <button className="primary" type="button" disabled={saving || !Number.isInteger(form.returnRequestWindowDays ?? 0) || (form.returnRequestWindowDays ?? 0) < 0 || (form.returnRequestWindowDays ?? 0) > 365} onClick={() => void save("Online return window updated")}><Save /> Save return settings</button>
       </section>
       <BrandingSettingsForm
         form={form}
@@ -468,11 +337,19 @@ function WhiteLabelSettings() {
 
 function MarketingWorkspace() {
   const location = useLocation();
-  const [view, setView] = useState<"coupons" | "campaigns" | "newsletter">(() => {
+  const [local, setLocal] = useState(false);
+  useEffect(() => { setLocal(localCampaignHost()); }, []);
+  const [view, setView] = useState<"coupons" | "campaigns" | "newsletter" | "automations">(() => {
     const selected = new URLSearchParams(location.searchStr).get("view");
-    return selected === "campaigns" || selected === "newsletter" ? selected : "coupons";
+    return selected === "campaigns" || selected === "newsletter" || selected === "automations" ? selected : "coupons";
   });
-  return <div><div className="marketing-tabs" role="tablist"><button role="tab" aria-selected={view === "coupons"} className={view === "coupons" ? "active" : ""} onClick={() => setView("coupons")}>Coupons</button><button role="tab" aria-selected={view === "campaigns"} className={view === "campaigns" ? "active" : ""} onClick={() => setView("campaigns")}>Banners &amp; popups</button><button role="tab" aria-selected={view === "newsletter"} className={view === "newsletter" ? "active" : ""} onClick={() => setView("newsletter")}>Newsletter</button></div>{view === "coupons" ? <AdminCouponsWorkspace /> : view === "campaigns" ? <AdminPromotionsWorkspace /> : <AdminNewsletterWorkspace />}</div>;
+  const selected = view === "automations" && !local ? "coupons" : view;
+  return <div><div className="marketing-tabs" role="tablist">
+    <button role="tab" aria-selected={selected === "coupons"} className={selected === "coupons" ? "active" : ""} onClick={() => setView("coupons")}>Coupons</button>
+    <button role="tab" aria-selected={selected === "campaigns"} className={selected === "campaigns" ? "active" : ""} onClick={() => setView("campaigns")}>Banners &amp; popups</button>
+    <button role="tab" aria-selected={selected === "newsletter"} className={selected === "newsletter" ? "active" : ""} onClick={() => setView("newsletter")}>Newsletter</button>
+    {local && <button role="tab" aria-selected={selected === "automations"} className={selected === "automations" ? "active" : ""} onClick={() => setView("automations")}>Local campaigns</button>}
+  </div>{selected === "coupons" ? <AdminCouponsWorkspace /> : selected === "campaigns" ? <AdminPromotionsWorkspace /> : selected === "newsletter" ? <AdminNewsletterWorkspace /> : <AdminLocalCampaigns />}</div>;
 }
 
 export function AdminPortal() {
@@ -597,25 +474,91 @@ export function AdminPortal() {
         onLogout={() => void signOut()}
         signingOut={signingOut}
       >
+        {["Products", "Marketing", "Content", "Inventory", "Settings"].includes(active) && <AdminCommerceWorkflowApprovals editPolicy={active === "Settings" && session.permissions.includes("*")} />}
+        {active === "Settings" && can("settings:read") && <AdminMerchantNotifications editable={can("settings:update")} />}
         {active === "Products" ? (
-          <AdminProductsWorkspace />
+          <>
+            {can("products:read", "products:update") && <AdminSearchRules />}
+            {can("products:read", "content:read") && <AdminReviewModeration editable={can("content:publish")} />}
+            {can("products:read") && can("content:read") && <AdminProductQuestions editable={can("content:publish")} />}
+            <AdminManagedCollections canEdit={can("products:update")} canCreate={can("products:create")} canDelete={can("products:delete")} />
+            <AdminProductsWorkspace canImport={can("products:create") || can("products:update")} canCreate={can("products:create")} canUpdate={can("products:update")} canDelete={can("products:delete")} />
+          </>
         ) : active === "Integrations" ? (
           <AdminIntegrationsWorkspace />
         ) : active === "Overview" ? (
-          <Dashboard onNavigate={handleNavigate} can={can} />
+          <><Dashboard onNavigate={handleNavigate} can={can} /><AdminStoreInsights canReadAnalytics={can("analytics:read")} />{session.role === "STAFF" && <><PersonalStaffWorkspace onNameChange={name => setSession(current => current ? { ...current, name } : current)} /><AccountDevices /></>}</>
         ) : active === "Settings" ? (
-          <WhiteLabelSettings />
+          <><WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <AdminStaffWorkspace />}{can("settings:read") && <AdminGstSettings editable={can("settings:update")} customerAccess={can("customers:read")} customerEdit={can("customers:update", "settings:update")} />}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
         ) : active === "Marketing" ? (
-          <MarketingWorkspace />
-        ) : active === "Orders" ? (
-          <AdminOrdersPanel />
+          <>{can("marketing:update") && <AdminAutomaticOffers />}{can("marketing:update") && can("payments:read") && <AdminRewardsPanel />}<MarketingWorkspace /></>
+        ) : active === "Content" ? (
+          <AdminContentWorkspace canEdit={can("content:update")} canPublish={can("content:publish")} />
+        ) : active === "Payments" ? (
+          <>
+            {can("orders:refund", "payments:read") && <AdminIssueGiftCard />}
+            <AdminReceipts canReview={can("payments:review")} canSettle={can("settlements:update")} />
+            <AdminFinanceLedger canExport={can("payments:export")} canReadOrders={can("orders:read")} />
+            <AdminCommerceReport key="payments" kind="payments" canExport={can("payments:export")} />
+            <AdminSettlementReport canExport={can("payments:export")} />
+            <AdminMerchantExpenses canExport={can("payments:export")} canRecord={can("orders:read", "settlements:update")} />
+            {can("payments:read") && <AdminFinanceSummary canExport={can("payments:export")} canEdit={can("settlements:update")} />}
+            <AdminReceivablesReport canExport={can("payments:export")} />
+            <AdminPaymentReviews canEdit={can("payments:review")} />
+            <AdminLocalSettlementFeeds canUpdate={can("settlements:update")} />
+            <AdminPaymentSettlements canUpdate={can("settlements:update")} />
+            <AdminCodRemittances canUpdate={can("settlements:update")} />
+            {can("orders:read") && <OrderApprovalQueue finance />}
+            <PaymentsRecords />
+          </>
+        ) : active === "Orders" || active === "Shipping" ? (
+          <>
+            {active === "Orders" && can("orders:read") && can("orders:create") && <AdminDraftOrders />}
+            {active === "Orders" && can("orders:read") && <OrderApprovalQueue />}
+            {active === "Shipping" && <AdminCommerceReport key="shipping" kind="shipping" canExport={can("shipping:export")} />}
+            {active === "Shipping" && can("shipping:create") && <DeliveryExceptions />}
+            <AdminOrdersPanel
+              canExport={can("orders:export")}
+              canNotify={can("orders:notify")}
+              canCreateDraft={active === "Orders" && can("orders:read") && can("orders:create")}
+              key={active}
+              shippingQueue={active === "Shipping"}
+              canRefund={can("orders:refund")}
+              canRequestRefund={can("payments:read")}
+              canUpdate={can("orders:update")}
+              canDiscount={can("orders:discount")}
+              canDispatch={can("shipping:create")}
+              canReadReturns={can("returns:read")}
+            />
+          </>
         ) : active === "Inventory" ? (
-          <AdminInventoryWorkspace />
+          <>
+            {can("warehouse:read") && <AdminWarehouseWorkspace canWrite={can("warehouse:update")} />}
+            {can("inventory:read") && <AdminInventoryWorkspace canUpdate={can("inventory:update")} canExport={can("inventory:export")} />}
+          </>
         ) : customerOperations ? (
-          <AdminCustomerOperations module={active as CustomerOperationsTab} />
-        ) : (
-          <ModuleView module={active} onNavigate={handleNavigate} />
-        )}
+          <AdminCustomerOperations
+            module={active as CustomerOperationsTab}
+            canManageCustomers={can("customers:update")}
+            canRefund={can("orders:refund")}
+            canUpdateReturns={can("returns:update")}
+            canDispatchReplacement={can("returns:update") && can("shipping:create")}
+            canExportReturns={can("returns:export")}
+            canEditReturnReasons={can("settings:update")}
+            canReadReturnStock={can("inventory:read")}
+            canUpdateReturnStock={can("inventory:update")}
+            canReadRefundDocuments={can("payments:read")}
+            returnSearch={(new URLSearchParams(location.searchStr).get("search") || "").slice(0, 200)}
+          />
+        ) : active === "Analytics" ? (
+          <>
+            <AdminCommerceAnalysis canExport={can("analytics:export")} canReadCustomers={can("customers:read")} canReadInventory={can("inventory:read")} />
+            <AdminMerchandisePerformance />
+            <AdminTrafficAndAudit canReadAudit={can("audit:read")} canExportAudit={can("audit:export")} />
+            <AdminAcquisitionPanel onNavigate={handleNavigate} />
+            <AdminLocalCampaigns analyticsOnly />
+          </>
+        ) : null}
       </PortalShell>
     </>
   );
@@ -651,10 +594,17 @@ type AdminOrderDTO = {
   id: string;
   number: string;
   status: string;
+  orderView?: AdminOrderViews;
+  workspace?: AdminOrderWorkspaceData;
+  workspaceRedacted?: boolean;
+  fiscalPricing?: boolean;
+  manualReimbursement?: CodReimbursementSummary | null;
   createdAt?: string;
   customer: AdminOrderContact;
   address: AdminOrderAddress;
+  billingAddress?: AdminOrderAddress | null;
   lineItems: Array<{
+    orderItemId?: string;
     variantId?: string;
     name?: string;
     sku?: string;
@@ -665,6 +615,7 @@ type AdminOrderDTO = {
     lineTotal?: number;
   }>;
   totals: {
+    codFee?: number;
     subtotal: number;
     tax: number;
     shipping: number;
@@ -683,7 +634,8 @@ type AdminOrderDTO = {
     refunds: AdminOrderRefund[];
   };
   shipping: {
-    selection?: {
+    parcels?: AdminParcel[];
+    selection?: DeliveryRateExtras & {
       provider?: string;
       service?: string;
       label?: string;
@@ -742,18 +694,24 @@ type AdminOrdersResponse = {
 const adminOrderTransitions: Record<string, string[]> = {
   PENDING: ["CANCELLED"],
   PAYMENT_PENDING: ["CANCELLED"],
-  PAID: ["CONFIRMED"],
+  PAID: ["CONFIRMED", "CANCELLED"],
   CONFIRMED: ["PROCESSING", "CANCELLED"],
   PROCESSING: ["PACKED", "CANCELLED"],
-  PACKED: [],
+  PACKED: ["CANCELLED"],
   SHIPPED: ["OUT_FOR_DELIVERY", "DELIVERED"],
   OUT_FOR_DELIVERY: ["DELIVERED", "SHIPPED"],
-  DELIVERED: ["RETURN_REQUESTED"],
-  RETURN_REQUESTED: ["RETURN_APPROVED"],
-  RETURN_APPROVED: ["RETURNED"],
-  RETURNED: [],
   REFUND_PENDING: [],
   FAILED: [],
+};
+
+const orderActionLabels: Record<string, string> = {
+  CONFIRMED: "Confirm order",
+  PROCESSING: "Start processing",
+  PACKED: "Mark packed",
+  SHIPPED: "Return to in transit",
+  OUT_FOR_DELIVERY: "Mark out for delivery",
+  DELIVERED: "Mark delivered",
+  CANCELLED: "Cancel order",
 };
 
 const adminOrderFilterStatuses = [
@@ -774,6 +732,7 @@ const adminOrderFilterStatuses = [
   "FAILED",
   "CANCELLED",
 ];
+const shippingQueueStatuses = ["PROCESSING", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"];
 
 const adminOrdersPageSize = 20;
 
@@ -825,12 +784,52 @@ function newOperationKey() {
   return `admin-${Date.now()}-${crypto.randomUUID()}`;
 }
 
-function AdminOrdersPanel() {
+export function AdminOrdersPanel({ canRefund = false, canRequestRefund = false, canUpdate = false, canDiscount = false, canDispatch = false, canReadReturns = false, shippingQueue = false, canExport = false, canCreateDraft = false, canNotify = false }: {
+  canRefund?: boolean;
+  canRequestRefund?: boolean;
+  canUpdate?: boolean;
+  canDiscount?: boolean;
+  canDispatch?: boolean;
+  canReadReturns?: boolean;
+  shippingQueue?: boolean;
+  canExport?: boolean;
+  canCreateDraft?: boolean;
+  canNotify?: boolean;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const linkedParams = new URLSearchParams(location.searchStr);
+  const linkedOrderId = linkedParams.get("orderId") || "";
+  const requestedReturnId = linkedParams.get("returnRequestId") || "";
   const [orders, setOrders] = useState<AdminOrderDTO[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(linkedOrderId);
+  const [linkedOrder, setLinkedOrder] = useState<AdminOrderDTO | null>(null);
+  const [linkedOrderError, setLinkedOrderError] = useState("");
+  const [linkedReturn, setLinkedReturn] = useState<ReturnDetail | null>(null);
+  const [returnError, setReturnError] = useState("");
+  const [returnLoading, setReturnLoading] = useState(Boolean(requestedReturnId));
+  const [returnVersion, setReturnVersion] = useState(0);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState(shippingQueue ? "PACKED" : "ALL");
+  const [paymentFilter, setPaymentFilter] = useState("");
+  const [fulfilmentFilter, setFulfilmentFilter] = useState("");
+  const [channelFilter, setChannelFilter] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("");
+  const [debouncedCustomer, setDebouncedCustomer] = useState("");
+  const [archiveView, setArchiveView] = useState("active");
+  const [orderTag, setOrderTag] = useState("");
+  const [debouncedTag, setDebouncedTag] = useState("");
+  const [orderSort, setOrderSort] = useState("latest");
+  const [placedFrom, setPlacedFrom] = useState("");
+  const [placedTo, setPlacedTo] = useState("");
+  const invalidDates = Boolean(placedFrom && placedTo && placedFrom > placedTo);
+  const [workspaceOverrides, setWorkspaceOverrides] = useState<Record<string, AdminOrderWorkspaceData>>({});
+  const [exporting, setExporting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+  const [exportError, setExportError] = useState("");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState<AdminOrdersResponse["pagination"]>({
     page: 1,
@@ -850,6 +849,9 @@ function AdminOrdersPanel() {
   const [actionError, setActionError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
   const [busyAction, setBusyAction] = useState("");
+  const [bulkOrders, setBulkOrders] = useState<Record<string, { id: string; revision: number; number: string }>>({});
+  const [bulkAction, setBulkAction] = useState("");
+  const [bulkResult, setBulkResult] = useState<Array<{ id: string; number: string; success: boolean; message?: string }>>([]);
   const [refundMode, setRefundMode] = useState<"PARTIAL" | "FULL">("PARTIAL");
   const [refundAmount, setRefundAmount] = useState("");
   const [refundReason, setRefundReason] = useState("");
@@ -857,20 +859,83 @@ function AdminOrdersPanel() {
   const [refundKey, setRefundKey] = useState(newOperationKey);
   const orderRequestSequence = useRef(0);
 
-  const loadOrders = async (preferredId?: string) => {
+  const runOrderBulkAction = async () => {
+    const chosen = Object.values(bulkOrders);
+    if (!chosen.length || !bulkAction || busyAction) return;
+    setBusyAction("bulk"); setBulkResult([]); setActionError("");
+    try {
+      const { results } = await commerceApi<{ results: Array<{ id: string; success: boolean; message?: string }> }>("/api/v1/admin/orders/bulk/actions", {
+        method: "PATCH", body: JSON.stringify({ action: bulkAction, orders: chosen.map(({ id, revision }) => ({ id, revision })) }),
+      });
+      setBulkResult(results.map(result => ({ ...result, number: chosen.find(item => item.id === result.id)?.number ?? result.id })));
+      setBulkOrders({});
+      setWorkspaceOverrides(current => Object.fromEntries(Object.entries(current).filter(([id]) => !results.some(result => result.success && result.id === id))));
+      await loadOrders(selectedId);
+    } catch (reason) { setActionError(reason instanceof Error ? reason.message : "Could not apply the bulk order action."); }
+    finally { setBusyAction(""); }
+  };
+
+  const exportOrders = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportError("");
+    const params = new URLSearchParams({ archive: archiveView });
+    if (statusFilter === "NEW") params.set("queue", "new");
+    else if (statusFilter !== "ALL") params.set("status", statusFilter);
+    if (exportFrom) params.set("from", exportFrom);
+    if (exportTo) params.set("to", exportTo);
+    try {
+      const blob = await commerceDownload(`/api/v1/admin/orders/export?${params}`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "pikaanghana-orders.csv";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success("Orders exported");
+    } catch (reason) {
+      setExportError(reason instanceof Error ? reason.message : "Orders could not be exported.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const loadOrders = async (preferredId?: string, keepSelected = false) => {
+    if (invalidDates) { setLoading(false); return; }
     const requestId = ++orderRequestSequence.current;
     setLoading(true);
     setLoadError("");
+    setLinkedOrderError("");
     try {
       const query = new URLSearchParams({
         page: String(page),
         pageSize: String(adminOrdersPageSize),
+        archive: archiveView,
+        sort: orderSort,
       });
+      if (debouncedTag) query.set("tag", debouncedTag);
+      if (placedFrom) query.set("from", placedFrom);
+      if (placedTo) query.set("to", placedTo);
       if (debouncedSearch) query.set("search", debouncedSearch);
-      if (statusFilter !== "ALL") query.set("status", statusFilter);
+      if (statusFilter === "NEW") query.set("queue", "new");
+      else if (statusFilter !== "ALL") query.set("status", statusFilter);
+      if (paymentFilter) query.set("payment", paymentFilter);
+      if (fulfilmentFilter) query.set("fulfilment", fulfilmentFilter);
+      if (channelFilter) query.set("channel", channelFilter);
+      if (debouncedCustomer) query.set("customer", debouncedCustomer);
       const response = await commerceApi<AdminOrdersResponse>(
         `/api/v1/admin/orders?${query.toString()}`,
       );
+      const exactId = (keepSelected && preferredId) || linkedOrderId;
+      let exactOrder = response.items.find((order) => order.id === exactId) || null;
+      if (exactId && !exactOrder) {
+        try {
+          exactOrder = await commerceApi<AdminOrderDTO>(`/api/v1/admin/orders/${encodeURIComponent(exactId)}`);
+        } catch (error) {
+          if (requestId !== orderRequestSequence.current) return;
+          setLinkedOrderError(error instanceof Error ? error.message : "The linked order could not be loaded");
+        }
+      }
       if (requestId !== orderRequestSequence.current) return;
 
       const totalPages = Math.max(0, Number(response.pagination.totalPages || 0));
@@ -880,11 +945,12 @@ function AdminOrdersPanel() {
       }
 
       setOrders(response.items);
+      setLinkedOrder(exactOrder);
       setPagination(response.pagination);
       setSummary(response.summary);
       setSelectedId((current) => {
-        const wanted = preferredId || current;
-        return response.items.some((order) => order.id === wanted)
+        const wanted = preferredId || current || linkedOrderId;
+        return response.items.some((order) => order.id === wanted) || exactOrder?.id === wanted
           ? wanted
           : response.items[0]?.id || "";
       });
@@ -892,6 +958,7 @@ function AdminOrdersPanel() {
       if (requestId !== orderRequestSequence.current) return;
       setLoadError(error instanceof Error ? error.message : "Orders could not be loaded");
       setOrders([]);
+      setLinkedOrder(null);
       setSelectedId("");
     } finally {
       if (requestId === orderRequestSequence.current) setLoading(false);
@@ -901,10 +968,12 @@ function AdminOrdersPanel() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(search.trim());
+      setDebouncedTag(orderTag.trim());
+      setDebouncedCustomer(customerFilter.trim());
       setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, orderTag, customerFilter]);
 
   useEffect(() => {
     void loadOrders();
@@ -913,7 +982,18 @@ function AdminOrdersPanel() {
     };
     // loadOrders intentionally reads the current server query state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedSearch, page, statusFilter]);
+  }, [debouncedSearch, debouncedTag, debouncedCustomer, paymentFilter, fulfilmentFilter, channelFilter, page, statusFilter, linkedOrderId, archiveView, orderSort, placedFrom, placedTo]);
+
+  useEffect(() => { if (linkedOrderId) setSelectedId(linkedOrderId); }, [linkedOrderId]);
+  useEffect(() => {
+    let active = true;
+    setLinkedReturn(null); setReturnError(""); setReturnLoading(Boolean(requestedReturnId));
+    if (requestedReturnId) commerceApi<ReturnDetail>(`/api/v1/admin/returns/${encodeURIComponent(requestedReturnId)}`)
+      .then(value => { if (active) setLinkedReturn(value); })
+      .catch(error => { if (active) setReturnError(error instanceof Error ? error.message : "Return could not be checked"); })
+      .finally(() => { if (active) setReturnLoading(false); });
+    return () => { active = false; };
+  }, [requestedReturnId, returnVersion]);
 
   useEffect(() => {
     setRefundMode("PARTIAL");
@@ -925,7 +1005,11 @@ function AdminOrdersPanel() {
     setActionSuccess("");
   }, [selectedId]);
 
-  const selectedOrder = orders.find((order) => order.id === selectedId);
+  const selectedOrder = orders.find((order) => order.id === selectedId) || (linkedOrder?.id === selectedId ? linkedOrder : undefined);
+  const selectedWorkspace = selectedOrder ? workspaceOverrides[selectedOrder.id] : undefined;
+  const workspace = selectedWorkspace && selectedWorkspace.revision >= (selectedOrder?.workspace?.revision ?? 0) ? selectedWorkspace : selectedOrder?.workspace;
+  const returnBindingError = !requestedReturnId ? "" : returnLoading ? "Checking the linked return…" : returnError || (!linkedReturn ? "The linked return is unavailable." : linkedReturn.id !== requestedReturnId || linkedReturn.order?.id !== selectedOrder?.id ? "This return does not belong to the selected order. Select its matching order before refunding." : linkedReturn.exchange && linkedReturn.exchange.status !== "CANCELLED" ? "This return is assigned to a replacement. Open Returns to manage it." : linkedReturn.status !== "RECEIVED" ? "This return must be received and awaiting refund before a refund can be submitted." : linkedReturn.refund?.status === "PENDING" || linkedReturn.refund?.status === "SUCCEEDED" ? "A refund is already recorded for this return. Check its status before continuing." : "");
+  const boundReturnId = requestedReturnId && !returnBindingError ? linkedReturn?.id : undefined;
   const resultStart = pagination.total
     ? (pagination.page - 1) * pagination.pageSize + 1
     : 0;
@@ -936,7 +1020,8 @@ function AdminOrdersPanel() {
   const visibleTotalPages = Math.max(1, pagination.totalPages || 0);
 
   const runStatusAction = async (status: string) => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || !canUpdate || busyAction) return;
+    if (status === "CANCELLED" && !window.confirm(`Cancel order ${selectedOrder.number}? Reserved or committed stock will be released.`)) return;
     const action = `status:${status}`;
     setBusyAction(action);
     setActionError("");
@@ -960,7 +1045,7 @@ function AdminOrdersPanel() {
   };
 
   const createShipment = async (details?: { courier: string; awb?: string; trackingUrl?: string }) => {
-    if (!selectedOrder || selectedOrder.status !== "PACKED") return;
+    if (!selectedOrder || selectedOrder.status !== "PACKED" || !canDispatch || busyAction) return;
     setBusyAction("shipment");
     setActionError("");
     setActionSuccess("");
@@ -972,7 +1057,7 @@ function AdminOrdersPanel() {
           ...details,
         }),
       });
-      const message = `Shipment created for ${selectedOrder.number}`;
+      const message = details ? `Dispatch recorded for ${selectedOrder.number}` : `Shipment created for ${selectedOrder.number}`;
       setActionSuccess(message);
       toast.success(message);
       await loadOrders(selectedOrder.id);
@@ -980,6 +1065,7 @@ function AdminOrdersPanel() {
       const message = error instanceof Error ? error.message : "Shipment could not be created";
       setActionError(message);
       toast.error(message);
+      await loadOrders(selectedOrder.id);
     } finally {
       setBusyAction("");
     }
@@ -1000,10 +1086,12 @@ function AdminOrdersPanel() {
   };
 
   const submitRefund = async () => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || busyAction) return;
+    if (!canRefund) { setActionError("Your staff account does not have permission to issue refunds."); return; }
+    if (requestedReturnId && !boundReturnId) { setActionError(returnBindingError || "Check the linked return before refunding."); return; }
     const refundable = Math.max(0, selectedOrder.payment.refundableAmount || 0);
     const amount = refundMode === "FULL" ? refundable : Number(refundAmount);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > refundable) {
+    if (!Number.isFinite(amount) || amount < 0.01 || amount > refundable || Math.abs(Math.round(amount * 100) - amount * 100) > 0.000001) {
       setActionError(`Enter an amount between ₹0.01 and ${money(refundable)}.`);
       return;
     }
@@ -1022,15 +1110,16 @@ function AdminOrdersPanel() {
       const result = await commerceApi<{ refund: { status: string } }>(`/api/v1/admin/orders/${selectedOrder.id}/refunds`, {
         method: "POST",
         headers: { "Idempotency-Key": refundKey },
-        body: JSON.stringify({ amount, reason: refundReason.trim() }),
+        body: JSON.stringify({ amount, reason: refundReason.trim(), ...(boundReturnId ? { returnRequestId: boundReturnId } : {}) }),
       });
       const message = result.refund.status === "SUCCEEDED" ? `${money(amount)} refunded for ${selectedOrder.number}` : result.refund.status === "FAILED" ? "The refund was rejected by the payment provider" : `${money(amount)} refund submitted; awaiting gateway confirmation`;
-      setActionSuccess(message);
-      toast.success(message);
+      if (result.refund.status === "FAILED") { setActionError(message); toast.error(message); }
+      else { setActionSuccess(message); toast.success(message); }
       setRefundConfirmed(false);
       setRefundAmount("");
       setRefundReason("");
       setRefundKey(newOperationKey());
+      setReturnVersion(value => value + 1);
       await loadOrders(selectedOrder.id);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Refund could not be processed";
@@ -1066,7 +1155,7 @@ function AdminOrdersPanel() {
     );
 
   if (
-    !orders.length &&
+    !orders.length && !linkedOrder && !linkedOrderError &&
     !loading &&
     !search.trim() &&
     statusFilter === "ALL" &&
@@ -1085,9 +1174,8 @@ function AdminOrdersPanel() {
     <div className="admin-orders-workspace">
       <div className="editor-top admin-orders-heading">
         <div>
-          <p className="portal-eyebrow">Live fulfilment workspace</p>
-          <h2>Orders</h2>
-          <span>Review customers, payments, delivery and refunds from one place.</span>
+          <h2>{shippingQueue ? "Shipping queue" : "Orders"}</h2>
+          <span>{shippingQueue ? "Dispatch packed orders and follow deliveries through to receipt." : "Review customers, payments, delivery and refunds from one place."}</span>
         </div>
         <button
           className="secondary"
@@ -1098,6 +1186,19 @@ function AdminOrdersPanel() {
           <RefreshCw className={loading ? "spin" : ""} /> Refresh
         </button>
       </div>
+
+      {canExport && !shippingQueue && <section className="panel admin-order-export">
+        <button className="secondary" type="button" aria-expanded={exportOpen} onClick={() => { if (!exportOpen) { setExportFrom(placedFrom); setExportTo(placedTo); } setExportOpen(!exportOpen); }}>{exportOpen ? "Close order export" : "Export orders"}</button>
+        {exportOpen && <form onSubmit={event => { event.preventDefault(); void exportOrders(); }}>
+          <p>Download order totals for {archiveView === "all" ? "all orders" : `${archiveView} orders`}, filtered by status and date. Dates use India time. Customer contact details are excluded.</p>
+          <label>Start date<input type="date" value={exportFrom} max={exportTo || undefined} onChange={event => setExportFrom(event.target.value)} /></label>
+          <label>End date<input type="date" value={exportTo} min={exportFrom || undefined} onChange={event => setExportTo(event.target.value)} /></label>
+          <button className="primary" type="submit" disabled={exporting}>{exporting ? "Preparing CSV…" : "Download CSV"}</button>
+          {exportError && <p className="admin-order-alert error" role="alert">{exportError}</p>}
+        </form>}
+      </section>}
+
+      {linkedOrderError && <p className="admin-order-alert error" role="alert"><AlertTriangle /> Linked order unavailable. {linkedOrderError}</p>}
 
       <div className="admin-order-metrics">
         <article className="panel"><ShoppingCart /><span><small>Total orders</small><b>{summary.totalOrders}</b></span></article>
@@ -1113,20 +1214,23 @@ function AdminOrdersPanel() {
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              disabled={Boolean(busyAction)}
               placeholder="Search order, customer or SKU"
               aria-label="Search orders"
             />
           </label>
           <select
             value={statusFilter}
+            disabled={Boolean(busyAction)}
             onChange={(event) => {
               setStatusFilter(event.target.value);
               setPage(1);
             }}
             aria-label="Filter orders by status"
           >
-            <option value="ALL">All statuses</option>
-            {adminOrderFilterStatuses.map((status) => <option key={status} value={status}>{orderStatusLabel(status)}</option>)}
+            {!shippingQueue && <option value="ALL">All statuses</option>}
+            {!shippingQueue && <option value="NEW">New orders</option>}
+            {(shippingQueue ? shippingQueueStatuses : adminOrderFilterStatuses).map((status) => <option key={status} value={status}>{orderStatusLabel(status)}</option>)}
           </select>
           <small aria-live="polite">
             {loading ? "Updating… · " : ""}
@@ -1134,31 +1238,69 @@ function AdminOrdersPanel() {
           </small>
         </div>
 
+        {!shippingQueue && <div className="admin-order-view-filters">
+          <label>Order view<select value={archiveView} disabled={Boolean(busyAction)} onChange={event => { setArchiveView(event.target.value); setPage(1); }}><option value="active">Unarchived</option><option value="archived">Archived</option><option value="all">All orders</option></select></label>
+          <label>Payment<select value={paymentFilter} disabled={Boolean(busyAction)} onChange={event => { setPaymentFilter(event.target.value); setPage(1); }}><option value="">Any payment status</option>{Object.entries(orderPaymentViews).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>Fulfilment<select value={fulfilmentFilter} disabled={Boolean(busyAction)} onChange={event => { setFulfilmentFilter(event.target.value); setPage(1); }}><option value="">Any fulfilment status</option>{Object.entries(orderFulfilmentViews).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>Sales channel<select value={channelFilter} disabled={Boolean(busyAction)} onChange={event => { setChannelFilter(event.target.value); setPage(1); }}><option value="">Any sales channel</option>{Object.entries(orderChannels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>Customer<input value={customerFilter} maxLength={120} onChange={event => setCustomerFilter(event.target.value)} disabled={Boolean(busyAction)} placeholder="Name, email or phone" /></label>
+          <label>Order tag<input value={orderTag} maxLength={40} onChange={event => setOrderTag(event.target.value)} disabled={Boolean(busyAction)} /></label>
+          <label>Order sort<select value={orderSort} disabled={Boolean(busyAction)} onChange={event => { setOrderSort(event.target.value); setPage(1); }}><option value="latest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+          <label>Placed from (India time)<input type="date" value={placedFrom} max={placedTo || undefined} disabled={Boolean(busyAction)} onChange={event => { setPlacedFrom(event.target.value); setPage(1); }} /></label>
+          <label>Placed to (India time)<input type="date" value={placedTo} min={placedFrom || undefined} disabled={Boolean(busyAction)} onChange={event => { setPlacedTo(event.target.value); setPage(1); }} /></label>
+        </div>}
+        {invalidDates && <p className="admin-order-alert error" role="alert">Choose an end date on or after the start date. Showing the previous results.</p>}
+
         <div className="admin-order-layout">
           <div className="admin-order-list-column">
             <div className="admin-order-list" aria-label="Order list" aria-busy={loading}>
+              {canUpdate && !shippingQueue && (orders.length > 0 || bulkResult.length > 0) && <div className="admin-bulk-orders">
+                <label>Bulk action<select aria-label="Bulk order action" value={bulkAction} onChange={event => setBulkAction(event.target.value)} disabled={Boolean(busyAction)}>
+                  <option value="">Choose an action</option><option value="PROCESSING">Start processing</option><option value="PACKED">Mark packed</option>
+                  <option value="ARCHIVE">Archive completed orders</option><option value="RESTORE">Restore archived orders</option>
+                </select></label>
+                <button className="secondary" type="button" onClick={() => void runOrderBulkAction()} disabled={!bulkAction || !Object.keys(bulkOrders).length || Boolean(busyAction) || loading}>
+                  {busyAction === "bulk" ? "Applying action…" : `Apply to ${Object.keys(bulkOrders).length} selected orders`}
+                </button>
+                {Object.keys(bulkOrders).length > 0 && <button className="secondary" type="button" disabled={Boolean(busyAction)} onClick={() => setBulkOrders({})}>Clear selection</button>}
+                {bulkResult.length > 0 && <ul aria-label="Bulk order results" aria-live="polite">{bulkResult.map(result => <li key={result.id}>#{result.number} · {result.success ? "Applied" : result.message}</li>)}</ul>}
+              </div>}
               {orders.length ? orders.map((order) => {
                 const contact = orderContact(order);
                 const itemCount = order.lineItems.reduce((total, line) => total + line.quantity, 0);
                 return (
+                  <Fragment key={order.id}>
+                  {canUpdate && !shippingQueue && order.workspace && <label className="bulk-order-row">
+                    <input type="checkbox" checked={Boolean(bulkOrders[order.id])} disabled={Boolean(busyAction) || (!bulkOrders[order.id] && Object.keys(bulkOrders).length >= 25)} onChange={event => {
+                      const checked = event.target.checked;
+                      setBulkOrders(current => {
+                        const next = { ...current };
+                        if (checked) next[order.id] = { id: order.id, revision: (workspaceOverrides[order.id] ?? order.workspace!).revision, number: order.number };
+                        else delete next[order.id];
+                        return next;
+                      });
+                    }} /> Select #{order.number}
+                  </label>}
                   <button
                     type="button"
                     className={order.id === selectedId ? "active" : ""}
                     key={order.id}
                     onClick={() => setSelectedId(order.id)}
+                    disabled={Boolean(busyAction)}
                     aria-pressed={order.id === selectedId}
                   >
-                    <span><b>{order.number}</b><small>{orderDate(order.createdAt)}</small></span>
-                    <span><strong>{contact.name || contact.email || "Guest customer"}</strong><small>{itemCount} item{itemCount === 1 ? "" : "s"}</small></span>
+                    <span><b>{order.number}</b><small>{orderDate(order.createdAt)}</small>{order.orderView && <small>{orderChannels[order.orderView.channel]}</small>}</span>
+                    <span><strong>{contact.name || contact.email || "Guest customer"}</strong><small>{itemCount} item{itemCount === 1 ? "" : "s"}</small>{order.orderView && <small>{orderPaymentViews[order.orderView.payment]} · {orderFulfilmentViews[order.orderView.fulfilment]}</small>}</span>
                     <span><b>{money(order.totals.total)}</b><em className={`status ${order.status.toLowerCase()}`}>{orderStatusLabel(order.status)}</em></span>
                     <ChevronRight />
                   </button>
+                  </Fragment>
                 );
               }) : (
                 <div className="admin-order-no-results">
                   <Search />
                   <b>No matching orders</b>
-                  <small>Clear the search or choose another status.</small>
+                  <small>Clear the search or try different filters.</small>
                 </div>
               )}
             </div>
@@ -1167,7 +1309,7 @@ function AdminOrdersPanel() {
                 className="secondary"
                 type="button"
                 onClick={() => setPage((current) => Math.max(1, current - 1))}
-                disabled={loading || visiblePage <= 1}
+                disabled={loading || Boolean(busyAction) || visiblePage <= 1}
                 aria-label="Previous orders page"
               >
                 Previous
@@ -1180,7 +1322,7 @@ function AdminOrdersPanel() {
                 className="secondary"
                 type="button"
                 onClick={() => setPage((current) => Math.min(visibleTotalPages, current + 1))}
-                disabled={loading || visiblePage >= visibleTotalPages}
+                disabled={loading || Boolean(busyAction) || visiblePage >= visibleTotalPages}
                 aria-label="Next orders page"
               >
                 Next
@@ -1191,25 +1333,57 @@ function AdminOrdersPanel() {
           {selectedOrder ? (
             <AdminOrderDetail
               order={selectedOrder}
-              busyAction={busyAction}
+              workspace={workspace}
+              onWorkspaceSaved={data => {
+                setWorkspaceOverrides(current => ({ ...current, [selectedOrder.id]: data }));
+                if (Boolean(data.archivedAt) !== Boolean(workspace?.archivedAt)) void loadOrders(selectedOrder.id);
+              }}
+              busyAction={busyAction || (loading ? "loading-order" : "")}
               actionError={actionError}
               actionSuccess={actionSuccess}
               refundMode={refundMode}
               refundAmount={refundAmount}
               refundReason={refundReason}
               refundConfirmed={refundConfirmed}
+              canIssueRefund={canRefund}
+              canRequestRefund={canRequestRefund}
+              canUpdate={canUpdate}
+              canDiscount={canDiscount}
+              onOrderRevised={async () => {
+                setWorkspaceOverrides(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== selectedOrder.id)));
+                await loadOrders(selectedOrder.id, true);
+              }}
+              canDispatch={canDispatch}
+              canReadReturns={canReadReturns}
+              canNotify={canNotify}
+              onCopyDraft={canCreateDraft && !selectedOrder.workspaceRedacted ? async () => {
+                if (busyAction) return;
+                setBusyAction("draft-copy");
+                setActionError("");
+                try {
+                  const draft = await commerceApi<{ id: string }>(`/api/v1/admin/orders/${encodeURIComponent(selectedOrder.id)}/draft-copy`, { method: "POST" });
+                  void navigate({ href: `/admin/orders?draftId=${encodeURIComponent(draft.id)}` });
+                } catch (reason) {
+                  setActionError(reason instanceof Error ? reason.message : "This order could not be copied to a draft");
+                } finally { setBusyAction(""); }
+              } : undefined}
+              linkedReturnId={requestedReturnId}
+              returnBindingError={returnBindingError}
               onStatus={runStatusAction}
               onShipment={createShipment}
+              onRefreshParcels={() => loadOrders(selectedOrder.id, true)}
               onRefundMode={(mode) => changeRefundForm({ mode })}
               onRefundAmount={(amount) => changeRefundForm({ amount })}
               onRefundReason={(reason) => changeRefundForm({ reason })}
               onRefundConfirmed={setRefundConfirmed}
               onRefund={submitRefund}
               onRefundReconcile={async (id) => {
+                if (!canRefund || busyAction) return;
                 setBusyAction("refund-status");
                 try {
                   const result = await commerceApi<{ status: string }>(`/api/v1/admin/refunds/${id}/reconcile`, { method: "POST" });
-                  toast.success(`Refund status: ${result.status}`);
+                  toast.info(`Refund status: ${orderStatusLabel(result.status)}`);
+                  setReturnVersion(value => value + 1);
                   await loadOrders(selectedOrder.id);
                 } catch (error) { toast.error(error instanceof Error ? error.message : "Could not check refund"); }
                 finally { setBusyAction(""); }
@@ -1226,6 +1400,8 @@ function AdminOrdersPanel() {
 
 type AdminOrderDetailProps = {
   order: AdminOrderDTO;
+  workspace?: AdminOrderWorkspaceData;
+  onWorkspaceSaved: (data: AdminOrderWorkspaceData) => void;
   busyAction: string;
   actionError: string;
   actionSuccess: string;
@@ -1233,8 +1409,20 @@ type AdminOrderDetailProps = {
   refundAmount: string;
   refundReason: string;
   refundConfirmed: boolean;
+  canIssueRefund: boolean;
+  canRequestRefund: boolean;
+  canUpdate: boolean;
+  canDiscount: boolean;
+  onOrderRevised: () => Promise<void>;
+  canDispatch: boolean;
+  canReadReturns: boolean;
+  canNotify: boolean;
+  linkedReturnId: string;
+  returnBindingError: string;
   onStatus: (status: string) => Promise<void>;
   onShipment: (details?: { courier: string; awb?: string; trackingUrl?: string }) => Promise<void>;
+  onRefreshParcels: () => Promise<void>;
+  onCopyDraft?: () => Promise<void>;
   onRefundMode: (mode: "PARTIAL" | "FULL") => void;
   onRefundAmount: (amount: string) => void;
   onRefundReason: (reason: string) => void;
@@ -1245,6 +1433,8 @@ type AdminOrderDetailProps = {
 
 function AdminOrderDetail({
   order,
+  workspace,
+  onWorkspaceSaved,
   busyAction,
   actionError,
   actionSuccess,
@@ -1252,8 +1442,20 @@ function AdminOrderDetail({
   refundAmount,
   refundReason,
   refundConfirmed,
+  canIssueRefund,
+  canRequestRefund,
+  canUpdate,
+  canDiscount,
+  onOrderRevised,
+  canDispatch,
+  canReadReturns,
+  canNotify,
+  linkedReturnId,
+  returnBindingError,
   onStatus,
   onShipment,
+  onRefreshParcels,
+  onCopyDraft,
   onRefundMode,
   onRefundAmount,
   onRefundReason,
@@ -1261,7 +1463,20 @@ function AdminOrderDetail({
   onRefund,
   onRefundReconcile,
 }: AdminOrderDetailProps) {
-  const [manualDispatch, setManualDispatch] = useState({ courier: "", awb: "", trackingUrl: "" });
+  const [manualDispatch, setManualDispatch] = useState({ courier: order.shipping.selection?.courier || "", awb: "", trackingUrl: "" });
+  const [downloading, setDownloading] = useState<"invoice" | "packing-slip" | null>(null);
+  const downloadDocument = async (kind: "invoice" | "packing-slip") => {
+    setDownloading(kind);
+    try {
+      const id = encodeURIComponent(order.id);
+      const endpoint = kind === "invoice" ? `/api/v1/orders/${id}/invoice` : `/api/v1/admin/orders/${id}/packing-slip`;
+      await saveCommerceDownload(endpoint, `${kind}-${order.number.replace(/[^A-Za-z0-9_-]/g, "")}.pdf`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The order document could not be downloaded.");
+    } finally {
+      setDownloading(null);
+    }
+  };
   useEffect(() => { setManualDispatch({ courier: "", awb: "", trackingUrl: "" }); }, [order.id]);
   const contact = orderContact(order);
   const address = orderAddress(order);
@@ -1269,16 +1484,42 @@ function AdminOrderDetail({
   const refunded = refundedTotal(order);
   const refundable = Math.max(0, Number(order.payment.refundableAmount || 0));
   const manualShipping = order.shipping.selection?.provider === "manual";
-  const nextStatuses = (adminOrderTransitions[order.status] || []).filter(status => !manualShipping || status !== "SHIPPED");
-  const paymentReference = order.payment.transactionReference;
+  const pickupShipping = order.shipping.selection?.fulfillment === "PICKUP";
+  const paymentStatus = order.payment.status;
+  const isGiftPayment = order.payment.provider === "gift_card";
+  const hasOutstandingCapture = !isGiftPayment && (paymentStatus === "CAPTURED" || paymentStatus === "PARTIALLY_REFUNDED");
+  const fullyRefunded = paymentStatus === "REFUNDED";
   const shipment = order.shipping.shipment;
+  const parcels = order.shipping.parcels || [];
+  const hasParcels = parcels.length > 0;
+  const possibleStatuses = adminOrderTransitions[order.status] || [];
+  const shipmentPreventsCancellation = order.status === "PACKED" && Boolean(shipment);
+  const refundBeforeCancellation = canUpdate && hasOutstandingCapture && !shipmentPreventsCancellation && possibleStatuses.includes("CANCELLED");
+  const nextStatuses = canUpdate ? possibleStatuses.filter((status) => {
+    if (hasParcels && ["DELIVERED", "OUT_FOR_DELIVERY", "SHIPPED", "CANCELLED"].includes(status)) return false;
+    if (pickupShipping && ["DELIVERED", "OUT_FOR_DELIVERY", "SHIPPED"].includes(status)) return false;
+    if (status === "SHIPPED" && manualShipping) return false;
+    if (status === "CANCELLED") return !shipmentPreventsCancellation && !hasOutstandingCapture && (order.status !== "PAID" || fullyRefunded);
+    return !fullyRefunded || !["CONFIRMED", "PROCESSING", "PACKED"].includes(status);
+  }) : [];
+  const paymentReference = order.payment.transactionReference;
+  const dispatchReady = canDispatch && order.status === "PACKED" && !fullyRefunded;
+  const needsAwb = shipment?.status === "AWAITING_AWB";
+  const showReturns = canReadReturns && ["DELIVERED", "RETURN_REQUESTED", "RETURN_APPROVED", "RETURNED", "REFUND_PENDING", "REFUNDED"].includes(order.status);
   const shippingSelection = order.shipping.selection;
   const trackingNumber = shipment?.awb;
-  const canRefund = refundable > 0;
+  const canRefund = canIssueRefund && refundable > 0 && !returnBindingError;
+  const hasPendingRefund = refunds.some(refund => refund.status === "PENDING");
+  const refundUnavailableReason = !canIssueRefund ? "Your staff account does not have permission to issue refunds."
+    : order.payment.provider === "manual_bank" ? "This is a recorded local bank transfer. Gateway refunds are unavailable for this payment method."
+    : returnBindingError ? returnBindingError
+    : fullyRefunded ? "This order has been fully refunded."
+    : hasPendingRefund ? "The remaining balance is reserved by a pending refund. Check its status before submitting another refund."
+    : "A captured online payment with a refundable balance is required before a gateway refund can be issued.";
   const timeline = [
     ...(order.history || []).map((event, index) => ({
         id: event.id || `${event.to || event.status}-${index}`,
-        label: event.label || orderStatusLabel(event.to || event.status),
+        label: event.label || (event.source === "ADMIN_ORDER_EDIT" ? "Order revised" : orderStatusLabel(event.to || event.status)),
         description: [event.from ? `From ${orderStatusLabel(event.from)}` : "Order created", event.source, event.actor ? `by ${event.actor}` : ""].filter(Boolean).join(" · "),
         at: event.at || event.createdAt,
       })),
@@ -1297,12 +1538,13 @@ function AdminOrderDetail({
   ].sort((left, right) => new Date(left.at || 0).getTime() - new Date(right.at || 0).getTime());
 
   return (
-    <article className="admin-order-detail">
+    <article className="admin-order-detail" aria-busy={Boolean(busyAction)}>
       <header>
         <div>
           <p className="portal-eyebrow">Order detail</p>
           <h2>{order.number}</h2>
           <small>Placed {orderDate(order.createdAt)}</small>
+          {order.orderView && <small className="admin-order-view-summary">{orderChannels[order.orderView.channel]} · {orderPaymentViews[order.orderView.payment]} · {orderFulfilmentViews[order.orderView.fulfilment]}</small>}
         </div>
         <span className={`status ${order.status.toLowerCase()}`}>{orderStatusLabel(order.status)}</span>
       </header>
@@ -1326,25 +1568,77 @@ function AdminOrderDetail({
               onClick={() => void onStatus(status)}
             >
               {busyAction === `status:${status}` ? <RefreshCw className="spin" /> : <ChevronRight />}
-              {orderStatusLabel(status)}
+              {orderActionLabels[status] || orderStatusLabel(status)}
             </button>
           ))}
-          {order.status === "PACKED" && (
-            <button className="primary" type="button" disabled={Boolean(busyAction) || (manualShipping && manualDispatch.courier.trim().length < 2)} onClick={() => void onShipment(manualShipping ? { courier: manualDispatch.courier.trim(), awb: manualDispatch.awb.trim() || undefined, trackingUrl: manualDispatch.trackingUrl.trim() || undefined } : undefined)}>
+          {dispatchReady && !manualShipping && !pickupShipping && (
+            <button className="primary" type="button" disabled={Boolean(busyAction)} onClick={() => void onShipment()}>
               {busyAction === "shipment" ? <RefreshCw className="spin" /> : <Truck />}
-              {busyAction === "shipment" ? "Saving dispatch…" : manualShipping ? "Record dispatch" : "Create shipment"}
+              {busyAction === "shipment" ? "Saving dispatch…" : needsAwb ? "Retry AWB assignment" : "Create shipment"}
             </button>
           )}
-          {!nextStatuses.length && order.status !== "PACKED" && <small>No manual status action is available.</small>}
+          {showReturns && <a className="secondary" href={`/admin/returns?search=${encodeURIComponent(order.number)}`}><RotateCcw /> Find returns for this order</a>}
+          {refundBeforeCancellation && <small>To cancel this order, complete the online refund first.</small>}
+          {fullyRefunded && order.status === "PACKED" && <small>Dispatch is unavailable after a full refund.{shipmentPreventsCancellation ? " Review the existing shipment with the courier before continuing." : ""}</small>}
+          {!nextStatuses.length && !dispatchReady && !showReturns && !refundBeforeCancellation && !(fullyRefunded && order.status === "PACKED") && <small>{order.status === "PACKED" ? "A staff member with shipping permission can dispatch this order." : "No manual status action is available."}</small>}
         </div>
       </section>
 
-      {manualShipping && order.status === "PACKED" ? <section className="manual-shipment-fields">
+      <section className="admin-order-actions">
+        <div><h3>Order documents</h3></div>
+        <div>
+          <button className="secondary" type="button" disabled={Boolean(busyAction || downloading)} onClick={() => void downloadDocument("invoice")}>
+            <Download />{downloading === "invoice" ? "Downloading invoice…" : "Invoice PDF"}
+          </button>
+          <button className="secondary" type="button" disabled={Boolean(busyAction || downloading)} onClick={() => void downloadDocument("packing-slip")}>
+            <Download />{downloading === "packing-slip" ? "Downloading packing slip…" : "Packing slip PDF"}
+          </button>
+        </div>
+      </section>
+      {!order.workspaceRedacted && <GstOrderDocuments key={order.id} orderId={order.id} finance={canIssueRefund} />}
+      {canNotify && !order.workspaceRedacted && order.customer.email && !["PENDING", "PAYMENT_PENDING", "FAILED", "CANCELLED"].includes(order.status) && <AdminOrderMessages key={`messages:${order.id}`} orderId={order.id} email={order.customer.email} disabled={Boolean(busyAction)} />}
+      {onCopyDraft && <section className="admin-order-actions">
+        <div><h3>Copy items</h3><p>Start a draft using current catalog items.</p></div>
+        <div><button className="secondary" type="button" disabled={Boolean(busyAction)} onClick={() => void onCopyDraft()}>{busyAction === "draft-copy" ? "Copying…" : "Copy to draft"}</button></div>
+      </section>}
+      {workspace && <AdminOrderWorkspace key={`${order.id}:${workspace.revision}`} order={{ id: order.id, status: order.status, hasAccount: Boolean(order.customer.id), redacted: order.workspaceRedacted }} workspace={workspace} editable={canUpdate} disabled={Boolean(busyAction)} onSaved={onWorkspaceSaved} />}
+      <OrderApprovalPanel key={`approval:${order.id}:${linkedReturnId}`} orderId={order.id} canCancel={canUpdate} canRefund={canIssueRefund}
+        canRequestRefund={canRequestRefund} returnId={linkedReturnId || undefined} onChanged={() => void onOrderRevised()} />
+      <AdminOrderPacking key={`packing:${order.id}:${order.status}:${workspace?.revision}`} orderId={order.id} canCheck={canDispatch}
+        canComplete={canUpdate && canDispatch} onChanged={() => void onOrderRevised()} />
+      {workspace && !workspace.archivedAt && canUpdate && !order.workspaceRedacted && !shipment && !hasParcels &&
+        order.payment.provider === "cod" && ["CONFIRMED", "PROCESSING"].includes(order.status) &&
+        ["manual", "development"].includes(order.shipping.selection?.provider || "") && order.lineItems.every(item => Boolean(item.variantId)) &&
+        (order.fiscalPricing ? <p>Use the refund and GST documents to record an adjustment to this invoiced order.</p> : <AdminPlacedOrderEdit key={`${order.id}:${workspace.revision}`} id={order.id} revision={workspace.revision} initialContact={order.customer}
+          initialShipping={order.address} initialBilling={order.billingAddress} initialLines={order.lineItems.map(item => ({ variantId: item.variantId!, quantity: item.quantity, name: item.name || "Item", sku: item.sku || item.variantId! }))}
+          initialDiscount={order.totals.discount} canDiscount={canDiscount} disabled={Boolean(busyAction)} onSaved={onOrderRevised} />)}
+
+      {canDispatch && <DeliveryOrderActions key={`delivery:${order.id}`} orderId={order.id} orderStatus={order.status} selection={shippingSelection} shipments={hasParcels ? parcels : shipment ? [shipment] : []} reload={onRefreshParcels} />}
+
+      {manualShipping && !pickupShipping && dispatchReady && !hasParcels ? <form className="manual-shipment-fields" onSubmit={event => {
+        event.preventDefault();
+        void onShipment({ courier: manualDispatch.courier.trim(), awb: manualDispatch.awb.trim() || undefined, trackingUrl: manualDispatch.trackingUrl.trim() || undefined });
+      }}>
         <p>Arrange delivery with your courier, then record the dispatch. Leave tracking blank if the service does not issue a tracking number.</p>
-        <label>Courier / delivery partner<input value={manualDispatch.courier} onChange={event => setManualDispatch(current => ({ ...current, courier: event.target.value }))} maxLength={100} /></label>
-        <label>Tracking number (optional)<input value={manualDispatch.awb} onChange={event => setManualDispatch(current => ({ ...current, awb: event.target.value }))} maxLength={80} /></label>
-        <label>Courier tracking URL (optional)<input type="url" placeholder="https://…" value={manualDispatch.trackingUrl} onChange={event => setManualDispatch(current => ({ ...current, trackingUrl: event.target.value }))} /></label>
-      </section> : null}
+        <label>Courier / delivery partner<input value={manualDispatch.courier} onChange={event => setManualDispatch(current => ({ ...current, courier: event.target.value }))} minLength={2} maxLength={100} required disabled={Boolean(busyAction)} /></label>
+        <label>Tracking number (optional)<input value={manualDispatch.awb} onChange={event => setManualDispatch(current => ({ ...current, awb: event.target.value }))} pattern="[a-zA-Z0-9_\-]{3,80}" title="3–80 letters, numbers, underscores or dashes" maxLength={80} disabled={Boolean(busyAction)} /></label>
+        <label>Courier tracking URL (optional)<input type="url" placeholder="https://…" pattern="https://.*" title="Enter an HTTPS tracking URL" maxLength={1000} value={manualDispatch.trackingUrl} onChange={event => setManualDispatch(current => ({ ...current, trackingUrl: event.target.value }))} disabled={Boolean(busyAction)} /></label>
+        <button className="primary" type="submit" disabled={Boolean(busyAction) || manualDispatch.courier.trim().length < 2}>
+          {busyAction === "shipment" ? <RefreshCw className="spin" /> : <Truck />}
+          {busyAction === "shipment" ? "Saving dispatch…" : "Record dispatch"}
+        </button>
+      </form> : null}
+
+      {!pickupShipping && ((manualShipping && dispatchReady) || hasParcels) && <AdminOrderParcels
+        key={`parcels:${order.id}`}
+        orderId={order.id}
+        lines={order.lineItems.flatMap(line => line.orderItemId ? [{ ...line, orderItemId: line.orderItemId }] : [])}
+        parcels={parcels}
+        canDispatch={manualShipping && dispatchReady && !order.workspaceRedacted}
+        canUpdate={canDispatch && ["PACKED", "SHIPPED"].includes(order.status)}
+        disabled={Boolean(busyAction)}
+        onRefresh={onRefreshParcels}
+      />}
 
       <div className="admin-order-info-grid">
         <section>
@@ -1357,6 +1651,7 @@ function AdminOrderDetail({
         <section>
           <h3><Globe2 /> Delivery address</h3>
           <p>{addressText(address) || "No delivery address recorded"}</p>
+          {order.billingAddress && addressText(order.billingAddress) !== addressText(address) && <><b>Billing address</b><p>{addressText(order.billingAddress)}</p></>}
         </section>
         <section>
           <h3><CreditCard /> Payment</h3>
@@ -1367,13 +1662,17 @@ function AdminOrderDetail({
         </section>
         <section>
           <h3><Truck /> Shipping</h3>
-          <b>{shipment?.courier || shipment?.provider || shippingSelection?.provider || "Not booked"}</b>
+          <b>{hasParcels ? `${parcels.length} ${parcels.length === 1 ? "parcel" : "parcels"}` : shipment?.courier || shipment?.provider || shippingSelection?.provider || "Not booked"}</b>
           <p>{shippingSelection?.label || shippingSelection?.service || "Service not selected"}</p>
-          <p>{trackingNumber ? `Tracking: ${trackingNumber}` : "No tracking number yet"}</p>
-          {shipment?.trackingUrl && <p><a href={shipment.trackingUrl} target="_blank" rel="noreferrer">Open courier tracking</a></p>}
-          {shipment?.status && <span className={`status ${shipment.status.toLowerCase()}`}>{orderStatusLabel(shipment.status)}</span>}
+          {shippingSelection?.package && <p>{shippingSelection.package.label} · {shippingSelection.package.lengthMm} × {shippingSelection.package.widthMm} × {shippingSelection.package.heightMm} mm</p>}
+          {shippingSelection?.chargeableWeightGrams !== undefined && <p>Billable weight {shippingSelection.chargeableWeightGrams} g</p>}
+          {!hasParcels && <p>{trackingNumber ? `Tracking: ${trackingNumber}` : "No tracking number yet"}</p>}
+          {!hasParcels && shipment?.trackingUrl && <p><a href={shipment.trackingUrl} target="_blank" rel="noreferrer">Open courier tracking</a></p>}
+          {!hasParcels && shipment?.status && <span className={`status ${shipment.status.toLowerCase()}`}>{orderStatusLabel(shipment.status)}</span>}
         </section>
       </div>
+
+      <RecordedCodReimbursement summary={order.manualReimbursement} />
 
       <section className="admin-order-lines">
         <div className="admin-order-section-title"><h3>Items</h3><small>{order.lineItems.length} line{order.lineItems.length === 1 ? "" : "s"}</small></div>
@@ -1402,6 +1701,7 @@ function AdminOrderDetail({
             <div><dt>Subtotal</dt><dd>{money(order.totals.subtotal)}</dd></div>
             <div><dt>GST</dt><dd>{money(Number(order.totals.tax || 0))}</dd></div>
             <div><dt>Shipping</dt><dd>{money(Number(order.totals.shipping || 0))}</dd></div>
+            {!!order.totals.codFee && <div><dt>Cash-on-delivery fee</dt><dd>{money(order.totals.codFee)}</dd></div>}
             <div><dt>Discount</dt><dd>−{money(Number(order.totals.discount || 0))}</dd></div>
             {refunded > 0 && <div className="refund-row"><dt>Refunded</dt><dd>−{money(refunded)}</dd></div>}
             <div className="total-row"><dt>Total</dt><dd>{money(order.totals.total)}</dd></div>
@@ -1423,18 +1723,19 @@ function AdminOrderDetail({
           <div><h3>Refunds</h3><p>Refundable balance: {money(refundable)}</p></div>
           <RefreshCw />
         </div>
+        {linkedReturnId && <p className="admin-order-muted" role="status">{returnBindingError || `Refund linked to received return ${linkedReturnId}. Review the amount and reason before confirming.`}</p>}
         {refunds.length > 0 && (
           <div className="admin-refund-history">
             {refunds.map((refund, index) => (
-              <span key={refund.id || index}><b>{money(Number(refund.amount || 0))}</b><small>{orderStatusLabel(refund.status)} · {orderDate(refund.createdAt)}</small>{refund.status === "PENDING" && refund.id && <button type="button" disabled={Boolean(busyAction)} onClick={() => void onRefundReconcile(refund.id!)}>Check refund status</button>}</span>
+              <span key={refund.id || index}><b>{money(Number(refund.amount || 0))}</b><small>{orderStatusLabel(refund.status)} · {orderDate(refund.createdAt)}</small>{canIssueRefund && refund.status === "PENDING" && refund.id && <button type="button" disabled={Boolean(busyAction)} onClick={() => void onRefundReconcile(refund.id!)}>Check refund status</button>}</span>
             ))}
           </div>
         )}
         {canRefund ? (
           <div className="admin-refund-form">
             <div className="admin-refund-mode" role="group" aria-label="Refund type">
-              <button type="button" className={refundMode === "PARTIAL" ? "active" : ""} aria-pressed={refundMode === "PARTIAL"} onClick={() => onRefundMode("PARTIAL")}>Partial refund</button>
-              <button type="button" className={refundMode === "FULL" ? "active" : ""} aria-pressed={refundMode === "FULL"} onClick={() => onRefundMode("FULL")}>Full refund</button>
+              <button type="button" className={refundMode === "PARTIAL" ? "active" : ""} aria-pressed={refundMode === "PARTIAL"} disabled={Boolean(busyAction)} onClick={() => onRefundMode("PARTIAL")}>Partial refund</button>
+              <button type="button" className={refundMode === "FULL" ? "active" : ""} aria-pressed={refundMode === "FULL"} disabled={Boolean(busyAction)} onClick={() => onRefundMode("FULL")}>Remaining balance</button>
             </div>
             <label>
               Refund amount
@@ -1442,11 +1743,11 @@ function AdminOrderDetail({
             </label>
             <label>
               Reason
-              <textarea value={refundReason} disabled={Boolean(busyAction)} onChange={(event) => onRefundReason(event.target.value)} placeholder="Reason shown in the refund audit record" />
+              <textarea value={refundReason} disabled={Boolean(busyAction)} maxLength={500} onChange={(event) => onRefundReason(event.target.value)} placeholder="Reason shown in the refund audit record" />
             </label>
             <label className="admin-refund-confirm">
               <input type="checkbox" checked={refundConfirmed} disabled={Boolean(busyAction)} onChange={(event) => onRefundConfirmed(event.target.checked)} />
-              <span>I confirm this {refundMode.toLowerCase()} refund. This sends money through the payment gateway and cannot be undone here.</span>
+              <span>{isGiftPayment ? "I confirm that this refund will credit the original gift card." : "I confirm this refund. This sends money through the payment gateway and cannot be undone here."}</span>
             </label>
             <button className="primary admin-refund-submit" type="button" disabled={!refundConfirmed || Boolean(busyAction)} onClick={() => void onRefund()}>
               {busyAction === "refund" ? <RefreshCw className="spin" /> : <CreditCard />}
@@ -1454,38 +1755,25 @@ function AdminOrderDetail({
             </button>
           </div>
         ) : (
-          <p className="admin-order-muted">{refundable <= 0 ? "This order has been fully refunded." : "A captured online payment is required before a refund can be issued."}</p>
+          <p className="admin-order-muted">{refundUnavailableReason}</p>
         )}
       </section>
     </article>
   );
 }
 
-function ModuleView({ module, onNavigate }: { module: string; onNavigate: (tab: string) => void }) {
+function PaymentsRecords() {
   const [records, setRecords] = useState<Record<string, unknown>[]>([]);
-  const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [reconcilingId, setReconcilingId] = useState("");
   const load = useCallback(async () => {
-    const path = module === "Payments"
-      ? "/api/v1/admin/payments"
-      : module === "Analytics"
-        ? "/api/v1/admin/analytics"
-        : "";
-    if (!path) return;
-    setLoading(true); setLoadError("");
-    try {
-      if (module === "Analytics") {
-        setAnalytics(await commerceApi<AdminAnalytics>(path));
-        setRecords([]);
-      } else {
-        setRecords(await commerceApi<Record<string, unknown>[]>(path));
-      }
-    }
-    catch (error) { setLoadError(error instanceof Error ? error.message : "Records could not be loaded"); }
+    setLoading(true);
+    setLoadError("");
+    try { setRecords(await commerceApi<Record<string, unknown>[]>("/api/v1/admin/payments")); }
+    catch (error) { setLoadError(error instanceof Error ? error.message : "Payments could not be loaded"); }
     finally { setLoading(false); }
-  }, [module]);
+  }, []);
   useEffect(() => { void load(); }, [load]);
   const reconcilePayment = async (paymentId: string) => {
     setReconcilingId(paymentId);
@@ -1505,57 +1793,20 @@ function ModuleView({ module, onNavigate }: { module: string; onNavigate: (tab: 
       setReconcilingId("");
     }
   };
-  const cards: [string, string, string][] = analytics ? [
-    ["Revenue", money(analytics.revenue), "Completed commerce value"],
-    ["Orders", String(analytics.orders), `${analytics.failedOrders} failed`],
-    ["Average order", money(analytics.averageOrderValue), "Across valid orders"],
-    ["Customers", String(analytics.customers), `${analytics.refunds} refunded orders`],
-  ] : [];
-  const isShipping = module === "Shipping";
-  const canRefresh = module === "Payments" || module === "Analytics";
   return (
     <div>
-      <div className="editor-top">
-        <div>
-          <p className="portal-eyebrow">Commerce operations</p>
-          <h2>{module}</h2>
-          <span>
-            Manage and monitor {module.toLowerCase()} from this workspace.
-          </span>
-        </div>
-        {canRefresh ? <button className="secondary" type="button" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={loading ? "spin" : undefined} /> Refresh
-        </button> : null}
-      </div>
-      <div className="metric-grid">
-        {cards.map(([label, value, note]) => (
-          <article className="metric" key={label}>
-            <div>
-              <span>
-                <Activity />
-              </span>
-              <small>Live</small>
-            </div>
-            <p>{label}</p>
-            <h3>{value}</h3>
-            <em className="up">{note}</em>
-          </article>
-        ))}
-      </div>
-      {module === "Analytics" && <AdminAcquisitionPanel onNavigate={onNavigate} />}
       {loadError ? <p className="settings-error" role="alert"><AlertTriangle />{loadError}<button type="button" onClick={() => void load()}>Try again</button></p> : null}
       <section className="panel orders">
         <div className="panel-head">
           <div>
-            <h2>{module} workspace</h2>
-            <p>{isShipping ? "Shipping actions are attached to each order and configured through integrations." : "Live records from the commerce API"}</p>
+            <h2>Payment records</h2>
           </div>
-          {isShipping ? <button type="button" onClick={() => onNavigate("Orders")}><ShoppingCart /> Open orders</button> : null}
+          <button className="secondary" type="button" onClick={() => void load()} disabled={loading}>Refresh records</button>
         </div>
-        {loading ? <div className="module-empty"><RefreshCw className="spin" /><h3>Loading live records…</h3></div> : records.length ? <div className="table-wrap"><table><thead><tr>{Object.keys(records[0]).slice(0, 7).map(key => <th key={key}>{key.replace(/([A-Z])/g, " $1")}</th>)}{module === "Payments" ? <th>Action</th> : null}</tr></thead><tbody>{records.map((record, index) => {
+        {loading ? <div className="module-empty"><RefreshCw className="spin" /><h3>Loading live records…</h3></div> : records.length ? <div className="table-wrap"><table><thead><tr>{Object.keys(records[0]).slice(0, 7).map(key => <th key={key}>{key.replace(/([A-Z])/g, " $1")}</th>)}<th>Action</th></tr></thead><tbody>{records.map((record, index) => {
           const paymentId = String(record.id || "");
-          return <tr key={String(record.id || record.variantId || index)}>{Object.entries(record).slice(0, 7).map(([key, value]) => <td key={key}>{formatAdminCell(key, value)}</td>)}{module === "Payments" ? <td><button className="secondary" type="button" disabled={!paymentId || !record.externalId || Boolean(reconcilingId)} onClick={() => void reconcilePayment(paymentId)}>{reconcilingId === paymentId ? <RefreshCw className="spin" /> : <RefreshCw />}{reconcilingId === paymentId ? "Checking…" : "Reconcile"}</button></td> : null}</tr>;
-        })}</tbody></table></div> : isShipping ? <div className="module-empty"><Truck /><h3>Fulfilment is managed from orders</h3><p>Create shipments on paid or confirmed orders, and configure courier credentials in Integrations.</p><div><button className="primary" type="button" onClick={() => onNavigate("Orders")}>Open orders</button><button className="secondary" type="button" onClick={() => onNavigate("Integrations")}>Configure couriers</button></div></div> : module === "Analytics" && analytics ? <div className="module-empty compact"><BarChart3 /><h3>Analytics are live</h3><p>Values above are calculated from current orders and customers, without sample data.</p></div> : <div className="module-empty"><Search /><h3>No {module.toLowerCase()} found</h3><p>New records will appear here automatically.</p></div>}
+          return <tr key={String(record.id || record.variantId || index)}>{Object.entries(record).slice(0, 7).map(([key, value]) => <td key={key}>{formatAdminCell(key, value)}</td>)}<td><button className="secondary" type="button" disabled={!paymentId || !record.externalId || Boolean(reconcilingId)} onClick={() => void reconcilePayment(paymentId)}>{reconcilingId === paymentId ? <RefreshCw className="spin" /> : <RefreshCw />}{reconcilingId === paymentId ? "Checking…" : "Reconcile"}</button></td></tr>;
+        })}</tbody></table></div> : <div className="module-empty"><Search /><h3>No payment records</h3></div>}
       </section>
     </div>
   );

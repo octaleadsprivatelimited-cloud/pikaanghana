@@ -36,7 +36,7 @@ export default defineConfig(({ command }) => ({
     tsConfigPaths({ projects: ["./tsconfig.json"] }),
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     nitro({
-      preset: process.env.NITRO_PRESET || (command === "serve" ? "node-server" : "vercel"),
+      preset: process.env.NITRO_PRESET || (command === "serve" ? "node-server" : "node-middleware"),
       // Nitro handles document requests before Vite's proxy middleware.
       // Route backend requests through Nitro's own development proxy.
       ...(command === "serve" && !process.env.VERCEL ? {

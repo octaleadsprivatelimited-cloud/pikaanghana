@@ -6,6 +6,8 @@ export const customerSegmentIds = [
   "REPEAT",
   "HIGH_VALUE",
   "AT_RISK",
+  "INACTIVE",
+  "ABANDONED_CART",
 ] as const;
 export type CustomerSegmentId = (typeof customerSegmentIds)[number];
 
@@ -48,6 +50,8 @@ export const customerSegmentDefinitions: Array<{
     name: "At-risk customers",
     description: "Past purchasers whose latest order was over 90 days ago.",
   },
+  { id: "INACTIVE", name: "Inactive customers", description: "Accounts older than 90 days without a recent funded order." },
+  { id: "ABANDONED_CART", name: "Abandoned cart", description: "A signed-in cart with items, idle for 1–30 days, without a later order." },
 ];
 
 const validDate = (value?: string) => {
@@ -174,6 +178,8 @@ export function customerSegments(
     if (segment === "NEW") return createdAt >= thirtyDaysAgo;
     if (segment === "REPEAT") return paidOrders.length >= 2;
     if (segment === "HIGH_VALUE") return metrics.totalSpent >= 5000;
+    if (segment === "ABANDONED_CART") return false;
+    if (segment === "INACTIVE") return createdAt > 0 && createdAt < ninetyDaysAgo && lastPaidOrderAt < ninetyDaysAgo;
     return paidOrders.length > 0 &&
       lastPaidOrderAt > 0 && lastPaidOrderAt < ninetyDaysAgo;
   });
@@ -188,7 +194,7 @@ export function adminCustomerDto(
     id: user.id,
     name: user.name,
     email: user.email,
-    mobile: user.mobile || null,
+    mobile: user.contactMobile || user.mobile || null,
     accountStatus: user.disabledAt ? ("DISABLED" as const) : ("ACTIVE" as const),
     marketingConsent: Boolean(user.marketingConsent),
     marketingConsentUpdatedAt: user.marketingConsentUpdatedAt || null,
@@ -321,6 +327,9 @@ export function adminCustomerDetail(store: CommerceStore, id: string) {
   return {
     ...adminCustomerDto(user, [...store.orders.values()]),
     note: user.note || null,
+    customerMetafields: user.customerMetafields ?? {},
+    smsMarketingConsent: Boolean(user.smsMarketingConsent),
+    smsMarketingConsentUpdatedAt: user.smsMarketingConsentUpdatedAt ?? null,
     addresses: (store.addresses.get(id) || []).map((address) => ({ ...address })),
     orders: orders.slice(0, 100).map((order) => ({
       id: order.id,
@@ -379,6 +388,8 @@ export function listAdminReturns(
       id: item.id,
       status: item.status,
       reason: item.reason,
+      reasonCode: item.reasonCode ?? null,
+      reasonLabel: item.reasonLabel ?? null,
       notes: item.notes || null,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt || item.createdAt,
@@ -415,6 +426,7 @@ export function listAdminReturns(
       [
         item.id,
         item.reason,
+        item.reasonCode || "",
         item.order?.number || "",
         item.customer?.name || "",
         item.customer?.email || "",

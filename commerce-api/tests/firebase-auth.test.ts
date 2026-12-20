@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { createFirebaseGoogleVerifier } from "../src/firebase-auth.js";
-const claims = { sub: "firebase-uid", uid: "firebase-uid", aud: "test-commerce", iss: "https://securetoken.google.com/test-commerce", exp: 9999999999, iat: 1, auth_time: 1, email: "User@Gmail.com", email_verified: true, firebase: { identities: { "google.com": ["original-google-subject"] }, sign_in_provider: "google.com" } } as DecodedIdToken;
+const claims = { sub: "firebase-uid", uid: "firebase-uid", aud: "test-commerce", iss: "https://securetoken.google.com/test-commerce", exp: 9999999999, iat: 1, auth_time: Math.floor(Date.now() / 1000), email: "User@Gmail.com", email_verified: true, firebase: { identities: { "google.com": ["original-google-subject"] }, sign_in_provider: "google.com" } } as DecodedIdToken;
 afterEach(() => vi.unstubAllEnvs());
 describe("Firebase Google verification", () => {
   it("uses verified Google provider subject rather than Firebase uid", async () => {
@@ -17,6 +17,9 @@ describe("Firebase Google verification", () => {
     { ...claims, iss: "https://accounts.google.com" },
     { ...claims, firebase: { ...claims.firebase, sign_in_provider: "password" } },
     { ...claims, firebase: { ...claims.firebase, identities: {} } },
+    { ...claims, auth_time: undefined },
+    { ...claims, auth_time: Math.floor(Date.now() / 1000) - 301 },
+    { ...claims, auth_time: Math.floor(Date.now() / 1000) + 300 },
   ])("rejects unverified, wrong-project and non-Google identities", async invalid => {
     await expect(createFirebaseGoogleVerifier(async () => invalid as DecodedIdToken)("token", "test-commerce")).rejects.toMatchObject({ status: 401, code: "INVALID_GOOGLE_TOKEN" });
   });

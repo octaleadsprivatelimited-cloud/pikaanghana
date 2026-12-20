@@ -1,0 +1,79 @@
+.customer-hero { margin-bottom: 14px; }
+.customer-order-tracking {
+  border-bottom: 1px solid var(--p-line);
+  padding: 0 20px;
+}
+.customer-order-tracking summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 13px 0;
+  font-weight: 700;
+  font-size: 13px;
+}
+.order-tracking-details {
+  display: grid;
+  gap: 18px;
+  padding-block: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.order-tracking-details h3 { font: 18px Georgia, serif; }
+.order-shipment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.order-shipment-meta div { min-width: 0; }
+.order-shipment-meta dt { font-size: 12px; }
+.order-shipment-meta dd { font-weight: 700; overflow-wrap: anywhere; }
+.order-tracking-link { display: inline-block; margin-top: 12px; text-decoration: underline; }
+.order-tracking-parcel { margin-top: 8px; padding-inline: 12px; border: 1px solid var(--p-line, #c9c8c4); border-radius: 6px; overflow-wrap: anywhere; }
+.order-tracking-parcel summary { cursor: pointer; min-height: 44px; padding-block: 12px; font-weight: 650; }
+.order-tracking-parcel[open] { padding-bottom: 12px; }
+.order-tracking-parcel ul { padding-inline-start: 20px; margin: 6px 0; list-style: disc; }
+.order-tracking-timeline { margin: 12px 0 0; padding: 0; list-style: none; }
+.order-tracking-timeline li { display: flex; gap: 12px; position: relative; padding-bottom: 14px; }
+.order-tracking-timeline li:last-child { padding-bottom: 0; }
+.order-tracking-timeline li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  left: 13px;
+  border-left: 1px solid #c9c8c4;
+}
+.order-tracking-timeline i {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  background: #eeece7;
+  color: #45413d;
+  border-radius: 50%;
+}
+.order-tracking-timeline .current i { background: #622f2e; color: #fff; }
+.order-tracking-timeline i svg { width: 15px; height: 15px; }
+.order-tracking-timeline time { display: block; color: #605956; font-size: 12px; }
+.track-page .tracking-form-error { color: #8a302f; font-size: 13px; }
+.admin-order-actions .secondary { min-height: 38px; }
+@media (max-width: 600px) {
+  .track-page .tracking-result { margin-top: 24px; padding: 20px; }
+  .customer-order-tracking summary { min-height: 48px; }
+}
+
+.bag-extras { margin-block: 2rem; }
+.bag-extras ul { display: grid; gap: .65rem; padding: 0; list-style: none; }
+.bag-extras li { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .75rem; border: 1px solid var(--line, #d8cfc5); }
+.bag-extras li span { flex: 1 1 12rem; }
+.bag-recommendations { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 1rem; }
+.bag-recommendations a { display: grid; gap: .35rem; min-width: 0; align-content: start; }
+.bag-recommendations img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: .5rem; }
+.bag-option, .bag-note label, .wishlist-actions label { display: grid; gap: .35rem; }
+.bag-option select, .bag-note textarea, .wishlist-actions input { max-width: 100%; min-width: 0; font: inherit; padding: .45rem; border: 1px solid var(--line, #d8cfc5); }
+.bag-note { display: grid; gap: .5rem; width: 100%; margin-block: .75rem; }
+.bag-note button { justify-self: start; padding: .4rem .65rem; }
+.bag-progress progress { display: block; width: 100%; height: .5rem; margin-block: .4rem; accent-color: var(--brand-accent, #622f2e); }
+.pickup-form, .return-photo-controls { display: grid; gap: .5rem; margin: .75rem 0; }
+.pickup-form label, .return-photo-controls label { display: grid; gap: .35rem; }
+.return-photo-controls input { max-width: 100%; }
+.return-photo-controls button, .pickup-form button { justify-self: start; }

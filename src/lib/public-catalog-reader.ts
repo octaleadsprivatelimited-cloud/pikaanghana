@@ -5,6 +5,7 @@ import { storefrontPreview, previewCatalog } from "./storefront-preview";
 // Hostinger runs the public API and SSR in one process. Read the public DTOs
 // directly: a request to the externally reachable app need not have loopback HTTP.
 const readerKey = Symbol.for("pikaanghana.publicCatalogReader");
+const productReaderKey = Symbol.for("pikaanghana.publicProductReader");
 type CatalogReader = () => StoreProduct[] | Promise<StoreProduct[]>;
 const inProcessReader = () => (globalThis as unknown as Record<symbol, CatalogReader | undefined>)[readerKey];
 
@@ -21,6 +22,8 @@ export async function readPublicCatalog(): Promise<StoreProduct[]> {
 
 export async function readPublicProduct(id: string): Promise<StoreProduct | null> {
   if (storefrontPreview) return previewCatalog().find(product => product.id === id || product.slug === id) || null;
+  const readProduct = (globalThis as Record<symbol, unknown>)[productReaderKey] as ((key: string) => Promise<StoreProduct | null>) | undefined;
+  if (readProduct) return readProduct(id);
   const reader = inProcessReader();
   if (reader) {
     const products = await reader();

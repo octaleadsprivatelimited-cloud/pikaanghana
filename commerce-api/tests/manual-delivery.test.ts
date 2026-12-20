@@ -17,7 +17,7 @@ async function setPolicy(charge = 59, threshold = 999, enabled = true) {
   return call("/api/v1/admin/storefront-config", "PUT", { ...defaultStorefrontConfig, manualDeliveryEnabled: enabled, deliveryCharge: charge, freeShippingThreshold: threshold, announcement: "Free delivery on orders above ₹999" }, true);
 }
 const quoteInput = (quantity = 1) => ({ lines: [{ variantId, quantity }], postalCode: "500081", paymentProvider: "cod" });
-const checkoutInput = (expectedTotal?: number) => ({ ...quoteInput(), shippingService: "MANUAL", expectedTotal, contact: { name: "Delivery fixture", email: "fixture@example.com", phone: "9876543210" }, shippingAddress: { line1: "Fixture Street", city: "Hyderabad", state: "Telangana", country: "IN" } });
+const checkoutInput = (expectedTotal?: number) => ({ acceptedTerms: "2026-12-07", ...quoteInput(), shippingService: "MANUAL", expectedTotal, contact: { name: "Delivery fixture", email: "fixture@example.com", phone: "9876543210" }, shippingAddress: { line1: "Fixture Street", city: "Hyderabad", state: "Telangana", country: "IN" } });
 beforeEach(async () => {
   const result = await createApp({ config, persistence: null }); store = result.store;
   const admin = [...store.users.values()].find(user => user.email === "pikaanghana.admin.fixture@gmail.com") || store.createUser({ name: "Admin fixture", email: "pikaanghana.admin.fixture@gmail.com", role: "ADMIN", permissions: ["*"] });
@@ -72,4 +72,30 @@ it("rejects overseas delivery and invalid price configurations without creating 
   await setPolicy(); const input = checkoutInput(); input.shippingAddress.country = "US";
   expect((await call("/api/v1/checkout", "POST", input, false, crypto.randomUUID())).status).toBe(422); expect(store.orders.size).toBe(0);
   expect((await setPolicy(-1)).status).toBe(400);
+});
+
+it("applies the most specific PIN zone at quote and checkout while retaining the confirmed order price", async () => {
+  const baseZone = { name: "Hyderabad delivery", postalPrefix: "500", deliveryCharge: 80, deliveryMinDays: 2, deliveryMaxDays: 4, acceptsCod: true };
+  const zones = [baseZone, { ...baseZone, name: "Madhapur delivery", postalPrefix: "500081", deliveryCharge: 33, deliveryMinDays: 1, deliveryMaxDays: 2 }];
+  const policy = { ...defaultStorefrontConfig, manualDeliveryEnabled: true, deliveryCharge: 0, manualDeliveryZones: zones };
+  expect((await call("/api/v1/admin/storefront-config", "PUT", policy, true)).status).toBe(200);
+  const quote = await call("/api/v1/checkout/quote", "POST", quoteInput());
+  expect(quote.body.data).toMatchObject({ shipping: 33, selectedShipping: { label: "Madhapur delivery", etaMinDays: 1, etaDays: 2 } });
+  expect((await call("/api/v1/checkout/quote", "POST", { ...quoteInput(), postalCode: "500082" })).body.data.shipping).toBe(80);
+  expect((await call("/api/v1/checkout/quote", "POST", { ...quoteInput(), postalCode: "110001" })).body.data.shipping).toBe(0);
+  expect((await call("/api/v1/checkout/quote", "POST", quoteInput(2))).body.data.shipping).toBe(0);
+  const key = crypto.randomUUID();
+  const input = checkoutInput(quote.body.data.total);
+  const placed = await call("/api/v1/checkout", "POST", input, false, key);
+  expect(placed.status).toBe(201);
+  expect(store.orders.get(placed.body.data.order.id)?.shippingSelection?.label).toBe("Madhapur delivery");
+  const restricted = { ...policy, manualDeliveryZonesOnly: true, manualDeliveryZones: [baseZone, { ...zones[1]!, acceptsCod: false }] };
+  expect((await call("/api/v1/admin/storefront-config", "PUT", restricted, true)).status).toBe(200);
+  expect((await call("/api/v1/checkout/quote", "POST", quoteInput())).body.error.code).toBe("COD_PINCODE_UNAVAILABLE");
+  expect((await call("/api/v1/checkout", "POST", input, false, crypto.randomUUID())).body.error.code).toBe("COD_PINCODE_UNAVAILABLE");
+  expect((await call("/api/v1/checkout/quote", "POST", { ...quoteInput(2), postalCode: "110001" })).body.error.code).toBe("PINCODE_NOT_SERVICEABLE");
+  expect((await call("/api/v1/checkout", "POST", input, false, key)).body.data.order.shipping).toBe(33);
+  expect((await call("/api/v1/admin/storefront-config", "PUT", { ...restricted, manualDeliveryZones: [] }, true)).status).toBe(400);
+  expect((await call("/api/v1/admin/storefront-config", "PUT", { ...policy, manualDeliveryZones: [baseZone, baseZone] }, true)).status).toBe(400);
+  expect(store.orders.size).toBe(1);
 });

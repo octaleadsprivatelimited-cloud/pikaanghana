@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { returnReasonCode } from "./return-reasons.js";
+import { productPresentationSchema } from "./product-presentation.js";
+import { productAssetKinds, safeProductAsset } from "./product-presentation-contract.js";
 
 export const mobileNumber = z.string({ error: issue => issue.input === undefined ? "Mobile number is required" : undefined }).trim().transform(value => /^\d{10}$/.test(value) ? `+91${value}` : value).pipe(z.string().regex(/^\+91[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number"));
 export const mobileOtpRequestSchema = z.object({ mobile: mobileNumber });
@@ -9,6 +12,7 @@ export const mobileOtpVerifySchema = mobileOtpRequestSchema.extend({
 export const googleLoginSchema = z.object({
   credential: z.string().min(100).max(10000),
 }).strict();
+export const mobileCredentialSchema = googleLoginSchema;
 const variant = z
   .object({
     id: z.string().uuid().optional(),
@@ -21,6 +25,9 @@ const variant = z
     reserved: z.number().int().min(0).default(0),
     attributes: z.record(z.string(), z.string().max(100)),
     weightGrams: z.number().int().positive().max(100000),
+    barcode: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/).nullable().optional(),
+    dimensions: z.object({ lengthMm: z.number().int().min(1).max(10_000), widthMm: z.number().int().min(1).max(10_000), heightMm: z.number().int().min(1).max(10_000) }).strict().nullable().optional(),
+    unitCost: z.number().min(0).max(99_999_999.99).multipleOf(0.01).nullable().optional(),
   })
   .refine((x) => x.mrp >= x.price, {
     message: "MRP must be greater than or equal to price",
@@ -41,14 +48,18 @@ export const productSchema = z.object({
   specifications: z.record(z.string(), z.string().max(500)).default({}),
   seoTitle: z.string().trim().max(70).optional(),
   seoDescription: z.string().trim().max(170).optional(),
+  presentation: productPresentationSchema.optional(),
+  storefrontEnabled: z.boolean().optional(),
+  publishAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  expectedUpdatedAt: z.iso.datetime({ precision: 3 }).optional(),
   media: z.array(z.object({
     id: z.string().uuid().optional(),
-    url: z.string().url().max(2000),
+    url: z.string().trim().max(2000),
     alt: z.string().trim().min(1).max(200),
-    type: z.enum(["IMAGE", "VIDEO"]).default("IMAGE"),
+    type: z.enum(productAssetKinds).default("IMAGE"),
     position: z.number().int().min(0).max(1000).default(0),
     variantId: z.string().uuid().optional(),
-  })).max(30).optional(),
+  }).refine(item => safeProductAsset(item.url, item.type), { path: ["url"], message: "Use an HTTPS URL or a path on this store. 3D models must be same-origin OBJ files." })).max(30).optional(),
   variants: z.array(variant).min(1).max(200),
 });
 export const productMediaOrderSchema = z.object({
@@ -96,7 +107,10 @@ export const checkoutSchema = z.object({
   }).optional(),
   gstin: z.string().trim().regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/).optional(),
   deliveryInstructions: z.string().trim().max(500).optional(),
+  acceptedTerms: z.literal("2026-12-07").optional(),
+  campaignToken: z.string().max(400).regex(/^[A-Za-z0-9._-]+$/).optional(),
   couponCode: z.string().max(40).optional(),
+  giftCardId: z.string().uuid().optional(),
   paymentProvider: z.string().min(2).max(40),
   shippingService: z.string().trim().min(1).max(120).optional(),
   expectedTotal: z.number().finite().min(0).max(100000000).optional(),
@@ -108,12 +122,18 @@ export const manualShipmentSchema = z.object({
   service: z.string().max(120).optional(),
 }).strict();
 export const trackingSchema = z.object({ orderNumber: z.string().trim().min(3).max(40), contact: z.string().trim().min(3).max(254) }).strict();
+export const accountTrackingSchema = trackingSchema.pick({ orderNumber: true });
 export const checkoutQuoteSchema = checkoutSchema.pick({
+  giftCardId: true,
+  gstin: true,
   lines: true,
   postalCode: true,
   couponCode: true,
   paymentProvider: true,
   shippingService: true,
+}).extend({
+  shippingAddress: checkoutSchema.shape.shippingAddress.pick({ city: true, state: true, country: true }).optional(),
+  billingAddress: checkoutSchema.shape.shippingAddress.pick({ state: true }).optional(),
 });
 export const integrationSchema = z.object({
   kind: z.enum([
@@ -165,30 +185,36 @@ export const orderStatusSchema = z.object({
     "REFUNDED",
     "FAILED",
   ]),
+  approvalId: z.string().uuid().optional(),
 });
 export const cartItemSchema = z.object({
   variantId: z.string().uuid(),
   quantity: z.number().int().min(0).max(20),
 });
-export const couponSchema = z
-  .object({
-    code: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z0-9_-]{3,40}$/),
-    type: z.enum(["PERCENTAGE", "FIXED_AMOUNT", "FREE_SHIPPING"]),
+const couponCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,40}$/);
+const couponFields = z.object({
+    type: z.enum(["PERCENTAGE", "FIXED_AMOUNT", "FREE_SHIPPING", "BUY_X_GET_Y"]),
     value: z.number().min(0).max(10000000),
     minimumSpend: z.number().min(0).default(0),
+    minimumQuantity: z.number().int().min(0).max(2000).default(0),
     maximumDiscount: z.number().positive().optional(),
     startsAt: z.coerce.date(),
     endsAt: z.coerce.date(),
     enabled: z.boolean().default(true),
     usageLimit: z.number().int().positive().optional(),
     perUserLimit: z.number().int().positive().max(100).default(1),
-    appliesTo: z.enum(["ALL_PRODUCTS", "SELECTED_PRODUCTS"]).default("ALL_PRODUCTS"),
-    productIds: z.array(z.string().uuid()).max(500).default([]).transform(ids => [...new Set(ids)]),
-  })
+    appliesTo: z.enum(["ALL_PRODUCTS", "SELECTED_PRODUCTS", "SELECTED_COLLECTIONS"]).default("ALL_PRODUCTS"),
+    productIds: z.array(z.string().uuid().toLowerCase()).max(500).default([]).transform(ids => [...new Set(ids)]),
+    collectionIds: z.array(z.uuid().toLowerCase()).max(50).default([]).transform(ids => [...new Set(ids)]),
+    customerIds: z.array(z.uuid().toLowerCase()).max(200).default([]).transform(ids => [...new Set(ids)]),
+    customerTags: z.array(z.string().trim().min(1).max(40).transform(tag => tag.replace(/\s+/g, " ").toLowerCase())).max(40).default([]).transform(tags => [...new Set(tags)]),
+    firstOrderOnly: z.boolean().default(false),
+    combinesWithOnlineOffer: z.boolean().default(true),
+    buyQuantity: z.number().int().min(1).max(100).optional(),
+    rewardQuantity: z.number().int().min(1).max(100).optional(),
+    rewardCycleLimit: z.number().int().min(1).max(100).optional(),
+  });
+const withCouponRules = <T extends typeof couponFields>(schema: T) => schema
   .refine((value) => value.endsAt > value.startsAt, {
     message: "Coupon end date must be after start date",
     path: ["endsAt"],
@@ -197,10 +223,24 @@ export const couponSchema = z
     message: "Percentage cannot exceed 100",
     path: ["value"],
   })
+  .refine(value => value.type !== "BUY_X_GET_Y" || (value.value >= 0.01 && value.value <= 100 && Math.abs(Math.round(value.value * 100) - value.value * 100) < 0.00001 && value.buyQuantity !== undefined && value.rewardQuantity !== undefined), {
+    message: "Buy X Get Y requires buy and reward quantities and a reward percentage from 0.01 to 100.",
+    path: ["buyQuantity"],
+  })
   .refine((value) => value.appliesTo !== "SELECTED_PRODUCTS" || value.productIds.length > 0, {
     message: "Select at least one product",
     path: ["productIds"],
+  })
+  .refine(value => value.appliesTo !== "SELECTED_COLLECTIONS" || value.collectionIds.length > 0, {
+    message: "Select at least one collection", path: ["collectionIds"],
   });
+export const couponSchema = withCouponRules(couponFields.extend({ code: couponCode }));
+export const bulkCouponSchema = z.object({
+  prefix: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,20}$/),
+  count: z.number().int().min(1).max(100),
+  requestId: z.uuid().toLowerCase(),
+  rule: withCouponRules(couponFields.strict()),
+}).strict();
 export const couponValidationSchema = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,40}$/),
   lines: checkoutLinesSchema,
@@ -208,19 +248,23 @@ export const couponValidationSchema = z.object({
 export const returnSchema = z.object({
   orderId: z.string().uuid(),
   reason: z.string().trim().min(5).max(1000),
+  reasonCode: returnReasonCode.optional(),
   items: z.array(z.object({
     variantId: z.string().uuid(),
     quantity: z.number().int().min(1).max(1000),
   }).strict()).min(1).max(100).optional(),
+  replacementVariantId: z.string().uuid().optional(),
 });
 export const returnDecisionSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED", "RECEIVED"]),
   notes: z.string().trim().max(1000).optional(),
+  replacementShippingCostMinor: z.number().int().min(0).max(10_000_000).optional(),
 });
 export const refundSchema = z.object({
-  amount: z.number().positive().max(100000000).multipleOf(0.01),
+  amount: z.number().finite().min(0.01).max(100000000).multipleOf(0.01),
   reason: z.string().trim().min(3).max(500),
   returnRequestId: z.string().uuid().optional(),
+  approvalId: z.string().uuid().optional(),
 });
 export const inventoryAdjustmentSchema = z.object({
   quantity: z.number().int().min(-1000000).max(1000000).refine(value => value !== 0),
@@ -228,9 +272,9 @@ export const inventoryAdjustmentSchema = z.object({
 });
 export const addressSchema = z.object({
   phone: mobileNumber.optional(),
-  label: z.string().trim().min(2).max(40), line1: z.string().trim().min(3).max(200), line2: z.string().trim().max(200).optional(), city: z.string().trim().min(2).max(100), state: z.string().trim().min(2).max(100), postalCode: z.string().regex(/^[1-9]\d{5}$/), country: z.string().length(2).default("IN"), isDefault: z.boolean().default(false),
+  label: z.string().trim().min(2).max(40), line1: z.string().trim().min(3).max(200), line2: z.string().trim().max(200).optional(), city: z.string().trim().min(2).max(100), state: z.string().trim().min(2).max(100), postalCode: z.string().regex(/^[1-9]\d{5}$/), country: z.string().length(2).default("IN"), isDefault: z.boolean().default(false), isBillingDefault: z.boolean().optional(),
 });
-export const supportTicketSchema = z.object({ subject: z.string().trim().min(3).max(160), message: z.string().trim().min(5).max(5000), priority: z.enum(["LOW", "NORMAL", "HIGH"]).default("NORMAL") });
+export const supportTicketSchema = z.object({ subject: z.string().trim().min(3).max(160), message: z.string().trim().min(5).max(5000), priority: z.enum(["LOW", "NORMAL", "HIGH"]).default("NORMAL"), category: z.enum(["GENERAL", "ORDER", "PAYMENT", "RETURN", "COMPLAINT"]).optional(), orderId: z.string().uuid().optional() }).strict();
 export const supportReplySchema = z.object({ message: z.string().trim().min(1).max(5000), status: z.enum(["OPEN", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"]).optional() });
 export const customerSupportReplySchema = z.object({
   message: z.string().trim().min(1).max(5000),
@@ -243,13 +287,20 @@ export const adminCustomerQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
   status: z.enum(["ACTIVE", "DISABLED"]).optional(),
   marketing: z.enum(["SUBSCRIBED", "NOT_SUBSCRIBED"]).optional(),
-  segment: z.enum(["NEW", "REPEAT", "HIGH_VALUE", "AT_RISK"]).optional(),
+  segment: z.enum(["NEW", "REPEAT", "HIGH_VALUE", "AT_RISK", "INACTIVE", "ABANDONED_CART"]).optional(),
   tag: z.string().trim().min(1).max(40).optional(),
   sortBy: z.enum(["createdAt", "name", "orders", "spent", "lastOrderAt"]).default("createdAt"),
   sortOrder: z.enum(["asc", "desc"]).default("desc"),
   ...pageQuery,
 }).strict();
+export const customerMetafieldsSchema = z.record(
+  z.string().regex(/^[a-z][a-z0-9_.-]{0,47}$/).refine(key => !["constructor", "prototype"].includes(key)),
+  z.string().trim().min(1).max(250).refine(value => !/[\u0000-\u001f\u007f]/.test(value), "Use a single line for each custom field."),
+).refine(values => Object.keys(values).length <= 20, "Use at most 20 custom fields.");
 export const adminCustomerUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(100).refine(value => !/[\u0000-\u001f\u007f]/.test(value)).optional(),
+  contactMobile: mobileNumber.nullable().optional(),
+  customerMetafields: customerMetafieldsSchema.optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   note: z.string().trim().max(2000).nullable().optional(),
   marketingConsent: z.boolean().optional(),
@@ -259,7 +310,7 @@ export const adminCustomerUpdateSchema = z.object({
 });
 export const adminReturnQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
-  status: z.enum(["REQUESTED", "APPROVED", "REJECTED", "RECEIVED", "REFUNDED"]).optional(),
+  status: z.enum(["REQUESTED", "APPROVED", "REJECTED", "RECEIVED", "REFUNDED", "COMPLETED"]).optional(),
   ...pageQuery,
 }).strict();
 export const adminSupportQuerySchema = z.object({
@@ -279,8 +330,9 @@ export const supportUpdateSchema = z.object({
 });
 export const accountDeletionSchema = z.object({
   confirmation: z.literal("DELETE"),
-  googleCredential: z.string().min(100).max(10000),
-}).strict();
+  googleCredential: z.string().min(100).max(10000).optional(),
+  mobileCredential: z.string().min(100).max(10000).optional(),
+}).strict().refine(value => Boolean(value.googleCredential) !== Boolean(value.mobileCredential), { message: "Supply exactly one fresh sign-in credential" });
 export { storefrontConfigSchema } from "./storefront-config.js";
 export { promotionConfigSchema, recommendationRequestSchema } from "./promotions.js";
 export { paymentClientEventSchema, paymentRetrySchema, paymentReconcileSchema } from "./payment-lifecycle.js";
