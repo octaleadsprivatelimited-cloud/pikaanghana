@@ -25,7 +25,8 @@ export function saveTradeKit(db: PrismaClient, actor: string, input: TradeKitInp
     const id = edit?.id ?? randomUUID();
     const key = `${prefix}${id}`;
     if (edit) {
-      const [row] = await tx.$queryRaw<{ value: Prisma.JsonValue }[]>`SELECT value FROM \`Setting\` WHERE \`key\` = ${key} FOR UPDATE`;
+      await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${key} FOR UPDATE`;
+      const row = await tx.setting.findUnique({ where: { key }, select: { value: true } });
       if (!row) throw notFound();
       if (record.parse(row.value).revision !== edit.revision) throw new AppError(409, "TRADE_KIT_CHANGED", "This kit changed. Refresh and try again.");
     }
@@ -50,7 +51,7 @@ export async function expandTradeKits(db: Db, input: TradeQuoteInput, lock: bool
   const quantities = new Map(input.lines.map(line => [line.variantId, line.quantity]));
   if (lock && input.kits.length) {
     const keys = input.kits.map(kit => `${prefix}${kit.kitId}`).sort();
-    await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` IN (${Prisma.join(keys)}) ORDER BY \`key\` FOR SHARE`;
+    await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` IN (${Prisma.join(keys)}) ORDER BY \`key\` LOCK IN SHARE MODE`;
   }
   const rows = input.kits.length ? await db.setting.findMany({ where: { key: { in: input.kits.map(line => `${prefix}${line.kitId}`) } }, select: { key: true, value: true } }) : [];
   const byId = new Map(rows.map(row => [row.key.slice(prefix.length), record.parse(row.value)]));

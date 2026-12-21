@@ -32,15 +32,18 @@ export async function listBlogPosts(db: PrismaClient, query: z.infer<typeof blog
       ${tag ? Prisma.sql`AND JSON_CONTAINS(JSON_EXTRACT(${column}, '$.blog.tags'), JSON_QUOTE(${tag})) = 1` : Prisma.empty}`;
   };
   const take = 15;
-  const rows = await db.$queryRaw<{ slug: string; content: Prisma.JsonValue; at: Date }[]>`
-    SELECT slug, IF(scheduledAt <= ${now} AND scheduled IS NOT NULL, scheduled, published) AS content,
+  // Use the same projection type on MySQL and MariaDB. The latter represents
+  // JSON columns as text and a raw computed column may lose its JSON metadata.
+  const rows = await db.$queryRaw<{ slug: string; content: string; at: Date }[]>`
+    SELECT slug, CAST(IF(scheduledAt <= ${now} AND scheduled IS NOT NULL, scheduled, published) AS CHAR CHARACTER SET utf8mb4) AS content,
        IF(scheduledAt <= ${now} AND scheduled IS NOT NULL, scheduledAt, publishedAt) AS at
     FROM StorePage WHERE deletedAt IS NULL AND
       ((scheduledAt <= ${now} AND scheduled IS NOT NULL AND ${filter("scheduled")})
         OR ((scheduledAt IS NULL OR scheduledAt > ${now} OR scheduled IS NULL) AND publishedAt IS NOT NULL AND ${filter("published")}))
     ORDER BY at DESC, slug ASC LIMIT ${take + 1} OFFSET ${(page - 1) * take}`;
   return { items: rows.slice(0, take).flatMap(row => {
-    const data = pageContentSchema.safeParse(row.content);
+    const content: unknown = JSON.parse(row.content);
+    const data = pageContentSchema.safeParse(content);
     return data.success && data.data.blog ? [{ slug: row.slug, title: data.data.title, blog: data.data.blog, publishedAt: row.at.toISOString() }] : [];
   }), page, next: rows.length > take };
 }

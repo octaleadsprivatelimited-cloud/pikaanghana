@@ -103,7 +103,7 @@ async function checked(path: string, status = 200, method = "GET", body?: unknow
 const textBlock = { id: randomUUID(), kind: "TEXT", heading: "Product details", text: "Reusable section copy", image: "", alt: "", href: "" };
 const linkBlock = { id: randomUUID(), kind: "LINK", heading: "Explore clothes", text: "", image: "", alt: "", href: "/shop" };
 const draft = { title: "Local journal fixture", body: "A synthetic fixture for journal and page templates.", seoTitle: "Local SEO title", seoDescription: "Discover a local journal fixture.",
-  blog: { category: fixture, tags: ["fabrics", "care"], excerpt: "How to care for your fabrics.", allowComments: true }, blocks: [textBlock, linkBlock] };
+  blog: { category: fixture, tags: ["fabrics", "care"], excerpt: "How to care for your fabrics. कपड़े की देखभाल।", allowComments: true }, blocks: [textBlock, linkBlock] };
 
 it.skipIf(!enabled)("publishes ordered page layouts and journal SEO, filters live tags, restores drafts and moderates comments", async () => {
   const slug = fixture, page = `${pages}/${slug}`, publicPage = `/storefront/pages/${slug}`;
@@ -115,6 +115,8 @@ it.skipIf(!enabled)("publishes ordered page layouts and journal SEO, filters liv
   expect(await checked(publicPage)).toMatchObject({ ...draft, slug, publishedAt: expect.any(String) });
   const filtered = journal + `?category=${fixture}&tag=fabrics`;
   expect((await checked(filtered)).items).toMatchObject([{ slug, blog: draft.blog }]);
+  expect((await checked(journal + `?category=${fixture}`)).items).toMatchObject([{ slug, blog: draft.blog }]);
+  expect((await checked(journal + `?category=${fixture}&tag=fabric`)).items).toEqual([]);
   expect((await checked(journal + `?category=${fixture}&tag=unmatched`)).items).toEqual([]);
   const comments = journal + `/${slug}/comments`;
   await checked(comments, 401, "POST", { body: "Does this work?" });

@@ -4,7 +4,7 @@ import type { AdminOrderViewFilters, AdminOrderViews } from "./admin-order-view-
 import { historyOrderChannel, orderChannelValues, orderFulfilmentViewValues, orderPaymentViewValues } from "./admin-order-view-contract.js";
 import { z } from "zod";
 
-const checkoutKey = "^[a-f0-9]{64}\\.[a-f0-9]{64}$";
+const checkoutKey = "^[a-f0-9]{64}[.][a-f0-9]{64}$";
 const checkoutPattern = new RegExp(checkoutKey);
 const gatewayFunded = ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"];
 const refundStatuses = ["PARTIALLY_REFUNDED", "REFUNDED"];
@@ -61,55 +61,52 @@ const channelSql = Prisma.sql`CASE
   WHEN ${hasHistory(Prisma.sql`history.source = 'LOCAL_POS'`, true)} THEN 'POS'
   WHEN ${hasHistory(Prisma.sql`history.source = 'B2B_CHECKOUT'`, true)} THEN 'B2B'
   WHEN ${hasHistory(Prisma.sql`history.source = 'ADMIN_DRAFT'`, true)} OR EXISTS (SELECT 1 FROM \`DraftOrder\` draft WHERE draft.placedOrderId = o.id) THEN 'DRAFT_ORDER'
-  WHEN ${hasHistory(Prisma.sql`history.source = 'CHECKOUT'`, true)} OR REGEXP_LIKE(o.idempotencyKey, ${checkoutKey}, 'c') THEN 'ONLINE_STORE'
+  WHEN ${hasHistory(Prisma.sql`history.source = 'CHECKOUT'`, true)} OR (o.idempotencyKey REGEXP ${checkoutKey}
+    AND BINARY o.idempotencyKey = BINARY LOWER(o.idempotencyKey)) THEN 'ONLINE_STORE'
   ELSE 'UNKNOWN' END`;
+const parcelUnits = Prisma.sql`(
+  SELECT COALESCE(SUM(a.quantity), 0) FROM \`Shipment\` s JOIN \`ShipmentItem\` a ON a.shipmentId = s.id
+  WHERE s.orderId = o.id AND s.status IN (${Prisma.join(parcelDispatch)})
+)`;
 const fulfilledSql = Prisma.sql`CASE
   WHEN EXISTS (SELECT 1 FROM \`Shipment\` s JOIN \`ShipmentItem\` a ON a.shipmentId = s.id WHERE s.orderId = o.id) THEN
-    CASE WHEN parcel.units <= 0 THEN 'UNFULFILLED'
-      WHEN parcel.units >= COALESCE((SELECT SUM(i.quantity) FROM \`OrderItem\` i WHERE i.orderId = o.id), 0) THEN 'FULFILLED'
+    CASE WHEN ${parcelUnits} <= 0 THEN 'UNFULFILLED'
+      WHEN ${parcelUnits} >= COALESCE((SELECT SUM(i.quantity) FROM \`OrderItem\` i WHERE i.orderId = o.id), 0) THEN 'FULFILLED'
       ELSE 'PARTIALLY_FULFILLED' END
   WHEN o.status IN (${Prisma.join(wholeOrderDispatch)}) OR ${hasHistory(Prisma.sql`history.toStatus IN (${Prisma.join(wholeOrderDispatch)})`)} OR EXISTS (
     SELECT 1 FROM \`Shipment\` s WHERE s.orderId = o.id AND s.status IN (${Prisma.join(shipmentDispatch)})
   ) THEN 'FULFILLED'
   ELSE 'UNFULFILLED' END`;
 const isCod = Prisma.sql`JSON_UNQUOTE(JSON_EXTRACT(o.addressSnapshot, '$.paymentMethod')) = 'cod' AND NOT EXISTS (SELECT 1 FROM \`Payment\` p WHERE p.orderId = o.id)`;
-const paidSql = Prisma.sql`CASE
-  WHEN (${isCod} AND o.status = 'REFUNDED') OR (payment.captured > 0 AND payment.refunded = payment.captured) THEN 'REFUNDED'
-  WHEN payment.hasRefund OR (${isCod} AND EXISTS (
-    SELECT 1 FROM \`OrderHistory\` h WHERE h.orderId = o.id AND h.source = 'MANUAL_COD_REIMBURSEMENT'
-  )) THEN 'PARTIALLY_REFUNDED'
-  WHEN payment.captured + cod.collected >= o.total AND payment.captured + cod.collected > 0 THEN 'PAID'
-  WHEN payment.captured + cod.collected > 0 THEN 'PARTIALLY_PAID'
-  ELSE 'UNPAID' END`;
-
-// Use a correlated view for the candidate orders so filtering happens before pagination.
-// The aggregates also give the list its badges without loading all payment and shipment histories.
-export function orderViewDimensions(views: { payment?: boolean; fulfilment?: boolean }) {
-  return Prisma.sql`
-    ${views.payment ? Prisma.sql`
-      CROSS JOIN LATERAL (
-        SELECT COALESCE(SUM(p.amount), 0) AS captured,
-          COALESCE(SUM(CASE WHEN p.status = 'REFUNDED' THEN p.amount ELSE 0 END), 0) AS refunded,
-          COALESCE(MAX(p.status IN (${Prisma.join(refundStatuses)})), 0) AS hasRefund
-        FROM \`Payment\` p WHERE p.orderId = o.id AND p.currency = o.currency AND p.amount > 0 AND p.status IN (${Prisma.join(gatewayFunded)})
-          AND (NULLIF(TRIM(p.gatewayTransactionId), '') IS NULL OR NOT EXISTS (
-            SELECT 1 FROM \`Payment\` newer WHERE newer.orderId = p.orderId AND newer.provider = p.provider
-              AND newer.currency = p.currency AND newer.amount > 0 AND newer.status IN (${Prisma.join(gatewayFunded)})
-              AND BINARY newer.gatewayTransactionId = BINARY p.gatewayTransactionId
-              AND (newer.createdAt > p.createdAt OR (newer.createdAt = p.createdAt AND newer.id > p.id))
-          ))
-      ) payment
-      CROSS JOIN LATERAL (
-        SELECT COALESCE(SUM(e.collectedMinor) / 100, 0) AS collected
-        FROM \`CodRemittanceEntry\` e JOIN \`CodRemittance\` c ON c.id = e.remittanceId
-        WHERE e.orderId = o.id AND c.reconciledAt IS NOT NULL AND ${isCod}
-      ) cod` : Prisma.empty}
-    ${views.fulfilment ? Prisma.sql`
-      CROSS JOIN LATERAL (
-        SELECT COALESCE(SUM(a.quantity), 0) AS units FROM \`Shipment\` s JOIN \`ShipmentItem\` a ON a.shipmentId = s.id
-        WHERE s.orderId = o.id AND s.status IN (${Prisma.join(parcelDispatch)})
-      ) parcel` : Prisma.empty}`;
-}
+// Correlate aggregates to each candidate order. MySQL and MariaDB can use
+// the order foreign keys, and SQL can filter badges before pagination.
+const paidSql = Prisma.sql`CASE WHEN ${isCod} THEN CASE
+    WHEN o.status = 'REFUNDED' THEN 'REFUNDED'
+    WHEN EXISTS (SELECT 1 FROM \`OrderHistory\` h WHERE h.orderId = o.id AND h.source = 'MANUAL_COD_REIMBURSEMENT') THEN 'PARTIALLY_REFUNDED'
+    ELSE (
+      SELECT CASE
+        WHEN SUM(e.collectedMinor) > 0 AND SUM(e.collectedMinor) / 100 >= o.total THEN 'PAID'
+        WHEN SUM(e.collectedMinor) > 0 THEN 'PARTIALLY_PAID'
+        ELSE 'UNPAID' END
+      FROM \`CodRemittanceEntry\` e JOIN \`CodRemittance\` c ON c.id = e.remittanceId
+      WHERE e.orderId = o.id AND c.reconciledAt IS NOT NULL
+    ) END
+  ELSE (
+    SELECT CASE
+      WHEN SUM(p.amount) > 0 AND SUM(CASE WHEN p.status = 'REFUNDED' THEN p.amount ELSE 0 END) = SUM(p.amount) THEN 'REFUNDED'
+      WHEN MAX(p.status IN (${Prisma.join(refundStatuses)})) THEN 'PARTIALLY_REFUNDED'
+      WHEN SUM(p.amount) > 0 AND SUM(p.amount) >= o.total THEN 'PAID'
+      WHEN SUM(p.amount) > 0 THEN 'PARTIALLY_PAID'
+      ELSE 'UNPAID' END
+    FROM \`Payment\` p
+    WHERE p.orderId = o.id AND p.currency = o.currency AND p.amount > 0 AND p.status IN (${Prisma.join(gatewayFunded)})
+      AND (NULLIF(TRIM(p.gatewayTransactionId), '') IS NULL OR NOT EXISTS (
+        SELECT 1 FROM \`Payment\` newer WHERE newer.orderId = p.orderId AND newer.provider = p.provider
+          AND newer.currency = p.currency AND newer.amount > 0 AND newer.status IN (${Prisma.join(gatewayFunded)})
+          AND BINARY newer.gatewayTransactionId = BINARY p.gatewayTransactionId
+          AND (newer.createdAt > p.createdAt OR (newer.createdAt = p.createdAt AND newer.id > p.id))
+      ))
+  ) END`;
 
 function orderCustomerSearch(search: string) {
   const pattern = `%${search.replaceAll("=", "==").replaceAll("%", "=%").replaceAll("_", "=_")}%`;
@@ -148,7 +145,7 @@ export function readAdminOrderViewBadges(tx: Prisma.TransactionClient, ids: stri
   if (!ids.length) return Promise.resolve([] as Array<AdminOrderViews & { id: string }>);
   return tx.$queryRaw<Array<AdminOrderViews & { id: string }>>`
     SELECT o.id, ${paidSql} AS payment, ${fulfilledSql} AS fulfilment, ${channelSql} AS channel
-    FROM \`Order\` o ${orderViewDimensions({ payment: true, fulfilment: true })}
+    FROM \`Order\` o
     WHERE o.id IN (${Prisma.join(ids)})
   `;
 }

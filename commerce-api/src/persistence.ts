@@ -47,7 +47,7 @@ import { presentationFromMetadata, productRelationshipIds, validateProductRelati
 import { customerProfileDto, normalizedProfileImage, type CustomerProfileUpdate } from "./customer-profile.js";
 import { planReorder } from "./reorder.js";
 import { exportOrdersCsv, orderExportDates, orderExportLimit, type OrderExportQuery } from "./orders-export.js";
-import { newOrderStatuses, orderViewDimensions, orderViewWhere, readAdminOrderViewBadges } from "./admin-order-views.js";
+import { newOrderStatuses, orderViewWhere, readAdminOrderViewBadges } from "./admin-order-views.js";
 import type { AdminOrderViewFilters } from "./admin-order-view-contract.js";
 import { orderWorkspace, updateOrderWorkspace, type ArchiveView, type OrderArchiveUpdate, type OrderWorkspaceUpdate } from "./order-workspace.js";
 import { manualReimbursementDetail, manualReimbursementSource, newReimbursement, noReimbursementCompletions, noReimbursementCompletionSource, orderReimbursementSummary, reimbursementRecords, validateNoReimbursementCompletion, validateReimbursement, type ManualReimbursementInput, type NoReimbursementCompletionInput } from "./manual-reimbursements.js";
@@ -2046,13 +2046,12 @@ export class PrismaPersistence {
       let orders: PersistedOrder[];
       let filteredTotal: number;
       if (input.payment || input.fulfilment || input.channel || input.customer || input.queue) {
-        const dimensions = orderViewDimensions({ payment: Boolean(input.payment), fulfilment: Boolean(input.fulfilment) });
         const predicates = orderViewWhere(input);
         const direction = input.sort === "oldest" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
         const [ids, [count]] = await Promise.all([
-          tx.$queryRaw<Array<{ id: string }>>`SELECT o.id FROM \`Order\` o ${dimensions} WHERE ${predicates}
+          tx.$queryRaw<Array<{ id: string }>>`SELECT o.id FROM \`Order\` o WHERE ${predicates}
             ORDER BY o.createdAt ${direction}, o.id ${direction} LIMIT ${input.pageSize} OFFSET ${skip}`,
-          tx.$queryRaw<Array<{ total: bigint }>>`SELECT COUNT(*) AS total FROM \`Order\` o ${dimensions} WHERE ${predicates}`,
+          tx.$queryRaw<Array<{ total: bigint }>>`SELECT COUNT(*) AS total FROM \`Order\` o WHERE ${predicates}`,
         ]);
         orders = ids.length ? await tx.order.findMany({ where: { id: { in: ids.map(row => row.id) } }, include: orderOperationsInclude, orderBy }) : [];
         filteredTotal = Number(count?.total ?? 0);

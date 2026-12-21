@@ -50,8 +50,9 @@ export async function saveGst(db: Db, hostname: string, input: z.infer<typeof gs
   assertGstSeller(input.policy, seller);
   const key = gstKey(hostname);
   await db.$executeRaw`INSERT INTO \`Setting\` (\`key\`, \`value\`, \`encrypted\`, \`updatedAt\`) VALUES (${key}, '{"revision":0}', false, NOW(3)) ON DUPLICATE KEY UPDATE \`key\` = \`key\``;
-  const result = await db.$queryRaw<{ value: Prisma.JsonValue }[]>`SELECT value FROM \`Setting\` WHERE \`key\` = ${key} FOR UPDATE`;
-  const previous = policyRecord.safeParse(result[0]?.value).data;
+  await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${key} FOR UPDATE`;
+  const result = await db.setting.findUniqueOrThrow({ where: { key }, select: { value: true } });
+  const previous = policyRecord.safeParse(result.value).data;
   const revision = previous?.revision ?? 0;
   if (revision !== input.revision) throw new AppError(409, "GST_CONFIG_CHANGED", "GST settings changed. Reload the editor and try again.");
   const value = { revision: revision + 1, policy: input.policy };
@@ -166,15 +167,17 @@ export function publicGstQuote(value?: GstSnapshot): GstPublicQuote | undefined 
 }
 
 export async function verifyGstRevision(db: Db, gst: GstSnapshot, userId?: string) {
-  const matches = await db.$queryRaw<{ value: Prisma.JsonValue }[]>`SELECT value FROM \`Setting\` WHERE \`key\` = ${gst.configKey} FOR SHARE`;
-  if (policyRecord.safeParse(matches[0]?.value).data?.revision !== gst.configRevision)
+  await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${gst.configKey} LOCK IN SHARE MODE`;
+  const current = await db.setting.findUnique({ where: { key: gst.configKey }, select: { value: true } });
+  const record = policyRecord.safeParse(current?.value).data;
+  if (record?.revision !== gst.configRevision)
     throw new AppError(409, "CHECKOUT_PRICE_CHANGED", "GST configuration changed. Review the updated total.");
   const key = userId && exemptionKey(userId);
-  if (key) await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${key} FOR SHARE`;
+  if (key) await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${key} LOCK IN SHARE MODE`;
   const exemption = await loadGstExemption(db, userId);
   if ((exemption?.reference ?? null) !== (gst.exemption?.reference ?? null))
     throw new AppError(409, "CHECKOUT_PRICE_CHANGED", "GST eligibility changed. Review the updated total.");
-  return policyRecord.parse(matches[0]!.value).policy;
+  return record.policy;
 }
 
 export async function reserveFiscalNumber(db: Db, gstin: string, prefix: string, now = new Date()): Promise<FiscalIdentity> {
@@ -182,8 +185,9 @@ export async function reserveFiscalNumber(db: Db, gstin: string, prefix: string,
   const year = Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) < 4 ? 1 : 0);
   const key = `fiscal-sequence:${gstin}:${year}:${prefix}`;
   await db.$executeRaw`INSERT INTO \`Setting\` (\`key\`, \`value\`, \`encrypted\`, \`updatedAt\`) VALUES (${key}, '{"next":1}', false, NOW(3)) ON DUPLICATE KEY UPDATE \`key\` = \`key\``;
-  const row = await db.$queryRaw<{ value: Prisma.JsonValue }[]>`SELECT value FROM \`Setting\` WHERE \`key\` = ${key} FOR UPDATE`;
-  const { next } = z.object({ next: z.number().int().min(1).max(1_000_000) }).parse(row[0]?.value);
+  await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${key} FOR UPDATE`;
+  const row = await db.setting.findUniqueOrThrow({ where: { key }, select: { value: true } });
+  const { next } = z.object({ next: z.number().int().min(1).max(1_000_000) }).parse(row.value);
   if (next > 999999) throw new AppError(409, "FISCAL_SEQUENCE_EXHAUSTED", "Change the configured prefix before issuing another document.");
   await db.setting.update({ where: { key }, data: { value: { next: next + 1 } } });
   const fy = `${String(year).slice(-2)}${String(year + 1).slice(-2)}`;

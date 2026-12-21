@@ -51,7 +51,7 @@ export async function validateCouponTargets(db: Prisma.TransactionClient, input:
   const customers = input.customerIds ?? [];
   const [productCount, collectionCount, customerCount] = await Promise.all([
     products.length ? db.product.count({ where: { id: { in: products }, deletedAt: null } }) : 0,
-    collections.length ? db.$queryRaw<{ id: string }[]>`SELECT id FROM \`ManagedCollection\` WHERE id IN (${Prisma.join(collections)}) FOR SHARE`.then(rows => rows.length) : 0,
+    collections.length ? db.$queryRaw<{ id: string }[]>`SELECT id FROM \`ManagedCollection\` WHERE id IN (${Prisma.join(collections)}) LOCK IN SHARE MODE`.then(rows => rows.length) : 0,
     customers.length ? db.user.count({ where: { id: { in: customers }, role: "CUSTOMER", disabledAt: null } }) : 0,
   ]);
   if (productCount !== products.length) throw new AppError(400, "COUPON_PRODUCT_NOT_FOUND", "One or more selected products no longer exist.");

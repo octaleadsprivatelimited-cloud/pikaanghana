@@ -82,7 +82,7 @@ export async function selectAutomaticDiscount(db: Db | undefined, lines: Line[],
 }
 
 export async function verifyAutomaticDiscount(tx: Db, lines: Line[], coupon: { freeShipping: boolean; discount: number; lineDiscounts?: number[] } | undefined, shipping: number, expected: AutomaticDiscount | null) {
-  await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${key} FOR SHARE`;
+  await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${key} LOCK IN SHARE MODE`;
   const current = await selectAutomaticDiscount(tx, lines, coupon, shipping);
   if ((current?.id || "") !== (expected?.id || "") || current?.discount !== expected?.discount || current?.freeShipping !== expected?.freeShipping ||
     current?.combinesWithOnline !== expected?.combinesWithOnline ||

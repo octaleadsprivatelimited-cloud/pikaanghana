@@ -36,7 +36,7 @@ export function localCheckoutRequest(environment: string, databaseUrl: string, r
   catch { return false; }
 }
 export async function readLocalCheckoutConfig(db: Db, lock = false) {
-  if (lock) await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${configKey} FOR SHARE`;
+  if (lock) await db.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${configKey} LOCK IN SHARE MODE`;
   const row = await db.setting.findUnique({ where: { key: configKey }, select: { value: true } });
   return settingSchema.safeParse(row?.value).data ?? defaults;
 }

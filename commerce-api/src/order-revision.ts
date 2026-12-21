@@ -226,8 +226,8 @@ export async function applyPlacedOrder(db: PrismaClient, orderId: string, actorI
     }
     const previousVariants = await tx.orderItem.findMany({ where: { orderId }, select: { variantId: true } });
     const inventoryIds = [...new Set([...input.lines, ...previousVariants].map(line => line.variantId))].sort();
-    await tx.$queryRaw`SELECT id FROM \`ProductVariant\` WHERE id IN (${Prisma.join(inventoryIds)}) ORDER BY id FOR SHARE`;
-    await tx.$queryRaw`SELECT id FROM \`Product\` WHERE id IN (SELECT productId FROM \`ProductVariant\` WHERE id IN (${Prisma.join(inventoryIds)})) ORDER BY id FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM \`ProductVariant\` WHERE id IN (${Prisma.join(inventoryIds)}) ORDER BY id LOCK IN SHARE MODE`;
+    await tx.$queryRaw`SELECT id FROM \`Product\` WHERE id IN (SELECT productId FROM \`ProductVariant\` WHERE id IN (${Prisma.join(inventoryIds)})) ORDER BY id LOCK IN SHARE MODE`;
     await tx.$queryRaw`SELECT id FROM \`Inventory\` WHERE variantId IN (${Prisma.join(inventoryIds)}) ORDER BY variantId FOR UPDATE`;
     const plan = await proposal(tx, orderId, input, context);
     const quote = toQuote(context, input, plan);

@@ -126,7 +126,7 @@ export function changeMembership(db: PrismaClient, userId: string, mode: Mode, i
     } else {
       if (activeAt(prior, now)) throw new AppError(409, "MEMBERSHIP_ALREADY_ACTIVE", "Your current membership is active until the end of its term.");
       if (prior?.billing?.renew) throw new AppError(409, "MEMBERSHIP_RENEWAL_PENDING", "Manage the existing automatic renewal before starting another plan.");
-      await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${planKey} FOR SHARE`;
+      await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${planKey} LOCK IN SHARE MODE`;
       const selected = (await listPlans(tx)).find(row => row.id === input.planId && row.enabled);
       if (!selected) throw new AppError(404, "MEMBERSHIP_PLAN_MISSING", "This membership plan is unavailable.");
       next = { planId: selected.id, planName: selected.name, redeemMinimum: selected.redeemMinimum, start: now.toISOString(),

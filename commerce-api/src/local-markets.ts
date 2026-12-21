@@ -52,7 +52,7 @@ function couponAllowedInMarket(markets: MarketWorkspace["markets"], profile: Mar
 export async function assertLocalMarketOrder(db: PrismaClient | Prisma.TransactionClient, country: string | undefined, productIds: readonly string[], couponCode?: string,
   { transaction = false }: { transaction?: boolean } = {}) {
   if (transaction) {
-    const locked = await db.$queryRaw<{ key: string }[]>`SELECT \`key\` FROM Setting WHERE \`key\` = ${key} FOR SHARE`;
+    const locked = await db.$queryRaw<{ key: string }[]>`SELECT \`key\` FROM Setting WHERE \`key\` = ${key} LOCK IN SHARE MODE`;
     if (!locked.length) await db.setting.createMany({ data: { key, value: blank }, skipDuplicates: true });
   }
   const { markets } = await readLocalMarketWorkspace(db);
