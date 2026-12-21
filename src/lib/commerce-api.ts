@@ -93,7 +93,7 @@ async function commerceFetch(
   // refresh cookie still represents a signed-in customer.
   if (optionalSessionRequest && !accessToken() && !guestSessionChecked)
     await refreshAccessToken();
-  const changesSessionCookie = ["/api/v1/auth/google", "/api/v1/auth/mobile", "/api/v1/auth/logout"].includes(pathname);
+  const changesSessionCookie = ["/api/v1/auth/google", "/api/v1/auth/apple", "/api/v1/auth/mobile", "/api/v1/auth/logout"].includes(pathname);
   // Finish an older renewal before login/logout can replace its cookie. The
   // browser lock also covers other tabs; waiting here supports older browsers.
   if (changesSessionCookie && refreshInFlight)
@@ -132,6 +132,7 @@ async function commerceFetch(
   const publicAuthRequest = [
     "/api/v1/auth/refresh",
     "/api/v1/auth/google",
+    "/api/v1/auth/apple",
     "/api/v1/auth/mobile",
   ].includes(pathname);
   const sessionFailure = response.status === 401 && !publicAuthRequest &&

@@ -3,6 +3,7 @@ import type { GstSnapshot } from "./gst-contract.js";
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient, ReturnExchange } from "@prisma/client";
 import { z } from "zod";
+import { assertAssignedReturn, type AssignedReturnScope } from "./staff-assignment-boundary.js";
 import { AppError } from "./errors.js";
 import { assertAdminReturnOrder } from "./admin-return-requests.js";
 import { queueOrderLifecycleEmail } from "./lifecycle-notifications.js";
@@ -38,11 +39,12 @@ async function readVariant(tx: Prisma.TransactionClient, id: string) {
   const variant = await tx.productVariant.findFirst({ where: { id, active: true, product: { status: "ACTIVE" } }, include: {
     product: { select: { id: true, name: true, taxRate: true, hsnCode: true } }, inventory: true,
   } });
-  if (!variant?.inventory) throw new AppError(409, "REPLACEMENT_UNAVAILABLE", "The selected replacement is no longer available");
+  if (!variant?.inventory?.tracked) throw new AppError(409, "REPLACEMENT_UNAVAILABLE", "Replacement options require inventory tracking.");
   return { ...variant, inventory: variant.inventory };
 }
 
 export async function createExchange(tx: Prisma.TransactionClient, returnId: string, variantId: string, items: Array<{ productId: string; quantity: number }>) {
+  await tx.$queryRaw`SELECT id FROM \`Inventory\` WHERE variantId = ${variantId} FOR UPDATE`;
   const variant = await readVariant(tx, variantId);
   const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
   if (!quantity || quantity > 1000 || items.some(item => item.productId !== variant.product.id))
@@ -58,7 +60,7 @@ export async function readExchangeOptions(db: PrismaClient, orderId: string, own
   } });
   if (!order) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
   const productIds = [...new Set(order.items.map(item => item.variant.productId))];
-  const candidates = await db.productVariant.findMany({ where: { productId: { in: productIds }, active: true, product: { status: "ACTIVE" } },
+  const candidates = await db.productVariant.findMany({ where: { productId: { in: productIds }, active: true, inventory: { is: { tracked: true } }, product: { status: "ACTIVE" } },
     select: { id: true, productId: true, title: true, sku: true, product: { select: { name: true } }, inventory: { select: { onHand: true, reserved: true } } },
     orderBy: [{ productId: "asc" }, { sku: "asc" }], take: 500,
   });
@@ -78,7 +80,7 @@ async function recordMovement(tx: Prisma.TransactionClient, inventoryId: string,
 }
 
 /** Called inside the existing order/return decision transaction. */
-export async function decideExchange(tx: Prisma.TransactionClient, record: ReturnExchange, decision: "APPROVED" | "REJECTED" | "RECEIVED", shippingCostMinor: number | undefined) {
+export async function decideExchange(tx: Prisma.TransactionClient, record: ReturnExchange, decision: "APPROVED" | "REJECTED" | "RECEIVED", shippingCostMinor: number | undefined, localPreview = false) {
   if (decision !== "APPROVED") {
     await tx.returnExchange.update({ where: { returnId: record.returnId }, data: { status: decision } });
     return;
@@ -89,7 +91,7 @@ export async function decideExchange(tx: Prisma.TransactionClient, record: Retur
   } });
   if (order.currency !== "INR") throw new AppError(422, "EXCHANGE_CURRENCY_UNSUPPORTED", "The replacement ledger supports INR orders");
   const variant = await readVariant(tx, record.replacementVariantId);
-  const reserve = await tx.$executeRaw`UPDATE \`Inventory\` SET reserved = reserved + ${record.quantity}, version = version + 1 WHERE id = ${variant.inventory.id} AND onHand - reserved >= ${record.quantity}`;
+  const reserve = await tx.$executeRaw`UPDATE \`Inventory\` SET reserved = reserved + ${record.quantity}, version = version + 1 WHERE id = ${variant.inventory.id} AND tracked = TRUE AND onHand - reserved >= ${record.quantity}`;
   if (reserve !== 1) throw new AppError(409, "REPLACEMENT_UNAVAILABLE", "There is insufficient stock for this replacement");
   const subtotal = minor(Number(order.subtotal));
   const base = items.reduce((sum, item) => sum + minor(Number(item.orderItem.unitPrice)) * item.quantity, 0);
@@ -112,15 +114,16 @@ export async function decideExchange(tx: Prisma.TransactionClient, record: Retur
     throw new AppError(422, "EXCHANGE_VALUE_EXCEEDED", "The replacement value requires a manual review");
   await tx.returnExchange.update({ where: { returnId: record.returnId }, data: { status: decision, originalValueMinor, replacementValueMinor, shippingCostMinor } });
   const request = await tx.returnRequest.findUniqueOrThrow({ where: { id: record.returnId }, select: { orderId: true } });
-  await queueOrderLifecycleEmail(tx, request.orderId, "return.exchange_updated", `${record.returnId}:approved`, { returnNumber: record.returnId, status: "APPROVED" });
+  await queueOrderLifecycleEmail(tx, request.orderId, "return.exchange_updated", `${record.returnId}:approved`, { returnNumber: record.returnId, status: "APPROVED" }, localPreview);
   await recordMovement(tx, variant.inventory.id, record.returnId, record.quantity, "EXCHANGE_RESERVED");
 }
 
-export async function dispatchExchange(db: PrismaClient, returnId: string, input: ExchangeDispatch, actorId: string) {
+export async function dispatchExchange(db: PrismaClient, returnId: string, input: ExchangeDispatch, actorId: string, assignment?: AssignedReturnScope) {
   const target = await db.returnRequest.findUnique({ where: { id: returnId }, select: { orderId: true } });
   if (!target) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${target.orderId} FOR UPDATE`;
+    await assertAssignedReturn(tx, target.orderId, assignment);
     const request = await tx.returnRequest.findUnique({ where: { id: returnId }, include: { exchange: true, refund: true, order: { select: { status: true, userId: true, addressSnapshot: true } } } });
     const record = request?.exchange;
     if (!request || !record) throw new AppError(404, "EXCHANGE_NOT_FOUND", "Exchange request not found");
@@ -145,25 +148,26 @@ export async function dispatchExchange(db: PrismaClient, returnId: string, input
       externalReference: currentDifference === 0 ? null : input.externalReference,
     } });
     await tx.returnRequest.update({ where: { id: returnId }, data: { status: "COMPLETED" } });
-    await queueOrderLifecycleEmail(tx, target.orderId, "return.exchange_updated", `${returnId}:dispatch`, { returnNumber: returnId, status: "DISPATCHED" });
+    await queueOrderLifecycleEmail(tx, target.orderId, "return.exchange_updated", `${returnId}:dispatch`, { returnNumber: returnId, status: "DISPATCHED" }, Boolean(assignment));
     await tx.auditLog.create({ data: { userId: actorId, action: "exchange.dispatched", resource: "return_request", resourceId: returnId,
       after: { quantity: record.quantity, differenceMinor: currentDifference, shippingCostMinor: record.shippingCostMinor } } });
     return exchangeDto(updated, true);
   });
 }
 
-export async function markExchangeDelivered(db: PrismaClient, returnId: string, actorId: string) {
+export async function markExchangeDelivered(db: PrismaClient, returnId: string, actorId: string, assignment?: AssignedReturnScope) {
   return db.$transaction(async tx => {
     const request = await tx.returnRequest.findUnique({ where: { id: returnId }, select: { orderId: true } });
     if (!request) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found");
     await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${request.orderId} FOR UPDATE`;
+    await assertAssignedReturn(tx, request.orderId, assignment);
     const changed = await tx.returnExchange.updateMany({ where: { returnId, status: "DISPATCHED" }, data: { status: "DELIVERED" } });
     const record = await tx.returnExchange.findUnique({ where: { returnId } });
     if (!record) throw new AppError(404, "EXCHANGE_NOT_FOUND", "Exchange request not found");
     if (record.status !== "DELIVERED") throw new AppError(409, "EXCHANGE_NOT_DISPATCHED", "Record the replacement dispatch before delivery");
     if (changed.count) {
       await tx.auditLog.create({ data: { userId: actorId, action: "exchange.delivered", resource: "return_request", resourceId: returnId } });
-      await queueOrderLifecycleEmail(tx, request.orderId, "return.exchange_updated", `${returnId}:delivery`, { returnNumber: returnId, status: "DELIVERED" });
+      await queueOrderLifecycleEmail(tx, request.orderId, "return.exchange_updated", `${returnId}:delivery`, { returnNumber: returnId, status: "DELIVERED" }, Boolean(assignment));
     }
     return exchangeDto(record, true);
   });

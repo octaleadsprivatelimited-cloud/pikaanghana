@@ -1,3 +1,5 @@
+import type { ThemeCodeOptions } from "./theme-code-contract.js";
+
 export type ThemeLink = { label: string; href: string };
 export type ThemeMenu = ThemeLink & { groups: ThemeLinkGroup[] };
 export type ThemeLinkGroup = { title: string; links: ThemeLink[] };
@@ -14,6 +16,7 @@ export type ThemeBlock = {
 export type StoreTheme = {
   header: ThemeMenu[]; footer: ThemeLinkGroup[]; slides: ThemeSlide[]; sections: ThemeBlock[];
   replaceDefaultHome: boolean;
+  code?: ThemeCodeOptions;
   design: {
     headings: "default" | "serif" | "sans";
     body: "default" | "sans" | "system";

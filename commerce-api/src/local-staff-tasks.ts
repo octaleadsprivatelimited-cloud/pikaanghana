@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "./errors.js";
+import { canReadAssignedOrders } from "./local-staff-contract.js";
 
 const dayFormatter = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", dateStyle: "short" });
 export const calendarDay = (day = new Date()) => dayFormatter.format(day);
@@ -23,7 +24,7 @@ export async function staffTasks(db: PrismaClient, memberId: string, canReadOrde
   return { pending: pending.map(date), completed: completed.map(date), today: calendarDay() };
 }
 export async function findOwnStaffMember(db: PrismaClient, userId: string) {
-  const member = await db.localStaffMember.findFirst({ where: { userId, status: "ACTIVE" }, select: { id: true } });
+  const member = await db.localStaffMember.findFirst({ where: { userId, status: "ACTIVE", OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, select: { id: true } });
   if (!member) throw new AppError(403, "STAFF_REQUIRED", "An active staff account is required.");
   return member.id;
 }
@@ -39,7 +40,7 @@ export async function assignStaffTask(db: PrismaClient, memberId: string, actor:
       throw new AppError(409, "STAFF_TASK_LIMIT", "Complete a pending task before assigning another one.");
     let orderId: string | undefined;
     if (values.orderNumber) {
-      if (!member.role.permissions.some(item => item.permission.key === "orders:read"))
+      if (!canReadAssignedOrders(member.role.permissions.map(item => item.permission.key)))
         throw new AppError(422, "STAFF_ORDER_PERMISSION_REQUIRED", "This staff role needs order read permission for linked tasks.");
       orderId = (await tx.order.findUnique({ where: { number: values.orderNumber }, select: { id: true } }))?.id;
       if (!orderId) throw new AppError(404, "ORDER_NOT_FOUND", "No order matches that reference.");

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { UserRole } from "@prisma/client";
 import jwt from "jsonwebtoken";
 import type { RequestHandler } from "express";
 import { AppError } from "./errors.js";
@@ -8,6 +9,7 @@ export type Principal = {
   permissions: string[];
   authVersion?: number;
   authTime?: number;
+  authMethod?: "GOOGLE" | "PASSWORD" | "APPLE";
   sessionFamily?: string;
 };
 export function signAccessToken(principal: Principal, secret: string) {
@@ -26,11 +28,21 @@ export function authenticate(secret: string): RequestHandler {
         new AppError(401, "AUTHENTICATION_REQUIRED", "Authentication required"),
       );
     try {
-      req.principal = jwt.verify(token, secret, {
+      const decoded = jwt.verify(token, secret, {
         algorithms: ["HS256"],
         issuer: "pikaanghana-commerce",
         audience: "store-api",
-      }) as Principal;
+      });
+      if (typeof decoded === "string" || typeof decoded.sub !== "string" || !decoded.sub || decoded.sub.length > 128 ||
+          typeof decoded.role !== "string" || !Object.hasOwn(UserRole, decoded.role) ||
+          !Array.isArray(decoded.permissions) || decoded.permissions.length > 100 || decoded.permissions.some(value => typeof value !== "string" || !/^[a-zA-Z0-9:*_-]{1,64}$/.test(value)) ||
+          !Number.isSafeInteger(decoded.exp) ||
+          (decoded.authVersion !== undefined && (!Number.isSafeInteger(decoded.authVersion) || decoded.authVersion < 0)) ||
+          (decoded.authTime !== undefined && (!Number.isFinite(decoded.authTime) || decoded.authTime < 0)) ||
+          (decoded.authMethod !== undefined && !["GOOGLE", "PASSWORD", "APPLE"].includes(decoded.authMethod)) ||
+          (decoded.sessionFamily !== undefined && (typeof decoded.sessionFamily !== "string" || !/^[a-z0-9_-]{1,128}$/i.test(decoded.sessionFamily))))
+        throw new Error("Invalid access claim shape");
+      req.principal = decoded as Principal;
       next();
     } catch {
       return next(
@@ -68,8 +80,11 @@ export function authorize(...permissions: string[]): RequestHandler {
 }
 export class SecretVault {
   private key: Buffer;
-  constructor(encoded: string) {
-    this.key = crypto.createHash("sha256").update(encoded).digest();
+  private previousKey?: Buffer;
+  constructor(encoded: string, previous?: string) {
+    const derive = (value: string) => crypto.createHash("sha256").update(value).digest();
+    this.key = derive(encoded);
+    if (previous) this.previousKey = derive(previous);
   }
   encrypt(value: unknown) {
     const iv = crypto.randomBytes(12),
@@ -83,15 +98,20 @@ export class SecretVault {
     );
   }
   decrypt<T>(value: string): T {
-    const data = Buffer.from(value, "base64"),
-      iv = data.subarray(0, 12),
+    const data = Buffer.from(value, "base64");
+    if (data.length <= 28) throw new Error("Encrypted store data could not be verified");
+    const iv = data.subarray(0, 12),
       tag = data.subarray(12, 28),
-      body = data.subarray(28),
-      decipher = crypto.createDecipheriv("aes-256-gcm", this.key, iv);
-    decipher.setAuthTag(tag);
-    return JSON.parse(
-      Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8"),
-    ) as T;
+      body = data.subarray(28);
+    for (const key of [this.key, this.previousKey]) {
+      if (!key) continue;
+      try {
+        const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+        decipher.setAuthTag(tag);
+        return JSON.parse(Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8")) as T;
+      } catch { /* The data may predate a configured key change. */ }
+    }
+    throw new Error("Encrypted store data could not be verified");
   }
   mask(value: string) {
     return value.length < 5

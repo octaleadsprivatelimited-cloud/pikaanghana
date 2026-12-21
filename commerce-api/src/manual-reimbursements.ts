@@ -34,7 +34,9 @@ export function reimbursementRecords(history: Array<{ source?: string; metadata?
   });
 }
 
-export function returnEligibility(order: Pick<StoredOrder, "id" | "status" | "lines">, requests: ReturnSelection[]) {
+export function returnEligibility(order: Pick<StoredOrder, "id" | "status" | "lines" | "invoiceSnapshot">, requests: ReturnSelection[]) {
+  if (order.invoiceSnapshot?.paymentMethod === "local_pos")
+    return { eligible: false, remainingItems: [], reason: "Contact the store to arrange a return or exchange for this purchase." };
   const related = requests.filter(request => request.orderId === order.id && request.status !== "REJECTED");
   const remaining = new Map<string, number>();
   for (const line of order.lines) remaining.set(line.variantId, (remaining.get(line.variantId) || 0) + line.quantity);

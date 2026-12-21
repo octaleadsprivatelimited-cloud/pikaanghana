@@ -21,6 +21,7 @@ import { CommerceApiError, commerceApi } from "@/lib/commerce-api";
 import type { AuthProviders } from "@/lib/firebase-auth";
 import { AdminEmailTemplatesWorkspace } from "./AdminEmailTemplatesWorkspace";
 import { AdminEmailQueue } from "./AdminEmailQueue";
+import { AdminDelhiveryPreview } from "./AdminDelhiveryPreview";
 
 type IntegrationEnvironment = "TEST" | "LIVE";
 type IntegrationKind =
@@ -79,6 +80,7 @@ type IntegrationDto = {
   requiredPublicConfig: PublicConfigField[];
   capabilities: {
     liveOperations: boolean;
+    localPreview?: boolean;
     testConnection: boolean;
     webhooks: boolean;
     disconnect: boolean;
@@ -214,7 +216,7 @@ function isPublicOnlyActive(item: IntegrationDto) {
 
 function isBrowserAnalytics(item: IntegrationDto) {
   return item.kind === "ANALYTICS" &&
-    ["google-analytics", "meta-pixel", "microsoft-clarity"].includes(item.provider) &&
+    (item.capabilities.localPreview || ["google-analytics", "google-tag-manager", "meta-pixel", "microsoft-clarity"].includes(item.provider)) &&
     item.credentialFields.length === 0 && !item.capabilities.testConnection;
 }
 
@@ -413,7 +415,7 @@ export function AdminIntegrationsWorkspace() {
   const openItem = (item: IntegrationDto, trigger: HTMLElement) => {
     triggerRef.current = trigger;
     setSelectedId(item.id);
-    setEnabled(item.capabilities.liveOperations && item.enabled);
+    setEnabled(Boolean((item.capabilities.liveOperations || item.capabilities.localPreview) && item.enabled));
     setPriority(item.priority);
     setCredentials({});
     setPublicConfig(publicConfigValues(item));
@@ -733,7 +735,7 @@ export function AdminIntegrationsWorkspace() {
                       : "muted"
                   }
                 >
-                  {isBrowserAnalytics(item)
+                  {item.provider === "delhivery" ? "Local rate preview" : item.capabilities.localPreview ? "Local payload preview" : isBrowserAnalytics(item)
                     ? "Browser tracking"
                     : isPublicOnlyActive(item)
                     ? "Active"
@@ -744,12 +746,12 @@ export function AdminIntegrationsWorkspace() {
                       : "Not connected"}
                 </span>
                 <span className={item.configured ? "configured" : "warning"}>
-                  {item.configured ? isBrowserAnalytics(item) ? "Configured; verify in provider" : "Configured" : "Setup needed"}
+                  {item.configured ? item.capabilities.localPreview ? "Fixture configured" : isBrowserAnalytics(item) ? "Configured; verify in provider" : "Configured" : "Setup needed"}
                 </span>
                 <span className={item.enabled ? "enabled" : "muted"}>
                   {item.enabled ? "Enabled" : "Disabled"}
                 </span>
-                {!item.capabilities.liveOperations && (
+                {!item.capabilities.liveOperations && !item.capabilities.localPreview && (
                   <span className="warning">Adapter unavailable</span>
                 )}
               </div>
@@ -844,7 +846,7 @@ export function AdminIntegrationsWorkspace() {
                     : "muted"
                 }
               >
-                {isBrowserAnalytics(selected)
+                {selected.provider === "delhivery" ? "Local rate preview" : selected.capabilities.localPreview ? "Local payload preview" : isBrowserAnalytics(selected)
                   ? "Browser tracking"
                   : isPublicOnlyActive(selected)
                   ? "Active"
@@ -855,18 +857,18 @@ export function AdminIntegrationsWorkspace() {
                     : "Not connected"}
               </span>
               <span className={selected.configured ? "configured" : "warning"}>
-                {selected.configured ? isBrowserAnalytics(selected) ? "Configured; verify in provider" : "Configured" : "Setup needed"}
+                {selected.configured ? selected.capabilities.localPreview ? "Fixture configured" : isBrowserAnalytics(selected) ? "Configured; verify in provider" : "Configured" : "Setup needed"}
               </span>
               <span className={selected.enabled ? "enabled" : "muted"}>
                 {selected.enabled ? "Enabled" : "Disabled"}
               </span>
-              {!selected.capabilities.liveOperations && (
+              {!selected.capabilities.liveOperations && !selected.capabilities.localPreview && (
                 <span className="warning">Adapter unavailable</span>
               )}
               <small>Updated {formatDate(selected.updatedAt)}</small>
             </div>
 
-            {!selected.capabilities.liveOperations && (
+            {!selected.capabilities.liveOperations && !selected.capabilities.localPreview && (
               <div className="integration-alert warning" role="status">
                 <AlertTriangle />
                 <span>
@@ -905,7 +907,7 @@ export function AdminIntegrationsWorkspace() {
                     <span>
                       <b>Enable provider</b>
                       <small>
-                        {selected.capabilities.liveOperations
+                        {selected.provider === "delhivery" ? "Allow local PIN and surface estimate previews." : selected.capabilities.localPreview ? "Generate local sample events after advertising consent." : selected.capabilities.liveOperations
                           ? `Allow use in ${selected.environment.toLowerCase()} operations.`
                           : "Unavailable until a runtime adapter is installed."}
                       </small>
@@ -914,7 +916,7 @@ export function AdminIntegrationsWorkspace() {
                       type="checkbox"
                       checked={enabled}
                       onChange={(event) => setEnabled(event.target.checked)}
-                      disabled={!selected.capabilities.liveOperations}
+                      disabled={!selected.capabilities.liveOperations && !selected.capabilities.localPreview}
                     />
                   </label>
                 </div>
@@ -988,11 +990,18 @@ export function AdminIntegrationsWorkspace() {
                 </section>
               )}
 
+              {selected.provider === "delhivery" ? (
+                <AdminDelhiveryPreview key={`${selected.updatedAt}:${formDirty}`}
+                  ready={selected.enabled && selected.configured && !formDirty && busyAction === null}
+                  pickupPin={String(selected.publicConfig.pickupPostcode || "")} />
+              ) : (
               <section className="integration-test-panel">
                 <div>
                   <h3>{isBrowserAnalytics(selected) ? "Verify browser tracking" : "Connection test"}</h3>
                   <p>
-                    {isBrowserAnalytics(selected)
+                    {isBrowserAnalytics(selected) && selected.environment === "TEST"
+                      ? "Save and enable this integration, then opt in on the local storefront. Test events appear in Admin analytics without contacting the provider."
+                      : isBrowserAnalytics(selected)
                       ? "Save and enable this integration, then opt in to tracking on the storefront. Verify incoming events in the provider's dashboard. A saved public ID confirms configuration, not event delivery."
                       : selected.capabilities.testConnection
                       ? "This tests the currently saved configuration. Connected is shown only after the backend receives a real successful provider response."
@@ -1036,6 +1045,7 @@ export function AdminIntegrationsWorkspace() {
                   </button>
                 )}
               </section>
+              )}
 
               {confirmDisconnect && (
                 <section className="integration-disconnect-confirm" role="alert">

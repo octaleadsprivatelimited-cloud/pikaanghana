@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
@@ -82,7 +83,7 @@ export function CartRecommendations({ excluded }: { excluded: string[] }) {
   const suggested = useRecommendations(8, excluded);
   const entries = suggested.flatMap(item => {
     const product = products.find(candidate => candidate.id === item.product.id);
-    return product?.variants?.some(variant => variant.stock > 0) && !excluded.includes(product.id) ? [product] : [];
+    return product?.variants?.some(isVariantAvailable) && !excluded.includes(product.id) ? [product] : [];
   }).slice(0, 4);
   return entries.length > 0 && <section className="bag-extras"><h2>You may also like</h2><div className="bag-recommendations">{entries.map(product => <a key={product.id} href={productPath(product)}>
     {product.image && <img src={product.image} alt={product.imageAlt || product.name} loading="lazy" />}<b>{product.name}</b><span>{money(product.price)}</span>

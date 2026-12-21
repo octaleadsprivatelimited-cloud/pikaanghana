@@ -36,8 +36,9 @@ export const codRemittanceQuery = z.object({
 }).strict();
 
 const bankEvidence = { select: { matchedAt: true, transaction: { select: { reference: true, bookedDate: true, amountMinor: true } } } } as const;
+const bankAllocation = { select: { amountMinor: true, group: bankEvidence } } as const;
 const detailEntries = { orderBy: { position: "asc" }, include: { order: { select: { number: true, total: true } }, shipment: { select: { idempotencyKey: true } } } } as const;
-const detailInclude = { entries: detailEntries, bankMatch: bankEvidence } as const;
+const detailInclude = { entries: detailEntries, bankMatch: bankEvidence, bankAllocation } as const;
 type Db = PrismaClient | Prisma.TransactionClient;
 type Statement = z.infer<typeof statementSchema>;
 type RecordWithEntries = Prisma.CodRemittanceGetPayload<{ include: typeof detailInclude }>;
@@ -67,14 +68,15 @@ type Candidate = Prisma.ShipmentGetPayload<{ select: typeof candidateSelect }>;
 type Check = { id: string; line: CodRemittanceLine; allocation?: { orderId: string; shipmentId: string } };
 
 function summary(record: Omit<RecordWithEntries, "entries">, entryCount: number): CodRemittanceSummary {
-  const bank = record.bankMatch;
+  const bank = record.bankMatch ?? record.bankAllocation?.group;
   return {
     id: record.id, courier: record.courier, reference: record.reference, remittedDate: record.remittedDate.toISOString().slice(0, 10),
     receivedMinor: Number(record.receivedMinor), status: record.reconciledAt ? "RECONCILED" : "REVIEW", entryCount,
     revision: record.revision, reconciledAt: record.reconciledAt?.toISOString() ?? null,
     expectedBankReference: record.bankReference ?? record.reference, requiresBankMatch: record.requiresBankMatch,
     bankMatch: bank ? { reference: bank.transaction.reference, bookedDate: bank.transaction.bookedDate.toISOString().slice(0, 10),
-      amountMinor: Number(bank.transaction.amountMinor), matchedAt: bank.matchedAt.toISOString(),
+      amountMinor: Number(record.bankAllocation?.amountMinor ?? bank.transaction.amountMinor), matchedAt: bank.matchedAt.toISOString(),
+      ...(record.bankAllocation && { grouped: true as const }),
     } : null,
   };
 }
@@ -134,7 +136,7 @@ function detail(record: RecordWithEntries, checks: Check[]): CodRemittanceDetail
   const differenceMinor = Number(record.receivedMinor) - expectedMinor;
   return {
     ...summary(record, checks.length), collectedMinor, feeMinor, expectedMinor, differenceMinor,
-    canReconcile: !record.reconciledAt && (!record.requiresBankMatch || Boolean(record.bankMatch)) && differenceMinor === 0 && checks.length > 0 && checks.every(check => check.allocation),
+    canReconcile: !record.reconciledAt && (!record.requiresBankMatch || Boolean(record.bankMatch || record.bankAllocation)) && differenceMinor === 0 && checks.length > 0 && checks.every(check => check.allocation),
     entries: checks.map(check => check.line),
   };
 }
@@ -182,7 +184,7 @@ export async function listCodRemittances(db: PrismaClient, query: z.infer<typeof
   const where = { reconciledAt: query.status === "REVIEW" ? null : query.status === "RECONCILED" ? { not: null } : undefined };
   const [records, total] = await db.$transaction([
     db.codRemittance.findMany({ where, orderBy: [{ remittedDate: "desc" }, { id: "desc" }], skip: (query.page - 1) * pageSize,
-      take: pageSize, include: { bankMatch: bankEvidence, _count: { select: { entries: true } } } }),
+      take: pageSize, include: { bankMatch: bankEvidence, bankAllocation, _count: { select: { entries: true } } } }),
     db.codRemittance.count({ where }),
   ]);
   return { items: records.map(record => summary(record, record._count.entries)), total, page: query.page, pages: Math.max(1, Math.ceil(total / pageSize)) };
@@ -204,7 +206,7 @@ export async function reconcileCodRemittance(db: PrismaClient, id: string, revis
       const preview = detail(record, current);
       if (record.reconciledAt) return preview;
       if (record.revision !== revision) throw remittanceConflict();
-      if (record.requiresBankMatch && !record.bankMatch) throw new AppError(409, "COD_BANK_MATCH_REQUIRED", "Match the independent bank transaction before reconciling this COD remittance.");
+      if (record.requiresBankMatch && !record.bankMatch && !record.bankAllocation) throw new AppError(409, "COD_BANK_MATCH_REQUIRED", "Match the independent bank transaction before reconciling this COD remittance.");
       if (!preview.canReconcile) throw new AppError(409, "COD_REMITTANCE_UNMATCHED", "Every shipment and amount must match before reconciliation.");
 
       const orderIds = current.flatMap(check => check.allocation ? [check.allocation.orderId] : []);

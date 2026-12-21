@@ -9,10 +9,11 @@ import type { CampaignSpec } from "../src/local-campaigns-contract.js";
 import {
   campaignSpecSchema, changeCampaign, createProductAlert, listCustomerCampaignPreviews,
   listProductAlerts, localCampaignsAllowed, markCampaignCheckoutStarted, readCampaignActivity,
-  recoverCampaignCart, registerCampaignVisit, resolveCampaignAttribution, runCampaignTick,
+  previewSocialCampaign, recoverCampaignCart, registerCampaignVisit, resolveCampaignAttribution, runCampaignTick,
   saveCampaign, updateProductAlerts,
 } from "../src/local-campaigns.js";
 import { authenticate, signAccessToken } from "../src/security.js";
+import { socialShareUrl } from "../src/social-sharing-contract.js";
 
 const key = "local-campaign-only-synthetic-fixture-signing-secret";
 const day = 86_400_000;
@@ -38,6 +39,16 @@ it("validates campaign URLs, windows, launch targeting and partner labels and sc
     expect(campaignSpecSchema.safeParse(specAt(now, { kind })).success).toBe(false);
     expect(campaignSpecSchema.safeParse(specAt(now, { kind, partner: "Partner fixture" })).success).toBe(true);
   }
+});
+
+it("encodes product variants and campaign copy safely for supported share destinations", () => {
+  const product = "http://localhost:5190/product/local-kurta?variant=rose%20small";
+  const title = "Cotton & Linen #1";
+  expect(new URL(socialShareUrl("facebook", product, title)).searchParams.get("u")).toBe(product);
+  expect(new URL(socialShareUrl("whatsapp", product, title)).searchParams.get("text")).toBe(`${title}\n${product}`);
+  expect(new URL(socialShareUrl("pinterest", product, title)).searchParams.get("description")).toBe(title);
+  expect(new URL(socialShareUrl("email", product, title)).searchParams.get("body")).toBe(product);
+  expect(() => socialShareUrl("facebook", "javascript:alert(1)", title)).toThrow();
 });
 
 describe.skipIf(process.env.RUN_DB_TESTS !== "1")("local MySQL campaign and alert workflows", () => {
@@ -80,6 +91,22 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("local MySQL campaign and aler
     return row;
   }
 
+  it("creates one distinct preview per selected channel and enforces consent and fixture-only delivery", async () => {
+    const now = new Date(), starts = future(now, 1_000);
+    const spec = specAt(now, { startsAt: starts.toISOString(), audience: "ALL_OPTED_IN", channels: ["EMAIL", "SMS", "WHATSAPP", "PUSH"] });
+    expect(campaignSpecSchema.safeParse({ ...spec, body: "A".repeat(161) }).success).toBe(false);
+    const row = await draft(spec);
+    await changeCampaign(db, adminId, row.id, { action: "SCHEDULE", revision: row.revision }, now);
+    const scoped = { campaignIds: [row.id], customerIds: [buyerId, otherId] };
+    await runCampaignTick(db, key, starts, scoped);
+    await runCampaignTick(db, key, future(starts, 3_600_000), scoped);
+    const saved = await db.campaignPreview.findMany({ where: { campaignId: row.id } });
+    expect(saved).toHaveLength(4);
+    expect(saved.every(item => item.userId === buyerId)).toBe(true);
+    expect((await listCustomerCampaignPreviews(db, buyerId, starts)).filter(item => saved.some(preview => preview.id === item.id)).map(item => item.channel).sort()).toEqual(["EMAIL", "PUSH", "SMS", "WHATSAPP"]);
+    expect((await listCustomerCampaignPreviews(db, otherId, starts)).some(item => saved.some(preview => preview.id === item.id))).toBe(false);
+  });
+
   it("schedules a product launch, limits previews to consenting customers and counts attributable paid orders", async () => {
     const now = new Date(), starts = future(now, 60_000), spec = specAt(now, { kind: "PRODUCT_LAUNCH", destination: "/product/" + productSlug, startsAt: starts.toISOString() });
     const first = await draft(spec);
@@ -103,6 +130,17 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("local MySQL campaign and aler
     const snapshot = await resolveCampaignAttribution(db, key, token!, tickTime);
     expect(snapshot).toEqual({ id: first.id, source: "fixture", medium: "email", tag: "local" });
     expect(await resolveCampaignAttribution(db, key, token! + "a", tickTime)).toBeUndefined();
+    const socialStart = future(tickTime, 1000);
+    const social = await previewSocialCampaign(db, key, first.id, "whatsapp", socialStart);
+    const link = new URL(social.link, "http://127.0.0.1:5190");
+    const sharedVisit = { ...expectedVisit, source: "whatsapp", medium: "social", share: link.searchParams.get("social")! };
+    expect(link.pathname).toBe(spec.destination);
+    expect(link.searchParams.get("utm_source")).toBe("whatsapp");
+    expect(await registerCampaignVisit(db, key, { ...sharedVisit, source: "facebook" }, socialStart)).toEqual({ token: null });
+    expect(await registerCampaignVisit(db, key, { ...sharedVisit, share: sharedVisit.share + "x" }, socialStart)).toEqual({ token: null });
+    expect(await registerCampaignVisit(db, key, { ...sharedVisit, share: undefined }, socialStart)).toEqual({ token: null });
+    const { token: socialToken } = await registerCampaignVisit(db, key, sharedVisit, socialStart);
+    expect(await resolveCampaignAttribution(db, key, socialToken!, socialStart)).toEqual({ id: first.id, source: "whatsapp", medium: "social", tag: "local" });
     for (const funded of [true, false]) {
       const order = await db.order.create({ data: { number: "CAMPAIGN-" + crypto.randomUUID(), userId: buyerId, subtotal: 100, shipping: 10, tax: 5, total: 115,
         status: funded ? "CONFIRMED" : "PAYMENT_PENDING", addressSnapshot: { campaign: snapshot! }, idempotencyKey: "campaign-" + crypto.randomUUID(),
@@ -116,6 +154,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("local MySQL campaign and aler
     expect(activity.find(row => row.id === first.id)).toMatchObject({ state: "ACTIVE", visits: 1, orders: 1, sales: 115 });
     const paused = await changeCampaign(db, adminId, first.id, { action: "PAUSE", revision: scheduled.revision }, tickTime);
     expect(await resolveCampaignAttribution(db, key, token!, tickTime)).toBeUndefined();
+    expect(await resolveCampaignAttribution(db, key, socialToken!, socialStart)).toBeUndefined();
     expect(await changeCampaign(db, adminId, first.id, { action: "RESUME", revision: paused.revision }, tickTime)).toMatchObject({ state: "SCHEDULED" });
     await tick(future(now, 4 * day));
     expect(await db.campaignPlan.findUnique({ where: { id: first.id } })).toMatchObject({ state: "COMPLETED" });
@@ -208,6 +247,15 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("local MySQL campaign and aler
       expect((await call("/admin/campaigns", customerToken)).status).toBe(403);
       expect((await call("/admin/analytics/campaigns", adminToken)).status).toBe(200);
       expect((await call("/admin/campaigns", adminToken, "GET", undefined, { "x-forwarded-host": "pikaanghana.com" })).status).toBe(503);
+      const socialRow = await draft(specAt(new Date()));
+      const sharePath = `/admin/campaigns/${socialRow.id}/social-preview`;
+      expect((await call(sharePath, customerToken, "POST", { channel: "facebook" })).status).toBe(403);
+      expect((await call(sharePath, adminToken, "POST", { channel: "other" })).status).toBe(400);
+      expect((await call(sharePath, adminToken, "POST", { channel: "facebook" })).status).toBe(409);
+      await db.campaignPlan.update({ where: { id: socialRow.id }, data: { state: "ACTIVE" } });
+      const response = await call(sharePath, adminToken, "POST", { channel: "facebook" });
+      expect(response.status).toBe(200);
+      expect((await response.json()).data.link).toContain("utm_source=facebook");
       const stock = await call("/account/product-alerts", customerToken, "POST", { variantId, kind: "BACK_IN_STOCK" });
       expect(stock.status).toBe(201);
       const stockData = (await stock.json() as { data: { id: string } }).data;

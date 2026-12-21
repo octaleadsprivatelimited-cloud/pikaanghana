@@ -15,6 +15,25 @@ const product = (overrides: Partial<StoredProduct> = {}): StoredProduct => ({
 });
 
 describe("Merchant feed", () => {
+  it("exports a safe Meta catalog with real variant availability, deep links and tax-inclusive prices", () => {
+    const item = product({ name: "=Synthetic\tKurta" });
+    item.variants[0]!.stock = 0;
+    item.variants[0]!.reserved = 0;
+    item.variants[0]!.inventoryTracked = false;
+    const sample = product({ id: "sample", specifications: { "Catalog purpose": "Sample" } });
+    const missingBrand = product({ id: "no-brand", brand: undefined });
+    const { tsv, report } = buildMerchantFeed([item, sample, missingBrand], origin, undefined, undefined, "meta");
+    const [head, ...lines] = tsv.trimEnd().split("\n");
+    const columns = head!.split("\t");
+    const [first, second] = lines.map(line => Object.fromEntries(columns.map((name, index) => [name, line.split("\t")[index]])));
+    expect(lines).toHaveLength(2);
+    expect(first).toMatchObject({ id: "v-s", title: "'=Synthetic Kurta — S", availability: "in stock", condition: "new", price: "135.45 INR",
+      link: "https://pikaanghana.com/product/cotton-linen-kurta?variant=v-s", image_link: "https://pikaanghana.com/uploads/kurta.jpg", brand: "pikaanghana", item_group_id: "p-1" });
+    expect(second).toMatchObject({ id: "v-m", availability: "out of stock", price: "293.48 INR" });
+    expect(report).toMatchObject({ activeProducts: 3, eligibleItems: 2, excludedItems: 4 });
+    expect(tsv).not.toContain("PG-KUR");
+    expect(tsv).not.toContain("sample");
+  });
   it("uses option IDs and deep links, tax-inclusive major-unit INR, and sellable inventory", () => {
     const { xml, report } = buildMerchantFeed([product()], origin);
     expect(report).toMatchObject({ activeProducts: 1, eligibleItems: 2, excludedItems: 0, issues: [] });

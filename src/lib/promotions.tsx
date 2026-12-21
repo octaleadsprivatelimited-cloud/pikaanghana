@@ -6,6 +6,7 @@ import { canShowOfferOnPath, popupFrequencyAllows } from "./promotion-visibility
 import { priceIncludingTax } from "./catalog-price";
 import { money } from "../data/commerce";
 import { OfferDialog } from "../components/store/OfferDialog";
+import { localCatalogPath, useActiveMarket } from "./local-markets";
 
 export type CampaignBase = { id: string; name: string; enabled: boolean; startsAt: string; endsAt: string; audience: "ALL" | "NEW_VISITORS" | "RETURNING_VISITORS" };
 export type Banner = CampaignBase & { eyebrow: string; headline: string; body: string; buttonLabel: string; buttonUrl: string; imageUrl: string; placement: "HOME_HERO" | "HOME_INLINE" | "SHOP_TOP"; backgroundColor: string };
@@ -24,13 +25,20 @@ function writeStorage(kind: "localStorage" | "sessionStorage", key: string, valu
 
 export function PromotionsProvider({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: location => location.pathname });
+  const market = useActiveMarket();
   const [config, setConfig] = useState(emptyPromotions);
+  const marketAtLoad = useRef(market?.country);
   const [popup, setPopup] = useState<Popup | null>(null);
   const activePopup = useRef<Popup | null>(null);
   const showPopup = useCallback((value: Popup | null) => { activePopup.current = value; setPopup(value); }, []);
   const returning = useRef<boolean | null>(null);
   const shownThisVisit = useRef(new Set<string>());
   useEffect(() => {
+    if (marketAtLoad.current !== market?.country) {
+      marketAtLoad.current = market?.country;
+      setConfig(emptyPromotions);
+      showPopup(null);
+    }
     if (returning.current === null) {
       returning.current = readStorage("localStorage", "pikaanghana-commerce-visited") === "1";
       writeStorage("localStorage", "pikaanghana-commerce-visited", "1");
@@ -40,7 +48,7 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
     const load = async () => {
       const sequence = ++requestSequence;
       try {
-        const value = await commerceApi<PromotionConfig>(`/api/v1/storefront/promotions?returning=${returning.current}`, { cache: "no-store" });
+        const value = await commerceApi<PromotionConfig>(localCatalogPath(`/api/v1/storefront/promotions?returning=${returning.current}`), { cache: "no-store" });
         if (!cancelled && sequence === requestSequence) setConfig(value);
       } catch { /* Keep the latest known settings if an optional promotion request fails. */ }
     };
@@ -52,7 +60,7 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", load);
       window.removeEventListener("pikaanghana_commerce:promotions-updated", load);
     };
-  }, [pathname]);
+  }, [market?.country, pathname, showPopup]);
   useEffect(() => {
     if (!config.welcomePopupEnabled || !canShowOfferOnPath(pathname)) { showPopup(null); return; }
     // The homepage welcome banner takes priority over a second overlapping dialog.
@@ -117,9 +125,11 @@ export function CampaignAnnouncement() {
 }
 export function recordProductSignal(productId:string,category:string){try{const ids=JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-products")||"[]") as string[],cats=JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-categories")||"[]") as string[];localStorage.setItem("pikaanghana-commerce-viewed-products",JSON.stringify([productId,...ids.filter(x=>x!==productId)].slice(0,30)));localStorage.setItem("pikaanghana-commerce-viewed-categories",JSON.stringify([category,...cats].slice(0,30)))}catch{/* Browsing signals are optional when storage is unavailable. */}}
 export function useRecommendations(limit = 4, cartProductIds: string[] = []) {
+  const market = useActiveMarket();
   const [items, setItems] = useState<Array<{ product: { id: string; slug: string; name: string; category: string; taxRate?: number; priceIncludesTax?: boolean; variants: Array<{price: number}> }; reason: string }>>([]);
   const cartKey = JSON.stringify([...new Set(cartProductIds)].slice(0, 20));
   useEffect(() => {
+    setItems([]);
     let viewedProductIds: string[] = [], categories: string[] = [];
     try {
       viewedProductIds = JSON.parse(localStorage.getItem("pikaanghana-commerce-viewed-products") || "[]");
@@ -131,11 +141,11 @@ export function useRecommendations(limit = 4, cartProductIds: string[] = []) {
       }
     } catch { /* Recommendations remain available without local browsing history. */ }
     let active = true;
-    void commerceApi<typeof items>("/api/v1/storefront/recommendations", {
+    void commerceApi<typeof items>(localCatalogPath("/api/v1/storefront/recommendations"), {
       method: "POST", body: JSON.stringify({ viewedProductIds, cartProductIds: JSON.parse(cartKey), categories, limit }),
     }).then(result => { if (active) setItems(result); }).catch(() => undefined);
     return () => { active = false; };
-  }, [limit, cartKey]);
+  }, [limit, cartKey, market?.country]);
   return items;
 }
 export function PersonalizedRecommendations(){const items=useRecommendations(4),show=typeof window!=="undefined"&&window.location.pathname.startsWith("/product/");if(!show||!items.length)return null;return <section className="personalized-products"><small>Picked for you</small><h2>Inspired by what you viewed</h2><div>{items.map(item=><a href={productPath(item.product)} key={item.product.id}><span>{item.product.category}</span><strong>{item.product.name}</strong><small>{item.reason}</small><b>{money(priceIncludingTax(item.product.variants[0]?.price||0, item.product.taxRate, item.product.priceIncludesTax))}</b></a>)}</div></section>}

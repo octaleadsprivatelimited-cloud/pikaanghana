@@ -21,7 +21,7 @@ it.skipIf(!localDb)("packages date-scoped audit evidence with pseudonymous refer
   const actorId = randomUUID(), logId = randomUUID();
   try {
     await db.user.create({ data: { id: actorId, name: "Audit evidence fixture" } });
-    await db.auditLog.create({ data: { id: logId, userId: actorId, action: "fixture.recorded", resource: "local-evidence-fixture",
+    await db.auditLog.create({ data: { id: logId, userId: actorId, action: "fixture.document_downloaded", resource: "local-evidence-fixture",
       resourceId: "private@example.test", after: { secret: "Private fixture payload" }, createdAt: new Date("2005-04-03T18:30:00Z"),
     } });
     const bundle = await exportStaffAuditEvidence(db, { from: "2005-04-04", to: "2005-04-04", resource: "local-evidence-fixture" }, actorId, "test-pseudonym-key");
@@ -30,6 +30,8 @@ it.skipIf(!localDb)("packages date-scoped audit evidence with pseudonymous refer
     const serialized = JSON.stringify(bundle);
     for (const privateValue of [actorId, "Private fixture payload", "private@example.test"]) expect(serialized).not.toContain(privateValue);
     expect(await db.auditLog.count({ where: { userId: actorId, action: "audit.evidence_exported" } })).toBe(1);
+    expect((await readStaffAudit(db, { resource: "local-evidence-fixture", kind: "EXPORT", page: 1 })).items.some(item => item.id === logId)).toBe(true);
+    expect((await readStaffAudit(db, { resource: "local-evidence-fixture", kind: "CHANGE", page: 1 })).items.some(item => item.id === logId)).toBe(false);
   } finally {
     await db.auditLog.deleteMany({ where: { userId: actorId } });
     await db.user.deleteMany({ where: { id: actorId } });

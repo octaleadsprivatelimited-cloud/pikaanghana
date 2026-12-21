@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { storefrontProductWhere } from "./catalog-publication.js";
+import { maxReviewAttachments, reviewMediaFields } from "./review-media.js";
 
 export const reviewId = z.object({ id: z.string().uuid() });
 export const reviewOrder = z.object({ sort: z.enum(["RECENT", "HELPFUL", "TOP"]).default("RECENT"), page: z.coerce.number().int().min(1).max(500).default(1) });
@@ -10,8 +11,8 @@ export const reviewFeedback = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("HELPFUL"), active: z.boolean() }).strict(),
   z.object({ kind: z.literal("REPORT"), reason: z.string().trim().min(5).max(500) }).strict(),
 ]);
-export const reviewDecision = z.object({ status: z.enum(["APPROVED", "REJECTED", "PENDING"]), reply: z.string().trim().max(1500).default("") }).strict();
-const publicFields = { id: true, rating: true, title: true, body: true, verified: true, createdAt: true, merchantReply: true, helpfulCount: true } as const;
+export const reviewDecision = z.object({ status: z.enum(["APPROVED", "REJECTED", "PENDING"]), reply: z.string().trim().max(1500).default(""), mediaIds: z.array(z.uuid()).max(maxReviewAttachments).default([]) }).strict();
+const publicFields = { id: true, rating: true, title: true, body: true, verified: true, createdAt: true, merchantReply: true, helpfulCount: true, media: reviewMediaFields } as const;
 const missingReview = () => new AppError(404, "REVIEW_NOT_FOUND", "This review is unavailable.");
 const productWhere = (id: string) => ({ id, ...storefrontProductWhere() });
 export async function publicProductReviews(db: PrismaClient, productId: string, query: z.infer<typeof reviewOrder>, viewer?: string) {
@@ -85,6 +86,12 @@ export async function moderationReviews(db: PrismaClient) {
 export async function moderateReview(db: PrismaClient, id: string, actor: string, input: z.infer<typeof reviewDecision>) {
   await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM \`Review\` WHERE id = ${id} FOR UPDATE`;
+    if (input.status === "APPROVED") {
+      const items = await tx.reviewMedia.findMany({ where: { reviewId: id }, select: { id: true } });
+      const reviewed = new Set(input.mediaIds);
+      if (items.length !== reviewed.size || items.some(item => !reviewed.has(item.id)))
+        throw new AppError(409, "REVIEW_MEDIA_CHANGED", "Reload this review and check its current attachments before publishing.");
+    }
     const changed = await tx.review.updateMany({ where: { id }, data: { status: input.status, merchantReply: input.reply || null } });
     if (!changed.count) throw missingReview();
     await tx.reviewFeedback.deleteMany({ where: { reviewId: id, kind: "REPORT" } });

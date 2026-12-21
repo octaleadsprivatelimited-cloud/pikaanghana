@@ -22,6 +22,8 @@ import { Route as ShippingReturnsRouteImport } from './routes/shipping-returns'
 import { Route as ShopRouteImport } from './routes/shop'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
+import { Route as VendorRouteImport } from './routes/vendor'
+import { Route as WholesaleRouteImport } from './routes/wholesale'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminSectionRouteImport } from './routes/admin.$section'
 import { Route as CollectionsIndexRouteImport } from './routes/collections.index'
@@ -95,6 +97,16 @@ const TrackRoute = TrackRouteImport.update({
   path: '/track',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VendorRoute = VendorRouteImport.update({
+  id: '/vendor',
+  path: '/vendor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WholesaleRoute = WholesaleRouteImport.update({
+  id: '/wholesale',
+  path: '/wholesale',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -145,6 +157,8 @@ export interface FileRoutesByFullPath {
   '/shop': typeof ShopRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/vendor': typeof VendorRoute
+  '/wholesale': typeof WholesaleRoute
   '/admin/$section': typeof AdminSectionRoute
   '/collections/$slug': typeof CollectionsSlugRoute
   '/pages/$slug': typeof PagesSlugRoute
@@ -166,6 +180,8 @@ export interface FileRoutesByTo {
   '/shop': typeof ShopRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/vendor': typeof VendorRoute
+  '/wholesale': typeof WholesaleRoute
   '/admin/$section': typeof AdminSectionRoute
   '/collections/$slug': typeof CollectionsSlugRoute
   '/pages/$slug': typeof PagesSlugRoute
@@ -189,6 +205,8 @@ export interface FileRoutesById {
   '/shop': typeof ShopRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/vendor': typeof VendorRoute
+  '/wholesale': typeof WholesaleRoute
   '/admin/$section': typeof AdminSectionRoute
   '/collections/$slug': typeof CollectionsSlugRoute
   '/pages/$slug': typeof PagesSlugRoute
@@ -213,6 +231,8 @@ export interface FileRouteTypes {
     | '/shop'
     | '/terms'
     | '/track'
+    | '/vendor'
+    | '/wholesale'
     | '/admin/$section'
     | '/collections/$slug'
     | '/pages/$slug'
@@ -234,6 +254,8 @@ export interface FileRouteTypes {
     | '/shop'
     | '/terms'
     | '/track'
+    | '/vendor'
+    | '/wholesale'
     | '/admin/$section'
     | '/collections/$slug'
     | '/pages/$slug'
@@ -256,6 +278,8 @@ export interface FileRouteTypes {
     | '/shop'
     | '/terms'
     | '/track'
+    | '/vendor'
+    | '/wholesale'
     | '/admin/$section'
     | '/collections/$slug'
     | '/pages/$slug'
@@ -279,6 +303,8 @@ export interface RootRouteChildren {
   ShopRoute: typeof ShopRoute
   TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
+  VendorRoute: typeof VendorRoute
+  WholesaleRoute: typeof WholesaleRoute
   CollectionsSlugRoute: typeof CollectionsSlugRoute
   PagesSlugRoute: typeof PagesSlugRoute
   ProductProductIdRoute: typeof ProductProductIdRoute
@@ -379,6 +405,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TrackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/vendor': {
+      id: '/vendor'
+      path: '/vendor'
+      fullPath: '/vendor'
+      preLoaderRoute: typeof VendorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wholesale': {
+      id: '/wholesale'
+      path: '/wholesale'
+      fullPath: '/wholesale'
+      preLoaderRoute: typeof WholesaleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/': {
       id: '/admin/'
       path: '/'
@@ -457,6 +497,8 @@ const rootRouteChildren: RootRouteChildren = {
   ShopRoute: ShopRoute,
   TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
+  VendorRoute: VendorRoute,
+  WholesaleRoute: WholesaleRoute,
   CollectionsSlugRoute: CollectionsSlugRoute,
   PagesSlugRoute: PagesSlugRoute,
   ProductProductIdRoute: ProductProductIdRoute,

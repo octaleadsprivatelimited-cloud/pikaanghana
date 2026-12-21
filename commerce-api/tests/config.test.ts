@@ -20,8 +20,22 @@ describe("production configuration safety", () => {
     expect(loadConfig(production).NODE_ENV).toBe("production");
   });
 
+  it("keeps production signing keys and encryption keys separate without exposing them in errors", () => {
+    const fixture = "fixture-shared-key-0000000000000000";
+    for (const overridden of ["JWT_REFRESH_SECRET", "INTEGRATION_ENCRYPTION_KEY"] as const) {
+      expect(() => loadConfig({ ...production, JWT_SECRET: fixture, [overridden]: fixture })).toThrow(/must be distinct/);
+    }
+    expect(() => loadConfig({ ...production, JWT_SECRET: "replace-with-64-random-characters" })).toThrow(/configured signing/);
+    expect(() => loadConfig({ ...production, JWT_SECRET: " ".repeat(32) })).toThrow(/configured signing/);
+    try { loadConfig({ ...production, JWT_SECRET: fixture, JWT_REFRESH_SECRET: fixture }); }
+    catch (error) { expect(String(error)).not.toContain(fixture); }
+    expect(() => loadConfig({ ...production, NODE_ENV: "test", JWT_SECRET: fixture, JWT_REFRESH_SECRET: fixture })).not.toThrow();
+  });
+
   it("rejects local/insecure origins and memory-only production mode", () => {
     expect(() => loadConfig({ ...production, CORS_ORIGINS: "http://localhost:5190" })).toThrow(/HTTPS origins/);
+    for (const invalid of ["", "https://shop.customer.example,", "https://shop.customer.example/cart", "https://[::1]", "https://preview.localhost"])
+      expect(() => loadConfig({ ...production, CORS_ORIGINS: invalid })).toThrow(/HTTPS origins/);
     expect(() => loadConfig({ ...production, USE_DATABASE: "false" })).toThrow(/USE_DATABASE/);
     expect(() => loadConfig({ ...production, PUBLIC_UPLOAD_BASE_URL: "http://cdn.example/uploads" })).toThrow(/HTTPS/);
   });

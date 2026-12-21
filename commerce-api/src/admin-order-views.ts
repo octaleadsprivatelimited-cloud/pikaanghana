@@ -1,7 +1,7 @@
 import { Prisma, type OrderStatus } from "@prisma/client";
 import type { StoredOrder, StoredShipment } from "./store.js";
 import type { AdminOrderViewFilters, AdminOrderViews } from "./admin-order-view-contract.js";
-import { orderChannelValues, orderFulfilmentViewValues, orderPaymentViewValues } from "./admin-order-view-contract.js";
+import { historyOrderChannel, orderChannelValues, orderFulfilmentViewValues, orderPaymentViewValues } from "./admin-order-view-contract.js";
 import { z } from "zod";
 
 const checkoutKey = "^[a-f0-9]{64}\\.[a-f0-9]{64}$";
@@ -24,8 +24,8 @@ export const adminOrderViewSchema = z.object({
 
 export function memoryAdminOrderViews(order: StoredOrder): AdminOrderViews {
   const createdWith = order.history.filter(entry => !entry.from).map(entry => entry.source);
-  const channel = createdWith.includes("ADMIN_DRAFT") ? "DRAFT_ORDER"
-    : createdWith.includes("CHECKOUT") || checkoutPattern.test(order.idempotencyKey) ? "ONLINE_STORE" : "UNKNOWN";
+  const recorded = historyOrderChannel(createdWith);
+  const channel = recorded === "UNKNOWN" && checkoutPattern.test(order.idempotencyKey) ? "ONLINE_STORE" : recorded;
 
   const total = coerceMinor(order.total);
   const record = order.payment;
@@ -58,6 +58,8 @@ const hasHistory = (sources: Prisma.Sql, created = false) => Prisma.sql`EXISTS (
   SELECT 1 FROM \`OrderHistory\` history WHERE history.orderId = o.id AND ${sources}${created ? Prisma.sql` AND history.fromStatus IS NULL` : Prisma.empty}
 )`;
 const channelSql = Prisma.sql`CASE
+  WHEN ${hasHistory(Prisma.sql`history.source = 'LOCAL_POS'`, true)} THEN 'POS'
+  WHEN ${hasHistory(Prisma.sql`history.source = 'B2B_CHECKOUT'`, true)} THEN 'B2B'
   WHEN ${hasHistory(Prisma.sql`history.source = 'ADMIN_DRAFT'`, true)} OR EXISTS (SELECT 1 FROM \`DraftOrder\` draft WHERE draft.placedOrderId = o.id) THEN 'DRAFT_ORDER'
   WHEN ${hasHistory(Prisma.sql`history.source = 'CHECKOUT'`, true)} OR REGEXP_LIKE(o.idempotencyKey, ${checkoutKey}, 'c') THEN 'ONLINE_STORE'
   ELSE 'UNKNOWN' END`;

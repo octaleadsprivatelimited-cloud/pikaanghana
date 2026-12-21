@@ -28,15 +28,17 @@ import {
   type ProductType,
   type VariantOption,
 } from "@/data/commerce";
-import { commerceApi } from "@/lib/commerce-api";
+import { CommerceApiError, commerceApi } from "@/lib/commerce-api";
 import { useStorefrontConfig } from "@/lib/storefront-config";
 import { notifyStoreCatalogChanged } from "@/lib/store-products";
 import { useMediaStorage, type MediaStorageState } from "@/lib/media-storage";
 import { MediaStorageStatus } from "./MediaStorageStatus";
 import type { CatalogCategory } from "../../../commerce-api/src/category-hierarchy-contract";
+import { AdminRecordHistory } from "./AdminRecordHistory";
 import { AdminCatalogCsv } from "./AdminCatalogCsv";
 import { InventoryCountsPanel, InventoryDiscrepanciesPanel, InventoryValuationPanel } from "./AdminInventoryReports";
 import { AdminProductDescription, AdminProductPresentation } from "./AdminProductPresentation";
+import { LocalCatalogAssistant } from "./LocalCommerceAssistant";
 import { safeProductAsset, type ProductAssetKind, type ProductPresentation, type ProductPresentationFields } from "../../../commerce-api/src/product-presentation-contract";
 import "./admin-catalog-operations.css";
 
@@ -97,6 +99,7 @@ type ProductVariant = {
     onHand: number;
     reserved: number;
     available: number;
+    inventoryTracked?: boolean;
     lowStockAt: number;
     lowStock: boolean;
   };
@@ -231,8 +234,8 @@ function AuthRequired() {
   );
 }
 
-export function AdminProductsWorkspace({ canImport = true, canCreate = true, canUpdate = true, canDelete = true }: {
-  canImport?: boolean; canCreate?: boolean; canUpdate?: boolean; canDelete?: boolean;
+export function AdminProductsWorkspace({ canImport = true, canCreate = true, canUpdate = true, canDelete = true, canQueueCatalog = false }: {
+  canImport?: boolean; canCreate?: boolean; canUpdate?: boolean; canDelete?: boolean; canQueueCatalog?: boolean;
 }) {
   const [response, setResponse] = useState<ProductListResponse>({
     items: [], pagination: emptyPagination, facets: { statuses: [], categories: [], brands: [] },
@@ -320,7 +323,7 @@ export function AdminProductsWorkspace({ canImport = true, canCreate = true, can
           {canCreate && <button className="primary" type="button" onClick={() => setEditingId("new")}><Plus /> Add product</button>}
         </div>
       </div>
-      {showCsv && <AdminCatalogCsv filters={{ search: search.trim().slice(0, 200), status, category }} canImport={canImport} onImported={() => { notifyStoreCatalogChanged(); void load(); }} />}
+      {showCsv && <AdminCatalogCsv filters={{ search: search.trim().slice(0, 200), status, category }} canImport={canImport} canQueue={canQueueCatalog} onImported={() => { notifyStoreCatalogChanged(); void load(); }} />}
       <div className="catalog-summary">
         <article className="panel"><Package /><span><small>All products</small><b>{response.pagination.total}</b></span></article>
         <article className="panel"><CheckCircle2 /><span><small>Active</small><b>{activeCount}</b></span></article>
@@ -682,7 +685,12 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
             <label>Title<input value={draft.name} onChange={(event) => { const name = event.target.value; setDraft((current) => ({ ...current, name, slug: slugTouched ? current.slug : slugify(name) })); }} placeholder="e.g. Handloom wrap dress" /></label>
             <AdminProductDescription value={draft.description} formatted={draft.presentation?.descriptionFormat === "formatted"} onChange={value => updateDraft("description", value)} onFormat={formatted => updatePresentation({ descriptionFormat: formatted ? "formatted" : "plain" })} />
             <div className="product-form-grid"><label>Item type / category<input list="admin-product-categories" value={draft.category} onChange={(event) => updateDraft("category", event.target.value)} placeholder="e.g. Dresses or Kurtas & Sets" /><datalist id="admin-product-categories">{categories.map((item) => <option value={item} key={item} />)}</datalist></label><label>Brand / vendor<input value={draft.brand || ""} onChange={(event) => updateDraft("brand", event.target.value)} placeholder="Store brand" /></label></div>
+            {canEdit && <LocalCatalogAssistant key={draft.id || "draft"} id={draft.id} name={draft.name} category={draft.category} details={draft.description}
+              relatedIds={draft.presentation?.relationships?.related ?? []} onRelated={related => updatePresentation({ relationships: { ...draft.presentation?.relationships, related } })} onApply={value => {
+              updateDraft("description", value); updatePresentation({ descriptionFormat: "plain" });
+            }} />}
           </section>
+          {draft.id && <AdminRecordHistory key={draft.id} kind="product" id={draft.id} />}
           <AdminProductPresentation productId={draft.id} value={draft.presentation ?? {}} onChange={updatePresentation} />
           <ProductMediaEditor draft={draft} files={files} linkedImages={linkedImages} onLinkedImages={setLinkedImages} saving={saving} uploadMessage={uploadMessage} fileInput={fileInput} onFiles={setFiles} onDraft={setDraft} onReorder={reorderMedia} onUpdate={updateMedia} onRemove={removeMedia} storage={storage} />
           <section className="panel product-admin-card"><header><div><h3>Selling model</h3><p>Start with a template, then customize the option names and values.</p></div></header><div className="product-type-grid">{(Object.keys(productTypeTemplates) as ProductType[]).map((item) => <button type="button" key={item} className={type === item ? "active" : ""} onClick={() => chooseType(item)}><b>{item === "apparel" ? "L · XL" : item === "custom" ? "+" : "1"}</b><span>{productTypeTemplates[item].label}</span><small>{productTypeTemplates[item].description}</small></button>)}</div></section>
@@ -801,10 +809,10 @@ function VariantTable({ variants, onUpdate, onDelete }: { variants: EditorVarian
         <td><input aria-label={`${variant.title} unit cost`} type="number" min="0" step="0.01" value={variant.unitCost ?? ""} onChange={event => onUpdate(variant.localKey, { unitCost: event.target.value === "" ? null : Number(event.target.value) })} />
           {variant.unitCost != null && variant.price > 0 && <small>Unit margin {money(variant.price - variant.unitCost)} · {((variant.price - variant.unitCost) * 100 / variant.price).toFixed(1)}%</small>}
         </td>
-        <td><input aria-label={`${variant.title} on hand`} type="number" min={variant.inventory.reserved} step="1" value={variant.inventory.onHand} onChange={event => {
+        <td>{variant.inventory.inventoryTracked === false ? <small>Tracking off</small> : <input aria-label={`${variant.title} on hand`} type="number" min={variant.inventory.reserved} step="1" value={variant.inventory.onHand} onChange={event => {
           const onHand = Number(event.target.value);
           onUpdate(variant.localKey, { inventory: { ...variant.inventory, onHand, available: onHand - variant.inventory.reserved, lowStock: onHand - variant.inventory.reserved <= variant.inventory.lowStockAt } });
-        }} /></td>
+        }} />}</td>
         <td><b>{variant.inventory.reserved}</b></td>
         <td><span className="catalog-weight-input"><input aria-label={`${variant.title} weight in ${weightUnit}`} type="number" min={weightStep} max={100_000 / gramsPerUnit} step={weightStep} value={variant.weightGrams / gramsPerUnit} onChange={event => onUpdate(variant.localKey, { weightGrams: Math.round(Number(event.target.value) * gramsPerUnit) })} /><i>{weightUnit}</i></span></td>
         <td><div className="variant-package-fields">{(["lengthMm", "widthMm", "heightMm"] as const).map((key, index) => <input key={key} aria-label={`${variant.title} package ${["length", "width", "height"][index]} in millimetres`} placeholder={["Length", "Width", "Height"][index]} type="number" min="1" max="10000" step="1" value={variant.dimensions?.[key] || ""} onChange={event => {
@@ -830,13 +838,15 @@ type InventoryRow = {
   available: number;
   lowStock: boolean;
   lowStockAt?: number;
+  inventoryTracked?: boolean;
   version?: number;
   updatedAt?: string;
 };
 type InventoryResponse = { items: InventoryRow[]; pagination: Pagination };
 type InventoryMovement = { id: string; quantity: number; reason: string; referenceId?: string | null; createdAt: string };
 type MovementResponse = { variantId: string; items: InventoryMovement[]; pagination: Pagination };
-type AdjustmentResponse = { inventory: { onHand: number; reserved: number; available: number; lowStockAt?: number; lowStock?: boolean; version?: number }; movement: InventoryMovement; replayed: boolean };
+type InventoryChange = Pick<InventoryRow, "onHand" | "reserved" | "available" | "inventoryTracked" | "lowStockAt" | "version"> & { lowStock?: boolean };
+type AdjustmentResponse = { inventory: InventoryChange; movement: InventoryMovement; replayed: boolean };
 
 export function AdminInventoryWorkspace({ canUpdate = true, canExport = true }: { canUpdate?: boolean; canExport?: boolean } = {}) {
   const [response, setResponse] = useState<InventoryResponse>({ items: [], pagination: emptyPagination });
@@ -864,18 +874,19 @@ export function AdminInventoryWorkspace({ canUpdate = true, canExport = true }: 
   useEffect(() => { const timer = window.setTimeout(() => void load(), 250); return () => window.clearTimeout(timer); }, [load]);
   if (!authenticated) return <AuthRequired />;
   const selected = response.items.find((item) => item.variantId === selectedId) || null;
-  const onAdjusted = (inventory: AdjustmentResponse["inventory"]) => setResponse((current) => ({ ...current, items: current.items.map((item) => item.variantId === selectedId ? { ...item, ...inventory, lowStock: inventory.lowStock ?? item.lowStock } : item) }));
+  const onAdjusted = (variantId: string, inventory: InventoryChange) => setResponse((current) => ({ ...current, items: current.items.map((item) => item.variantId === variantId ? { ...item, ...inventory, lowStock: inventory.lowStock ?? item.lowStock } : item) }));
   return <div className="inventory-workspace"><div className="editor-top catalog-heading"><div><p className="portal-eyebrow">Catalog</p><h2>Inventory</h2><span>Track available stock, protect reservations and keep an auditable movement history.</span></div><button className="secondary" type="button" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "spin" : ""} /> Refresh</button></div>
     <section className="panel inventory-browser"><div className="catalog-toolbar inventory-toolbar"><label><Search /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search product, variant, SKU or barcode" aria-label="Search inventory" /></label><label className="inventory-low-filter"><input type="checkbox" checked={lowStock} onChange={(event) => { setLowStock(event.target.checked); setPage(1); }} /> Low stock only</label><small>{response.pagination.total} SKU{response.pagination.total === 1 ? "" : "s"}</small></div>
-      {error ? <div className="catalog-state"><AlertTriangle /><h3>Inventory could not be loaded</h3><p>{error}</p><button className="secondary" type="button" onClick={() => void load()}>Try again</button></div> : loading && !response.items.length ? <div className="catalog-state"><RefreshCw className="spin" /><h3>Loading inventory…</h3></div> : response.items.length ? <div className="inventory-layout"><div><div className="catalog-table-wrap"><table className="catalog-table inventory-table"><thead><tr><th>Product / variant</th><th>SKU</th><th>On hand</th><th>Reserved</th><th>Available</th><th /></tr></thead><tbody>{response.items.map((item) => <tr className={selectedId === item.variantId ? "selected" : ""} key={item.variantId} onClick={() => setSelectedId(item.variantId)}><td><b>{item.product}</b><small>{item.title}</small></td><td>{item.sku}{item.barcode && <small>{item.barcode}</small>}</td><td>{item.onHand}</td><td>{item.reserved}</td><td><span className={item.lowStock ? "catalog-stock-badge low" : "catalog-stock-badge"}>{item.available}</span></td><td><button type="button" aria-label={`Manage ${item.sku}`} onClick={() => setSelectedId(item.variantId)}><ChevronRight /></button></td></tr>)}</tbody></table></div><PaginationBar pagination={response.pagination} loading={loading} onPage={setPage} noun="SKUs" /></div>{selected ? <InventoryDetail row={selected} onAdjusted={onAdjusted} onRefresh={load} canUpdate={canUpdate} /> : <div className="catalog-state inventory-selection"><Box /><h3>Select a variant</h3><p>Choose a SKU to adjust its stock or review history.</p></div>}</div> : <div className="catalog-state"><Search /><h3>No inventory found</h3><p>{search || lowStock ? "Clear the filters to see more variants." : "Product variants will appear here after they are created."}</p></div>}
+      {error ? <div className="catalog-state"><AlertTriangle /><h3>Inventory could not be loaded</h3><p>{error}</p><button className="secondary" type="button" onClick={() => void load()}>Try again</button></div> : loading && !response.items.length ? <div className="catalog-state"><RefreshCw className="spin" /><h3>Loading inventory…</h3></div> : response.items.length ? <div className="inventory-layout"><div><div className="catalog-table-wrap"><table className="catalog-table inventory-table"><thead><tr><th>Product / variant</th><th>SKU</th><th>On hand</th><th>Reserved</th><th>Available</th><th /></tr></thead><tbody>{response.items.map((item) => <tr className={selectedId === item.variantId ? "selected" : ""} key={item.variantId} onClick={() => setSelectedId(item.variantId)}><td><b>{item.product}</b><small>{item.title}</small></td><td>{item.sku}{item.barcode && <small>{item.barcode}</small>}</td><td>{item.onHand}</td><td>{item.reserved}</td><td><span className={item.lowStock ? "catalog-stock-badge low" : "catalog-stock-badge"}>{item.inventoryTracked === false ? "Tracking off" : item.available}</span></td><td><button type="button" aria-label={`Manage ${item.sku}`} onClick={() => setSelectedId(item.variantId)}><ChevronRight /></button></td></tr>)}</tbody></table></div><PaginationBar pagination={response.pagination} loading={loading} onPage={setPage} noun="SKUs" /></div>{selected ? <InventoryDetail key={selected.variantId} row={selected} onAdjusted={onAdjusted} onRefresh={load} canUpdate={canUpdate} /> : <div className="catalog-state inventory-selection"><Box /><h3>Select a variant</h3><p>Choose a SKU to adjust its stock or review history.</p></div>}</div> : <div className="catalog-state"><Search /><h3>No inventory found</h3><p>{search || lowStock ? "Clear the filters to see more variants." : "Product variants will appear here after they are created."}</p></div>}
     </section><InventoryValuationPanel canExport={canExport} /><InventoryDiscrepanciesPanel canExport={canExport} /></div>;
 }
 
-function InventoryDetail({ row, onAdjusted, onRefresh, canUpdate }: { row: InventoryRow; onAdjusted: (inventory: AdjustmentResponse["inventory"]) => void; onRefresh: () => Promise<void>; canUpdate: boolean }) {
+function InventoryDetail({ row, onAdjusted, onRefresh, canUpdate }: { row: InventoryRow; onAdjusted: (variantId: string, inventory: InventoryChange) => void; onRefresh: () => Promise<void>; canUpdate: boolean }) {
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [trackingConfirmation, setTrackingConfirmation] = useState(false);
   const [movements, setMovements] = useState<MovementResponse>({ variantId: row.variantId, items: [], pagination: { ...emptyPagination, limit: 10 } });
   const [movementPage, setMovementPage] = useState(1);
   const keyRef = useRef(crypto.randomUUID());
@@ -885,25 +896,53 @@ function InventoryDetail({ row, onAdjusted, onRefresh, canUpdate }: { row: Inven
     try { setMovements(await commerceApi<MovementResponse>(`/api/v1/admin/inventory/${row.variantId}/movements?page=${movementPage}&limit=10`)); }
     catch (reasonValue) { setError(reasonValue instanceof Error ? reasonValue.message : "Movement history could not be loaded"); }
   }, [movementPage, row.variantId]);
-  useEffect(() => { setMovementPage(1); setQuantity(""); setReason(""); keyRef.current = crypto.randomUUID(); }, [row.variantId]);
+  useEffect(() => { setMovementPage(1); setQuantity(""); setReason(""); setTrackingConfirmation(false); keyRef.current = crypto.randomUUID(); }, [row.variantId]);
   useEffect(() => { void loadMovements(); }, [loadMovements]);
   const resetKey = () => { keyRef.current = crypto.randomUUID(); };
   const adjustment = Number(quantity);
   const resulting = row.onHand + (Number.isFinite(adjustment) ? adjustment : 0);
   const invalid = !Number.isInteger(adjustment) || adjustment === 0 || reason.trim().length < 3 || resulting < row.reserved;
+  const tracked = row.inventoryTracked !== false;
+  async function updateTracking() {
+    if (!canUpdate || busy || row.version === undefined) return;
+    setBusy(true); setError("");
+    try {
+      const result = await commerceApi<InventoryChange>(`/api/v1/admin/inventory/${encodeURIComponent(row.variantId)}/tracking`, {
+        method: "PATCH", body: JSON.stringify({ inventoryTracked: !tracked, version: row.version }),
+      });
+      onAdjusted(row.variantId, result);
+      setTrackingConfirmation(false);
+      toast.success(tracked ? "Inventory tracking disabled" : "Inventory tracking enabled");
+      notifyStoreCatalogChanged();
+      await onRefresh();
+    } catch (reasonValue) {
+      setError(reasonValue instanceof Error ? reasonValue.message : "Inventory tracking could not be updated.");
+      if (reasonValue instanceof CommerceApiError && reasonValue.status === 409) await onRefresh();
+    } finally { setBusy(false); }
+  }
   const submit = async () => {
-    if (invalid || !canUpdate) return;
+    if (invalid || busy || !canUpdate || !tracked) return;
     setBusy(true); setError("");
     try {
       const result = await commerceApi<AdjustmentResponse>(`/api/v1/admin/inventory/${row.variantId}`, { method: "PATCH", headers: { "Idempotency-Key": keyRef.current }, body: JSON.stringify({ quantity: adjustment, reason: reason.trim() }) });
       notifyStoreCatalogChanged();
-      onAdjusted(result.inventory); setQuantity(""); setReason(""); resetKey(); await loadMovements(); await onRefresh(); toast.success(result.replayed ? "Stock adjustment was already applied" : "Inventory adjusted");
+      onAdjusted(row.variantId, result.inventory); setQuantity(""); setReason(""); resetKey(); await loadMovements(); await onRefresh(); toast.success(result.replayed ? "Stock adjustment was already applied" : "Inventory adjusted");
     } catch (reasonValue) { setError(reasonValue instanceof Error ? reasonValue.message : "Inventory could not be adjusted"); }
     finally { setBusy(false); }
   };
-  return <aside className="inventory-detail"><header><div><p className="portal-eyebrow">Selected SKU</p><h3>{row.product}</h3><span>{row.title} · {row.sku}</span></div><span className={row.lowStock ? "catalog-stock-badge low" : "catalog-stock-badge"}>{row.available === 0 ? "Out of stock" : row.lowStock ? "Low stock" : "In stock"}</span></header><div className="inventory-numbers"><span><small>On hand</small><b>{row.onHand}</b></span><span><small>Reserved</small><b>{row.reserved}</b></span><span><small>Available</small><b>{row.available}</b></span></div>
-    {canUpdate && <section className="inventory-adjust"><h4>Adjust stock</h4><p>Use a positive number for received stock and a negative number for damage, loss or correction.</p><label>Adjustment<input type="number" step="1" value={quantity} onChange={(event) => { setQuantity(event.target.value); resetKey(); }} placeholder="e.g. 12 or -2" /></label><label>Reason<textarea value={reason} onChange={(event) => { setReason(event.target.value); resetKey(); }} placeholder="Required for the audit trail" /></label><div className={resulting < row.reserved ? "inventory-result invalid" : "inventory-result"}><span>Resulting on hand</span><b>{resulting}</b></div>{resulting < row.reserved && <small className="danger-text">Cannot go below {row.reserved} reserved units.</small>}<button type="button" className="primary" disabled={busy || invalid} onClick={() => void submit()}>{busy ? <RefreshCw className="spin" /> : <Save />}{busy ? "Applying…" : "Apply adjustment"}</button></section>}
-    <InventoryCountsPanel key={row.variantId} row={row} canUpdate={canUpdate} onChanged={async () => { await onRefresh(); await loadMovements(); }} />
-    <section className="inventory-history"><div><h4>Movement history</h4><button type="button" aria-label="Refresh movement history" onClick={() => void loadMovements()}><RefreshCw /></button></div>{error && <p className="catalog-alert"><AlertTriangle />{error}</p>}{movements.items.length ? movements.items.map((movement) => <article key={movement.id}><i className={movement.quantity > 0 ? "positive" : "negative"}>{movement.quantity > 0 ? "+" : ""}{movement.quantity}</i><span><b>{movement.reason}</b><small>{formatDate(movement.createdAt)}{movement.referenceId ? ` · ${movement.referenceId}` : ""}</small></span></article>) : <p>No stock movements recorded yet.</p>}{movements.pagination.totalPages > 1 && <nav><button type="button" disabled={movementPage <= 1} onClick={() => setMovementPage((current) => current - 1)}><ChevronLeft /></button><span>{movementPage} / {movements.pagination.totalPages}</span><button type="button" disabled={movementPage >= movements.pagination.totalPages} onClick={() => setMovementPage((current) => current + 1)}><ChevronRight /></button></nav>}</section>
+  return <aside className="inventory-detail"><header><div><p className="portal-eyebrow">Selected SKU</p><h3>{row.product}</h3><span>{row.title} · {row.sku}</span></div><span className={row.lowStock ? "catalog-stock-badge low" : "catalog-stock-badge"}>{!tracked ? "Tracking off" : row.available === 0 ? "Out of stock" : row.lowStock ? "Low stock" : "In stock"}</span></header><div className="inventory-numbers"><span><small>On hand</small><b>{row.onHand}</b></span><span><small>Reserved</small><b>{row.reserved}</b></span><span><small>Available</small><b>{tracked ? row.available : "—"}</b></span></div>
+    <section className="inventory-adjust" aria-label="Inventory tracking">
+      <h4>Inventory tracking</h4>
+      <p>{tracked ? "The store records stock and reserves units at checkout." : "Online orders are allowed without recording or reserving units. Stock history remains available."}</p>
+      {canUpdate && (!trackingConfirmation ? <button type="button" className="secondary" disabled={busy || row.version === undefined} onClick={() => setTrackingConfirmation(true)}>{tracked ? "Disable tracking" : "Enable tracking"}</button> : <>
+        <p>{tracked ? "This SKU can be ordered online even with zero units on hand." : "Online orders will require available units. Record a physical count after enabling tracking."}</p>
+        <button type="button" className="primary" disabled={busy} onClick={() => void updateTracking()}>{busy ? "Saving…" : tracked ? "Confirm disabling tracking" : "Confirm enabling tracking"}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => setTrackingConfirmation(false)}>Cancel</button>
+      </>)}
+      {error && <p role="alert" className="catalog-alert"><AlertTriangle />{error}</p>}
+    </section>
+    {canUpdate && tracked && <section className="inventory-adjust"><h4>Adjust stock</h4><p>Use a positive number for received stock and a negative number for damage, loss or correction.</p><label>Adjustment<input type="number" step="1" value={quantity} onChange={(event) => { setQuantity(event.target.value); resetKey(); }} placeholder="e.g. 12 or -2" /></label><label>Reason<textarea value={reason} onChange={(event) => { setReason(event.target.value); resetKey(); }} placeholder="Required for the audit trail" /></label><div className={resulting < row.reserved ? "inventory-result invalid" : "inventory-result"}><span>Resulting on hand</span><b>{resulting}</b></div>{resulting < row.reserved && <small className="danger-text">Cannot go below {row.reserved} reserved units.</small>}<button type="button" className="primary" disabled={busy || invalid} onClick={() => void submit()}>{busy ? <RefreshCw className="spin" /> : <Save />}{busy ? "Applying…" : "Apply adjustment"}</button></section>}
+    <InventoryCountsPanel key={row.variantId} row={row} canUpdate={canUpdate && tracked} onChanged={async () => { await onRefresh(); await loadMovements(); }} />
+    <section className="inventory-history"><div><h4>Movement history</h4><button type="button" aria-label="Refresh movement history" onClick={() => void loadMovements()}><RefreshCw /></button></div>{movements.items.length ? movements.items.map((movement) => <article key={movement.id}><i className={movement.quantity > 0 ? "positive" : "negative"}>{movement.quantity > 0 ? "+" : ""}{movement.quantity}</i><span><b>{movement.reason}</b><small>{formatDate(movement.createdAt)}{movement.referenceId ? ` · ${movement.referenceId}` : ""}</small></span></article>) : <p>No stock movements recorded yet.</p>}{movements.pagination.totalPages > 1 && <nav><button type="button" disabled={movementPage <= 1} onClick={() => setMovementPage((current) => current - 1)}><ChevronLeft /></button><span>{movementPage} / {movements.pagination.totalPages}</span><button type="button" disabled={movementPage >= movements.pagination.totalPages} onClick={() => setMovementPage((current) => current + 1)}><ChevronRight /></button></nav>}</section>
   </aside>;
 }

@@ -5,6 +5,7 @@ import { commerceApi, type ApiSearchSuggestion } from "@/lib/commerce-api";
 import { priceIncludingTax } from "@/lib/catalog-price";
 import { money } from "@/data/commerce";
 import { clearSearchHistory, normalizedSearch, readSearchHistory, recordPopularSearch, storeSearchHistory, useCatalogSearchRules } from "@/lib/catalog-search";
+import { localCatalogPath, useActiveMarket } from "@/lib/local-markets";
 
 export function FloatingProductSearch({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState("");
@@ -13,6 +14,7 @@ export function FloatingProductSearch({ open, onClose }: { open: boolean; onClos
   const [error, setError] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const searchRules = useCatalogSearchRules();
+  const market = useActiveMarket();
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -38,14 +40,15 @@ export function FloatingProductSearch({ open, onClose }: { open: boolean; onClos
       return;
     }
     const controller = new AbortController();
+    setSuggestions([]);
+    setLoading(true);
+    setError("");
     const timer = window.setTimeout(() => {
-      setLoading(true);
-      setError("");
       commerceApi<ApiSearchSuggestion[]>(
-        `/api/v1/search/suggestions?q=${encodeURIComponent(value)}`,
+        localCatalogPath(`/api/v1/search/suggestions?q=${encodeURIComponent(value)}`),
         { signal: controller.signal },
       )
-        .then(setSuggestions)
+        .then(next => { if (!controller.signal.aborted) setSuggestions(next); })
         .catch((requestError: unknown) => {
           if (requestError instanceof DOMException && requestError.name === "AbortError") return;
           setSuggestions([]);
@@ -59,7 +62,7 @@ export function FloatingProductSearch({ open, onClose }: { open: boolean; onClos
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, query]);
+  }, [market?.country, open, query]);
 
   if (!open) return null;
   const targetFor = (value: string) => searchRules.redirects.find(rule => rule.term === normalizedSearch(value))?.path || `/shop?q=${encodeURIComponent(value)}`;

@@ -1,14 +1,16 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, GoogleAuthProvider, inMemoryPersistence, RecaptchaVerifier, setPersistence, signInWithPhoneNumber, signInWithPopup, signOut, type Auth, type User } from "firebase/auth";
+import { getAuth, GoogleAuthProvider, inMemoryPersistence, OAuthProvider, RecaptchaVerifier, setPersistence, signInWithPhoneNumber, signInWithPopup, signOut, type Auth, type User } from "firebase/auth";
 import { commerceApi } from "./commerce-api";
 
 let authPromise: Promise<Auth> | null = null;
 let preparedAuth: Auth | null = null;
 let googleAvailable = false;
+let appleAvailable = false;
 let providerRequest: Promise<AuthProviders> | null = null;
 
 export type AuthProviders = {
   google: { enabled: boolean };
+  apple?: { enabled: boolean };
   mobileOtp: { enabled: boolean; provider?: string; reason?: string | null };
   firebase: { enabled: boolean; apiKey: string; authDomain: string; projectId: string; appId?: string };
 };
@@ -18,12 +20,15 @@ export function loadAuthProviders(): Promise<AuthProviders> {
   return providerRequest;
 }
 
-export async function prepareFirebaseAuth(method: "google" | "mobile" = "google"): Promise<Auth> {
+export async function prepareFirebaseAuth(method: "google" | "mobile" | "apple" = "google"): Promise<Auth> {
   const providers = await loadAuthProviders();
   const { firebase } = providers;
   googleAvailable = providers.google?.enabled === true;
-  if ((method === "google" ? !googleAvailable : !providers.mobileOtp?.enabled) || !firebase?.enabled || !firebase.apiKey || !firebase.authDomain || !firebase.projectId)
-    throw new Error(method === "google" ? "Google sign-in is not available yet. Please try again later." : "Mobile sign-in is not available yet. Please try again later.");
+  appleAvailable = providers.apple?.enabled === true;
+  if (!(method === "google" ? googleAvailable : method === "apple" ? appleAvailable : providers.mobileOtp?.enabled) || !firebase?.enabled || !firebase.apiKey || !firebase.authDomain || !firebase.projectId) {
+    const label = method === "google" ? "Google" : method === "apple" ? "Apple" : "Mobile";
+    throw new Error(`${label} sign-in is not available yet. Please try again later.`);
+  }
   if (!authPromise) {
     authPromise = Promise.resolve().then(async () => {
         const existing = getApps().find((candidate) => candidate.name === "pikaanghana-commerce-auth");
@@ -40,6 +45,15 @@ export async function prepareFirebaseAuth(method: "google" | "mobile" = "google"
   if (auth.app.options.projectId !== firebase.projectId || auth.app.options.apiKey !== firebase.apiKey || auth.app.options.authDomain !== firebase.authDomain)
     throw new Error("Sign-in settings changed. Reload this page before signing in.");
   return auth;
+}
+
+export async function firebaseAppleCredential() {
+  if (!preparedAuth || !appleAvailable) throw new Error("Apple sign-in is still preparing. Please try again.");
+  const provider = new OAuthProvider("apple.com");
+  provider.addScope("email");
+  provider.addScope("name");
+  const result = await signInWithPopup(preparedAuth, provider);
+  return result.user.getIdToken(true);
 }
 
 export async function firebaseGoogleCredential() {

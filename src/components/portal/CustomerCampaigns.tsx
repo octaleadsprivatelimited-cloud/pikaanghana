@@ -36,7 +36,7 @@ export function CustomerCampaigns() {
     <h3>Campaign previews</h3>
     {error && <p role="alert">{error}</p>}
     <ul>{items.map(item => <li key={item.id}>
-      <button className="secondary" type="button" onClick={() => void open(item)} disabled={busy}>{item.subject}{item.viewed ? "" : " · New"}</button>
+      <button className="secondary" type="button" onClick={() => void open(item)} disabled={busy}>{item.subject} · {item.channel} preview{item.viewed ? "" : " · New"}</button>
     </li>)}</ul>
     {view && <article aria-label="Selected campaign">
       <h4>{view.subject}</h4><p style={{ whiteSpace: "pre-line" }}>{view.body}</p>

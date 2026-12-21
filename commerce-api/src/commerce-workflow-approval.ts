@@ -92,6 +92,9 @@ async function getProposal(db: PrismaClient, operation: ApprovalOperation, req: 
       return { target: id, revision: String(body.revision), kinds: body.action === "PAUSE" ? [] : ["CAMPAIGN"] };
     case "PAGE_PUBLICATION":
       return { target: id, revision: String(body.revision), kinds: ["publish", "schedule"].includes(body.action) ? ["CONTENT"] : [] };
+    case "TRANSLATION_PUBLICATION":
+      return { target: [req.params.kind, req.params.key, req.params.language].map(String).join("/"),
+        revision: String(body.revision), kinds: body.action === "publish" ? ["CONTENT"] : [] };
     case "THEME_PUBLICATION":
       return { target: "store theme", revision: String(body.revision), kinds: body.action === "publish" ? ["CONTENT"] : [] };
   }

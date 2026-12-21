@@ -44,6 +44,7 @@ export type StoredVariant = {
   unitCost?: number | null;
   lowStockAt?: number;
   inventoryVersion?: number;
+  inventoryTracked?: boolean;
 };
 export type StoredProduct = import("./product-presentation-contract.js").ProductPresentationFields & {
   id: string;
@@ -102,6 +103,7 @@ export type StoredShipment = {
   }>;
 };
 export type StoredPayment = {
+  id?: string;
   externalId?: string;
   clientToken?: string;
   provider?: string;
@@ -128,6 +130,7 @@ export type StoredOrder = {
     quantity: number;
     unitPrice: number;
     tax: number;
+    inventoryTracked?: boolean;
   }>;
   subtotal: number;
   tax: number;
@@ -485,7 +488,7 @@ export class CommerceStore {
     return order;
   }
   private orderInventoryLines(order: StoredOrder) {
-    return order.lines.map(({ variantId, quantity }) => ({ variantId, quantity }));
+    return order.lines.filter(line => line.inventoryTracked !== false);
   }
   reserveOrderInventory(order: StoredOrder) {
     if (order.inventoryState === "RESERVED" || order.inventoryState === "COMMITTED") return;
@@ -500,7 +503,7 @@ export class CommerceStore {
   commitOrderInventory(order: StoredOrder) {
     if (order.inventoryState !== "RESERVED") return;
     const totals = new Map<string, number>();
-    for (const line of order.lines)
+    for (const line of this.orderInventoryLines(order))
       totals.set(line.variantId, (totals.get(line.variantId) || 0) + line.quantity);
     const resolved = [...totals].map(([variantId, quantity]) => ({
       ...this.getVariant(variantId),
@@ -522,7 +525,7 @@ export class CommerceStore {
     }
     if (order.inventoryState !== "COMMITTED") return;
     const totals = new Map<string, number>();
-    for (const line of order.lines)
+    for (const line of this.orderInventoryLines(order))
       totals.set(line.variantId, (totals.get(line.variantId) || 0) + line.quantity);
     for (const [variantId, quantity] of totals)
       this.getVariant(variantId).variant.stock += quantity;
@@ -756,9 +759,9 @@ export class CommerceStore {
     }
     this.transitionOrder(order.id, next, actor, "REFUND");
   }
-  reserveMany(lines: Array<{ variantId: string; quantity: number }>) {
+  reserveMany(lines: Array<{ variantId: string; quantity: number; inventoryTracked?: boolean }>) {
     const totals = new Map<string, number>();
-    for (const line of lines)
+    for (const line of lines.filter(line => line.inventoryTracked !== false))
       totals.set(
         line.variantId,
         (totals.get(line.variantId) || 0) + line.quantity,
@@ -776,9 +779,9 @@ export class CommerceStore {
         );
     for (const { variant, quantity } of resolved) variant.reserved += quantity;
   }
-  releaseMany(lines: Array<{ variantId: string; quantity: number }>) {
+  releaseMany(lines: Array<{ variantId: string; quantity: number; inventoryTracked?: boolean }>) {
     const totals = new Map<string, number>();
-    for (const line of lines)
+    for (const line of lines.filter(line => line.inventoryTracked !== false))
       totals.set(
         line.variantId,
         (totals.get(line.variantId) || 0) + line.quantity,

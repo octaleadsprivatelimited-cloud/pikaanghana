@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import "./delivery-services.css";
 import { commerceApi } from "@/lib/commerce-api";
+import { useStorefrontConfig } from "@/lib/storefront-config";
+import { gramsPerUnit, millimetersPerUnit, type StoreLengthUnit } from "../../../commerce-api/src/locale-presentation";
 import {
   deliveryKinds, emptyDeliveryConfig, type ConfiguredDelivery, type DeliveryService, type DeliveryZone, type PackagePreset, type ShippingProfile,
 } from "../../../commerce-api/src/delivery-service-contract";
 
-type Props = { value?: ConfiguredDelivery; disabled?: boolean; onChange: (value: ConfiguredDelivery) => void };
+type Props = { value?: ConfiguredDelivery; disabled?: boolean; weightUnit?: "g" | "kg"; lengthUnit?: StoreLengthUnit; onChange: (value: ConfiguredDelivery) => void };
 const labels = ["Standard", "Express", "Same day", "Next day", "Local delivery", "Store pickup"];
 const serviceKinds = deliveryKinds.map((id, index) => ({ id, label: labels[index]! }));
 const packageKinds = [{ id: "BOX", label: "Box" }, { id: "MAILER", label: "Mailer" }, { id: "ENVELOPE", label: "Envelope" }];
@@ -89,7 +91,10 @@ const generatedId = (prefix: string, rows: { id: string }[]) => {
   return `${prefix}_${n}`;
 };
 
-export function DeliveryServiceSettings({ value = emptyDeliveryConfig, disabled, onChange }: Props) {
+export function DeliveryServiceSettings({ value = emptyDeliveryConfig, disabled, lengthUnit: lengthOverride, weightUnit: weightOverride, onChange }: Props) {
+  const config = useStorefrontConfig();
+  const lengthUnit = lengthOverride ?? config.lengthUnit ?? "mm", weightUnit = weightOverride ?? config.weightUnit ?? "g";
+  const weightFactor = gramsPerUnit(weightUnit), lengthFactor = millimetersPerUnit(lengthUnit);
   const set = <K extends keyof ConfiguredDelivery>(key: K, next: ConfiguredDelivery[K]) => onChange({ ...value, [key]: next });
   const replace = <K extends "zones" | "services" | "profiles" | "packages">(key: K, index: number, next: ConfiguredDelivery[K][number] | null) =>
     set(key, value[key].flatMap((item, position) => position === index ? next ? [next] : [] : [item]) as ConfiguredDelivery[K]);
@@ -116,10 +121,10 @@ export function DeliveryServiceSettings({ value = emptyDeliveryConfig, disabled,
           return <section key={index}><h4>{item.label}</h4><div className="form-row">
             <Text name="Package name" value={item.label} change={label => save({ label })} />
             <Select name="Type" value={item.type} items={packageKinds} change={type => save({ type: type as PackagePreset["type"] })} />
-            <NumberField name="Empty package weight (g)" value={item.weightGrams} change={weightGrams => save({ weightGrams })} />
-            <NumberField name="Length (mm)" value={item.lengthMm} max={3000} change={lengthMm => save({ lengthMm })} />
-            <NumberField name="Width (mm)" value={item.widthMm} max={3000} change={widthMm => save({ widthMm })} />
-            <NumberField name="Height (mm)" value={item.heightMm} max={3000} change={heightMm => save({ heightMm })} />
+            <NumberField name={`Empty package weight (${weightUnit})`} value={item.weightGrams / weightFactor} max={100000 / weightFactor} step={1 / weightFactor} change={weight => save({ weightGrams: Math.round(weight * weightFactor) })} />
+            <NumberField name={`Length (${lengthUnit})`} value={item.lengthMm / lengthFactor} max={3000 / lengthFactor} step={1 / lengthFactor} change={length => save({ lengthMm: Math.round(length * lengthFactor) })} />
+            <NumberField name={`Width (${lengthUnit})`} value={item.widthMm / lengthFactor} max={3000 / lengthFactor} step={1 / lengthFactor} change={width => save({ widthMm: Math.round(width * lengthFactor) })} />
+            <NumberField name={`Height (${lengthUnit})`} value={item.heightMm / lengthFactor} max={3000 / lengthFactor} step={1 / lengthFactor} change={height => save({ heightMm: Math.round(height * lengthFactor) })} />
           </div><Remove label="package" remove={() => replace("packages", index, null)} /></section>;
         })}
       </Group>

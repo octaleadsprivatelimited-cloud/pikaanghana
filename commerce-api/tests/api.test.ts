@@ -1276,7 +1276,7 @@ describe("commerce API", () => {
       method: "POST",
       headers: {
         "x-event-id": "evt_payment_wrong_amount",
-        "x-webhook-signature": mismatchedSignature,
+        "x-razorpay-signature": mismatchedSignature,
       },
       body: mismatchedBody,
     });
@@ -1291,7 +1291,7 @@ describe("commerce API", () => {
       method: "POST",
       headers: {
         "x-event-id": "evt_payment_captured_1",
-        "x-webhook-signature": signature,
+        "x-razorpay-signature": signature,
       },
       body: webhookBody,
     });
@@ -1301,7 +1301,7 @@ describe("commerce API", () => {
       headers: {
         // Unsigned headers cannot be used to bypass replay protection.
         "x-event-id": "attacker_changed_event_id",
-        "x-webhook-signature": signature,
+        "x-razorpay-signature": signature,
       },
       body: webhookBody,
     });
@@ -1791,7 +1791,7 @@ describe("commerce API", () => {
     expect(tested.body.data.test.outcome).toBe("CONNECTED");
     expect(tested.body.data.connected).toBe(true);
 
-    const unsupported = await request("/api/v1/admin/integrations", {
+    const delhivery = await request("/api/v1/admin/integrations", {
       method: "PUT",
       headers: { authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
@@ -1800,15 +1800,15 @@ describe("commerce API", () => {
         enabled: true,
         priority: 3,
         environment: "TEST",
-        credentials: { token: "delhivery-token" },
         publicConfig: { pickupPostcode: "500001" },
       }),
     });
-    expect(unsupported.status).toBe(422);
-    expect(unsupported.body.error.code).toBe(
-      "INTEGRATION_PROVIDER_UNAVAILABLE",
-    );
-    const storedUnsupported = await request("/api/v1/admin/integrations", {
+    expect(delhivery.status).toBe(200);
+    expect(delhivery.body.data).toMatchObject({
+      provider: "delhivery", status: "LOCAL_PREVIEW_READY", connected: false, credentialFields: [],
+      capabilities: { localPreview: true, liveOperations: false, testConnection: false },
+    });
+    const rejectedCredential = await request("/api/v1/admin/integrations", {
       method: "PUT",
       headers: { authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
@@ -1821,9 +1821,11 @@ describe("commerce API", () => {
         publicConfig: { pickupPostcode: "500001" },
       }),
     });
-    expect(storedUnsupported.status).toBe(200);
+    expect(rejectedCredential.status).toBe(400);
+    expect(rejectedCredential.body.error.code).toBe("INTEGRATION_CREDENTIAL_FIELD_INVALID");
+    expect(JSON.stringify(rejectedCredential.body)).not.toContain("delhivery-token");
     const unsupportedTest = await request(
-      `/api/v1/admin/integrations/${encodeURIComponent(storedUnsupported.body.data.id)}/test`,
+      `/api/v1/admin/integrations/${encodeURIComponent(delhivery.body.data.id)}/test`,
       {
         method: "POST",
         headers: { authorization: `Bearer ${adminToken}` },

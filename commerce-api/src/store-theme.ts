@@ -8,9 +8,14 @@ import { validate } from "./validate.js";
 import { convertProductImage, productImageUpload } from "./image-upload.js";
 import type { MediaStorage } from "./media-storage.js";
 import { blankStoreTheme, parseThemeHtml, type StoreTheme, type StoreThemeWorkspace, type ThemeMedia, type ThemeReview } from "./store-theme-contract.js";
+import { contentHistoryQuery, restoreContentVersion } from "./content-layout-schema.js";
+import { parseThemeCode } from "./theme-code-contract.js";
+import { sendThemeScriptPreview } from "./theme-script-preview.js";
+import { themeScriptPreviewPath } from "./theme-script-preview-contract.js";
 
 const themeKey = "store-theme:v1";
 const mediaPrefix = "store-theme-media:";
+const localTemplatePrefix = "store-theme-template:";
 const adminThemePath = "/api/v1/admin/content/theme";
 const clean = (max: number) => z.string().trim().max(max);
 const internalHref = clean(350).refine(href =>
@@ -52,6 +57,8 @@ export const storeThemeSchema = z.object({
   }).strict()).max(6),
   sections: z.array(section).max(20).refine(items => new Set(items.map(item => item.id)).size === items.length, "Section identifiers must be distinct."),
   replaceDefaultHome: z.boolean(),
+  code: z.object({ css: z.string().max(3000), behavior: z.string().max(200) }).strict()
+    .refine(value => Boolean(parseThemeCode(value)), "Use supported theme CSS and valid behavior settings.").optional(),
   design: z.object({
     headings: z.enum(["default", "serif", "sans"]), body: z.enum(["default", "sans", "system"]),
     buttons: z.enum(["default", "square", "round"]), density: z.enum(["default", "compact", "spacious"]),
@@ -63,8 +70,17 @@ export const storeThemeSchema = z.object({
 const revision = z.number().int().nonnegative();
 const writeSchema = z.object({ revision, theme: storeThemeSchema }).strict();
 const publicationSchema = z.object({ revision, action: z.enum(["publish", "reset"]) }).strict();
+const templateName = z.string().trim().min(2).max(80).refine(value => !/[\p{Cc}]/u.test(value));
+const templateCopy = z.object({ revision, title: templateName }).strict();
+const installTemplate = z.object({ revision, id: z.uuid() }).strict();
 const blankWorkspace: StoreThemeWorkspace = { revision: 0, draft: blankStoreTheme, published: null, publishedAt: null };
 const themeConflict = () => new AppError(409, "THEME_CHANGED", "This theme changed. Reload it before saving additional edits.");
+
+async function saveThemeVersion(tx: Prisma.TransactionClient, themeKey: string, value: StoreThemeWorkspace, action: string) {
+  await tx.storeThemeVersion.upsert({ where: { themeKey_revision: { themeKey, revision: value.revision } }, update: {},
+    create: { themeKey, revision: value.revision, action, draft: storeThemeSchema.parse(value.draft), published: value.published ? storeThemeSchema.parse(value.published) : Prisma.DbNull },
+  });
+}
 
 export class StoreThemeRepository {
   private memory = blankWorkspace;
@@ -77,11 +93,56 @@ export class StoreThemeRepository {
     return row ? row.value as unknown as StoreThemeWorkspace : blankWorkspace;
   }
 
-  async update(expected: number, actor: string, action: "draft" | "publish" | "reset", theme?: StoreTheme): Promise<StoreThemeWorkspace> {
+  async versions(page: number) {
+    if (!this.db) return { versions: [], page, totalPages: 1 };
+    const where = { themeKey: this.settingKey }, take = 20;
+    const [rows, count] = await this.db.$transaction([
+      this.db.storeThemeVersion.findMany({ where, orderBy: { revision: "desc" }, skip: (page - 1) * take, take }),
+      this.db.storeThemeVersion.count({ where }),
+    ]);
+    return { versions: rows.map(row => ({ revision: row.revision, action: row.action, createdAt: row.createdAt, wasPublished: row.published !== null })),
+      page, totalPages: Math.max(1, Math.ceil(count / take)) };
+  }
+
+  async restore(expected: number, sourceRevision: number, copy: "draft" | "published", actor: string) {
+    const source = await this.db?.storeThemeVersion.findUnique({ where: { themeKey_revision: { themeKey: this.settingKey, revision: sourceRevision } } });
+    const theme = source && (copy === "published" ? source.published : source.draft);
+    if (!theme) throw new AppError(404, "THEME_VERSION_NOT_FOUND", "This theme version is unavailable.");
+    return this.update(expected, actor, "restore_draft", storeThemeSchema.parse(theme));
+  }
+
+  async templates() {
+    const rows = await this.db!.setting.findMany({ where: { key: { startsWith: localTemplatePrefix } }, orderBy: [{ updatedAt: "desc" }, { key: "asc" }], take: 50 });
+    return rows.map(row => ({ id: row.key.slice(localTemplatePrefix.length), title: z.object({ title: templateName }).parse(row.value).title, savedAt: row.updatedAt }));
+  }
+
+  async duplicate(expected: number, title: string, actor: string) {
+    return this.db!.$transaction(async tx => {
+      await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${this.settingKey} FOR UPDATE`;
+      const current = await tx.setting.findUnique({ where: { key: this.settingKey }, select: { value: true } });
+      const workspace = current?.value as StoreThemeWorkspace | undefined;
+      if (!workspace || workspace.revision !== expected) throw themeConflict();
+      if (await tx.setting.count({ where: { key: { startsWith: localTemplatePrefix } } }) >= 50)
+        throw new AppError(409, "THEME_TEMPLATE_LIMIT", "This workspace already contains fifty saved theme templates.");
+      const id = randomUUID();
+      const saved = await tx.setting.create({ data: { key: localTemplatePrefix + id, value: { title, theme: storeThemeSchema.parse(workspace.draft) } } });
+      await tx.auditLog.create({ data: { action: "store_theme.template_duplicated", resource: "store_theme", resourceId: id, userId: actor, after: { revision: expected } } });
+      return { id, title, savedAt: saved.updatedAt };
+    });
+  }
+
+  async install(expected: number, id: string, actor: string) {
+    const row = await this.db!.setting.findUnique({ where: { key: localTemplatePrefix + id }, select: { value: true } });
+    if (!row) throw new AppError(404, "THEME_TEMPLATE_NOT_FOUND", "This theme template is unavailable.");
+    const template = z.object({ title: templateName, theme: storeThemeSchema }).parse(row.value);
+    return this.update(expected, actor, "install_draft", template.theme);
+  }
+
+  async update(expected: number, actor: string, action: "draft" | "publish" | "reset" | "restore_draft" | "install_draft", theme?: StoreTheme): Promise<StoreThemeWorkspace> {
     const change = (previous: StoreThemeWorkspace): StoreThemeWorkspace => {
       if (previous.revision !== expected) throw themeConflict();
       const next = { ...previous, revision: previous.revision + 1 };
-      if (action === "draft" && theme) next.draft = theme;
+      if ((action === "draft" || action === "restore_draft" || action === "install_draft") && theme) next.draft = theme;
       if (action === "publish") {
         next.published = previous.draft;
         next.publishedAt = new Date().toISOString();
@@ -95,8 +156,11 @@ export class StoreThemeRepository {
         VALUES (${this.settingKey}, ${JSON.stringify(blankWorkspace)}, false, NOW(3))`;
       await tx.$queryRaw`SELECT \`key\` FROM \`Setting\` WHERE \`key\` = ${this.settingKey} FOR UPDATE`;
       const previous = await tx.setting.findUniqueOrThrow({ where: { key: this.settingKey }, select: { value: true } });
-      const next = change(previous.value as unknown as StoreThemeWorkspace);
+      const snapshot = previous.value as unknown as StoreThemeWorkspace;
+      const next = change(snapshot);
       await tx.setting.update({ where: { key: this.settingKey }, data: { value: next as unknown as Prisma.InputJsonValue } });
+      await saveThemeVersion(tx, this.settingKey, snapshot, "checkpoint");
+      await saveThemeVersion(tx, this.settingKey, next, action);
       await tx.auditLog.create({ data: {
         action: `store_theme.${action}`, resource: "store_theme", resourceId: this.settingKey, userId: actor,
         before: { revision: expected }, after: { revision: next.revision },
@@ -142,13 +206,14 @@ export async function readThemeReviews(db: PrismaClient, publicProductIds: strin
   }));
 }
 
-export function registerStoreTheme(app: express.Express, { auth, ok, db, mediaStorage, readVisibleProducts, approvePublication }: {
+export function registerStoreTheme(app: express.Express, { auth, ok, db, mediaStorage, readVisibleProducts, approvePublication, localAccess }: {
   auth: express.RequestHandler;
   ok: (res: express.Response, value: unknown, message?: string, status?: number) => express.Response;
   db?: PrismaClient;
   mediaStorage: MediaStorage;
   readVisibleProducts?: () => Promise<Array<{ id: string; slug: string }>>;
   approvePublication?: express.RequestHandler;
+  localAccess?: (req: express.Request) => boolean;
 }) {
   const repository = new StoreThemeRepository(db);
   const readStoreTheme = async () => (await repository.read()).published;
@@ -164,9 +229,30 @@ export function registerStoreTheme(app: express.Express, { auth, ok, db, mediaSt
   });
   const read = authorize("content:read");
   const edit = authorize("content:read", "content:update");
+  const requireHistory: express.RequestHandler = (req, _res, next) => {
+    if (!db || !localAccess?.(req)) throw new AppError(404, "THEME_VERSION_NOT_FOUND", "Theme versions are unavailable.");
+    next();
+  };
+  app.get(themeScriptPreviewPath, requireHistory, (_req, res) => sendThemeScriptPreview(res));
+  app.get("/api/v1/admin/content/theme/versions", auth, read, requireHistory, validate(contentHistoryQuery, "query"), async (req, res) =>
+    ok(res, await repository.versions(Number(req.query.page))));
+  app.post("/api/v1/admin/content/theme/restore", auth, edit, requireHistory, validate(restoreContentVersion), async (req, res) => {
+    const { revision: expected, sourceRevision, copy } = restoreContentVersion.parse(req.body);
+    return ok(res, await repository.restore(expected, sourceRevision, copy, req.principal!.sub), "Theme version copied to the draft.");
+  });
+  app.get("/api/v1/admin/content/theme/templates", auth, read, requireHistory, async (_req, res) => ok(res, await repository.templates()));
+  app.post("/api/v1/admin/content/theme/templates", auth, edit, requireHistory, validate(templateCopy), async (req, res) => {
+    const { revision: expected, title } = templateCopy.parse(req.body);
+    return ok(res, await repository.duplicate(expected, title, req.principal!.sub), "Theme template duplicated.", 201);
+  });
+  app.post("/api/v1/admin/content/theme/install", auth, edit, requireHistory, validate(installTemplate), async (req, res) => {
+    const { revision: expected, id } = installTemplate.parse(req.body);
+    return ok(res, await repository.install(expected, id, req.principal!.sub), "Template installed as a draft.");
+  });
   app.get(adminThemePath, auth, read, async (_req, res) => ok(res, await repository.read()));
   app.put(adminThemePath, auth, edit, validate(writeSchema), async (req, res) => {
     const { revision: expected, theme } = req.body as z.infer<typeof writeSchema>;
+    if (theme.code && !localAccess?.(req)) throw new AppError(404, "THEME_CODE_UNAVAILABLE", "Theme code is available in the local editor.");
     return ok(res, await repository.update(expected, req.principal!.sub, "draft", theme), "Theme draft saved");
   });
   app.patch(`${adminThemePath}/publication`, auth, authorize("content:read", "content:publish"), validate(publicationSchema), ...(approvePublication ? [approvePublication] : []), async (req, res) => {

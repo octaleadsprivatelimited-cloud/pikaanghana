@@ -58,12 +58,12 @@ export async function moveWishlistToCart(db: PrismaClient, userId: string, produ
     const wanted = await tx.wishlistItem.deleteMany({ where: { userId, productId } });
     if (!wanted.count) throw new AppError(409, "WISHLIST_ITEM_CHANGED", "This product is no longer on your wishlist.");
     const variant = await tx.productVariant.findFirst({ where: { id, active: true, productId, product: storefrontProductWhere() },
-      select: { inventory: { select: { onHand: true, reserved: true } } },
+      select: { inventory: { select: { onHand: true, reserved: true, tracked: true } } },
     });
     const key = { cartId_variantId: { cartId, variantId: id } };
     const previous = await tx.cartItem.findUnique({ where: key, select: { quantity: true } });
     const quantity = (previous?.quantity ?? 0) + 1;
-    if (!variant?.inventory || quantity > 20 || quantity > variant.inventory.onHand - variant.inventory.reserved)
+    if (!variant?.inventory || quantity > 20 || variant.inventory.tracked && quantity > variant.inventory.onHand - variant.inventory.reserved)
       throw new AppError(409, "CART_OPTION_UNAVAILABLE", "That option is unavailable in the requested quantity.");
     await tx.cartItem.upsert({ where: key, create: { cartId, variantId: id, quantity }, update: { quantity } });
     return { productId, variantId: id, quantity };
@@ -96,14 +96,14 @@ export async function changeCartLine(db: PrismaClient, key: string, input: z.inf
     if (input.action === "replace" && destination === input.variantId) return;
     const source = await tx.productVariant.findUnique({ where: { id: input.variantId }, select: { productId: true } });
     const target = source && await tx.productVariant.findFirst({ where: { id: destination, active: true, productId: source.productId, product: storefrontProductWhere() },
-      select: { inventory: { select: { onHand: true, reserved: true } } } });
+      select: { inventory: { select: { onHand: true, reserved: true, tracked: true } } } });
     const saved = input.action === "restore" ? await tx.savedCartItem.findUnique({ where: savedKey }) : null;
     const quantity = input.action === "replace" ? input.quantity : saved?.quantity;
     if (!quantity) throw staleLine();
     const targetKey = { cartId_variantId: { cartId, variantId: destination } };
     const existing = await tx.cartItem.findUnique({ where: targetKey, select: { quantity: true } });
     const combined = quantity + (existing?.quantity ?? 0);
-    if (!target?.inventory || combined > 20 || combined > target.inventory.onHand - target.inventory.reserved)
+    if (!target?.inventory || combined > 20 || target.inventory.tracked && combined > target.inventory.onHand - target.inventory.reserved)
       throw new AppError(409, "CART_OPTION_UNAVAILABLE", "That option is unavailable in the requested quantity.");
     if (input.action === "replace") {
       const removed = await tx.cartItem.deleteMany({ where: { ...savedKey.cartId_variantId, quantity } });

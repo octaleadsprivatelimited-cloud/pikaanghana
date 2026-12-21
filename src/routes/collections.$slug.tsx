@@ -5,6 +5,7 @@ import { loadPublishedCollection } from "@/lib/collection-loader";
 import { loadCatalog } from "@/lib/product-loader";
 import { pageSeo } from "@/lib/seo";
 import { productRouteKey } from "@/lib/product-url";
+import { useStorefrontTranslation } from "@/lib/storefront-language";
 import { priceIncludingTax } from "@/lib/catalog-price";
 import { money, type Product } from "@/data/commerce";
 import "@/components/store/managed-collections.css";
@@ -24,10 +25,11 @@ export const Route = createFileRoute("/collections/$slug")({
 
 function CollectionPage() {
   const { collection, products } = Route.useLoaderData();
+  const translation = useStorefrontTranslation("COLLECTION", collection.slug);
   return <StorePage><main className="managed-collection-page">
     <Link to="/collections">All collections</Link>
-    <header><h1>{collection.title}</h1>
-      {collection.description && <p>{collection.description}</p>}
+    <header><h1 lang={translation.lang}>{translation.copy?.title || collection.title}</h1>
+      {(translation.copy?.description || collection.description) && <p lang={translation.lang}>{translation.copy?.description || collection.description}</p>}
       {collection.imageUrl && <img src={collection.imageUrl} alt={collection.imageAlt} />}
     </header>
     {products.length ? <CollectionProducts products={products} key={collection.slug} /> : <p>No products are currently available in this collection. <Link to="/shop">Shop all</Link></p>}

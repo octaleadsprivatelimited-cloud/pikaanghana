@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { commerceApi, commerceDownload } from "@/lib/commerce-api";
+import { AdminCatalogJobs, queueCatalogJob } from "./AdminCatalogJobs";
 import "./admin-catalog-csv.css";
 
 type Preview = {
@@ -11,9 +12,10 @@ type Preview = {
   previewToken: string | null;
 };
 
-export function AdminCatalogCsv({ filters, canImport, onImported }: {
+export function AdminCatalogCsv({ filters, canImport, onImported, canQueue = false }: {
   filters: { search: string; status: string; category: string };
   canImport: boolean;
+  canQueue?: boolean;
   onImported: () => void;
 }) {
   const titleId = useId();
@@ -22,6 +24,7 @@ export function AdminCatalogCsv({ filters, canImport, onImported }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [reloadJobs, setReloadJobs] = useState(0);
 
   async function download(template: boolean) {
     setBusy(true); setError(""); setMessage("");
@@ -69,11 +72,26 @@ export function AdminCatalogCsv({ filters, canImport, onImported }: {
     } finally { setBusy(false); }
   }
 
+  async function queue(backgroundImport: boolean) {
+    if (busy) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      if (backgroundImport) {
+        if (!review?.result.previewToken) return;
+        await queueCatalogJob({ kind: "IMPORT", input: { csv: review.csv, previewToken: review.result.previewToken } });
+        setReview(null);
+      } else await queueCatalogJob({ kind: "EXPORT", input: filters });
+      setReloadJobs(value => value + 1); setMessage("Catalog job queued.");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "The catalog job could not be queued."); }
+    finally { setBusy(false); }
+  }
+
   return <section className="panel catalog-csv" aria-labelledby={titleId} aria-busy={busy}>
     <div className="panel-head"><div><h2 id={titleId}>Catalog CSV</h2><p>Export the filtered catalog, including every matching product page.</p></div></div>
     <div className="catalog-csv-content">
       <div className="catalog-csv-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => void download(false)}><Download /> Export filtered products</button>
+        {canQueue && <button type="button" className="secondary" disabled={busy} onClick={() => void queue(false)}>Export in background</button>}
         {canImport && <button type="button" className="secondary" disabled={busy} onClick={() => void download(true)}><FileSpreadsheet /> Download blank template</button>}
       </div>
       {canImport && <>
@@ -86,6 +104,7 @@ export function AdminCatalogCsv({ filters, canImport, onImported }: {
       {busy && <p role="status">Working on the catalog CSV…</p>}
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
+      {canQueue && <AdminCatalogJobs reload={reloadJobs} onImported={onImported} />}
       {review && <>
         <p role="status">{review.result.rows} variant rows reviewed. {review.result.issueCount ? `${review.result.issueCount} issues to fix before importing.` : "Ready to import."}</p>
         {review.result.issues.length > 0 && <ul className="catalog-csv-preview" aria-label="CSV validation issues">
@@ -95,6 +114,7 @@ export function AdminCatalogCsv({ filters, canImport, onImported }: {
           {review.result.review.map(product => <li key={product.handle}>{product.action === "CREATE" ? "Create draft" : "Update"} {product.name} ({product.handle}) · {product.newVariants} new, {product.updatedVariants} existing variants</li>)}
         </ul>}
         {review.result.previewToken && <button type="button" className="primary" disabled={busy} onClick={() => void apply()}>Import products</button>}
+        {review.result.previewToken && canQueue && <button type="button" className="secondary" disabled={busy} onClick={() => void queue(true)}>Import in background</button>}
       </>}
     </div>
   </section>;

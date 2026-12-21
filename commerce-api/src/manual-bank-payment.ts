@@ -41,6 +41,9 @@ export async function recordManualPayment(db: PrismaClient, orderId: string, inp
     if (current.receipt?.reference === input.bankReference) return current;
     if (current.receipt || current.status !== "PAYMENT_PENDING")
       throw new AppError(409, "MANUAL_BANK_ORDER_NOT_PENDING", "The order is no longer awaiting bank payment.");
+    const trade = await tx.tradePurchase.findUnique({ where: { orderId }, select: { dueDate: true } });
+    if (trade && dateInIndia(new Date()) > trade.dueDate.toISOString().slice(0, 10))
+      throw new AppError(409, "TRADE_PAYMENT_EXPIRED", "This wholesale order passed its payment due date. Review any late bank credit separately.");
     const [match] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM \`BankFeedTransaction\` WHERE reference = ${input.bankReference} FOR UPDATE`;
     const bank = match && await tx.bankFeedTransaction.findUnique({ where: { id: match.id }, include: { match: true, manualReceipt: true } });
     if (!bank || bank.reference !== input.bankReference || bank.currency !== "INR" || bank.amountMinor <= 0n || bank.amountMinor !== BigInt(order!.total.mul(100).toFixed(0))
@@ -51,8 +54,8 @@ export async function recordManualPayment(db: PrismaClient, orderId: string, inp
     const payment = await tx.payment.findFirst({ where: { orderId, provider: "manual_bank", status: "CREATED" }, select: { id: true, amount: true } });
     if (!payment || !payment.amount.eq(order!.total))
       throw new AppError(409, "MANUAL_BANK_PAYMENT_CHANGED", "The pending payment does not match the order total.");
-    const items = await tx.orderItem.groupBy({ where: { orderId }, by: ["variantId"], _sum: { quantity: true }, orderBy: { variantId: "asc" } });
-    if (!items.length) throw new AppError(409, "MANUAL_BANK_ORDER_EMPTY", "The order no longer contains items.");
+    if (!await tx.orderItem.count({ where: { orderId } })) throw new AppError(409, "MANUAL_BANK_ORDER_EMPTY", "The order no longer contains items.");
+    const items = await tx.orderItem.groupBy({ where: { orderId, inventoryTracked: true }, by: ["variantId"], _sum: { quantity: true }, orderBy: { variantId: "asc" } });
     for (const item of items) {
       const quantity = item._sum.quantity!;
       const changed = await tx.$executeRaw`UPDATE \`Inventory\` SET onHand = onHand - ${quantity}, reserved = reserved - ${quantity}, version = version + 1

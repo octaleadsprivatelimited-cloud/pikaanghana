@@ -5,6 +5,11 @@ import { commerceApi } from "@/lib/commerce-api";
 import type { ContentPageCopy } from "@/lib/content-page";
 import { AdminStoreTheme } from "./AdminStoreTheme";
 import { storeHelpCopy } from "@/lib/store-help-copy";
+import { AdminBlogComments } from "./AdminBlogComments";
+import { AdminBuyButtons } from "./AdminBuyButtons";
+import { AdminTranslations } from "./AdminTranslations";
+import { AdminContentHistory } from "./AdminContentHistory";
+import { ContentLayoutEditor } from "./ContentLayoutEditor";
 
 const pagesPath = "/api/v1/admin/content/pages";
 const blankCopy: ContentPageCopy = { title: "", body: "", seoTitle: "", seoDescription: "" };
@@ -30,6 +35,7 @@ export function AdminContentWorkspace({ canEdit, canPublish }: { canEdit: boolea
   const [copy, setCopy] = useState(blankCopy);
   const [saved, setSaved] = useState<SavedPage>();
   const [editOpen, setEditOpen] = useState(false);
+  const [editorInstance, setEditorInstance] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -54,6 +60,7 @@ export function AdminContentWorkspace({ canEdit, canPublish }: { canEdit: boolea
     setCopy(page?.content ?? blankCopy);
     setScheduledAt("");
     setArchiveOpen(false);
+    setEditorInstance(value => value + 1);
     setEditOpen(true);
   }
 
@@ -145,9 +152,12 @@ export function AdminContentWorkspace({ canEdit, canPublish }: { canEdit: boolea
             <label>Page content <textarea required rows={9} maxLength={20000} value={copy.body} onChange={event => changeCopy("body", event.target.value)} /><small>Use a blank line between paragraphs.</small></label>
             <label>Search title <input maxLength={150} value={copy.seoTitle} onChange={event => changeCopy("seoTitle", event.target.value)} /></label>
             <label>Search description <textarea maxLength={300} value={copy.seoDescription} onChange={event => changeCopy("seoDescription", event.target.value)} /></label>
+            <ContentLayoutEditor key={editorInstance} value={copy} onChange={fields => setCopy(previous => ({ ...previous, ...fields }))} />
             {canEdit && <button className="primary" disabled={!dirty}>Save draft</button>}
           </fieldset>
         </form>
+        {saved && <AdminContentHistory<SavedPage> key={saved.slug} path={`${pagesPath}/${encodeURIComponent(saved.slug)}`} revision={saved.revision}
+          canEdit={canEdit} disabled={busy} dirty={dirty} restore={page => { openEditor(page); setRefresh(value => value + 1); setNotice("Version copied to the draft"); }} />}
         {saved && canPublish && <fieldset className="campaign-form" disabled={busy || dirty}>
           <legend>Publication</legend>
           {saved.scheduledAt && <p>Scheduled for <time dateTime={saved.scheduledAt}>{new Date(saved.scheduledAt).toLocaleString()}</time>.</p>}
@@ -168,6 +178,9 @@ export function AdminContentWorkspace({ canEdit, canPublish }: { canEdit: boolea
         </fieldset>}
       </section>}
     </div>
+    <AdminBlogComments canPublish={canPublish} />
+    <AdminBuyButtons canEdit={canEdit} />
+    <AdminTranslations canEdit={canEdit} canPublish={canPublish} />
     <AdminStoreTheme canEdit={canEdit} canPublish={canPublish} />
   </section>;
 }

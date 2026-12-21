@@ -9,6 +9,11 @@ import { blankStoreTheme, type StoreTheme, type StoreThemeWorkspace, type ThemeB
 import type { PublishedCollection } from "../../../commerce-api/src/managed-collection-contract";
 import { ThemeMenuLinks } from "@/components/store/ThemeNavigation";
 import { StoreThemeHomeSections } from "@/components/store/ThemeHomeContent";
+import { AdminContentHistory } from "./AdminContentHistory";
+import { AdminThemeTemplates } from "./AdminThemeTemplates";
+import { ThemeCodeEditor } from "./ThemeCodeEditor";
+import { parseThemeCode } from "../../../commerce-api/src/theme-code-contract";
+import { localJournalAvailable } from "@/lib/content-page";
 
 const blankLink = (): ThemeLink => ({ label: "", href: "/" });
 const blankGroup = (): ThemeLinkGroup => ({ title: "", links: [blankLink()] });
@@ -98,6 +103,7 @@ export function AdminStoreTheme({ canEdit, canPublish }: { canEdit: boolean; can
   const [device, setDevice] = useState<"desktop" | "mobile" | "">("");
   const [previewSlide, setPreviewSlide] = useState(0);
   const [pageRefresh, setPageRefresh] = useState(0);
+  const [localEditor, setLocalEditor] = useState(false);
   const [upload, setUpload] = useState<File>();
   const [alt, setAlt] = useState("");
   const [collections, setCollections] = useState<PublishedCollection[]>([]);
@@ -105,6 +111,8 @@ export function AdminStoreTheme({ canEdit, canPublish }: { canEdit: boolean; can
   const config = useStorefrontConfig();
   const mediaOptions = useId();
   const dirty = Boolean(workspace && JSON.stringify(form) !== JSON.stringify(workspace.draft));
+  const validCode = !form.code || Boolean(parseThemeCode(form.code));
+  useEffect(() => { setLocalEditor(localJournalAvailable()); }, []);
   function applyWorkspace(next: StoreThemeWorkspace) {
     setWorkspace(next);
     setForm(next.draft);
@@ -134,7 +142,7 @@ export function AdminStoreTheme({ canEdit, canPublish }: { canEdit: boolean; can
   const patch = (value: Partial<StoreTheme>) => setForm(previous => ({ ...previous, ...value }));
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!workspace || !dirty || busy || !canEdit) return;
+    if (!workspace || !dirty || busy || !canEdit || !validCode) return;
     setBusy(true); setError(""); setFeedback("");
     try {
       applyWorkspace(await commerceApi<StoreThemeWorkspace>(themeAdminPath, { method: "PUT", body: JSON.stringify({ revision: workspace.revision, theme: form }) }));
@@ -207,6 +215,9 @@ export function AdminStoreTheme({ canEdit, canPublish }: { canEdit: boolean; can
         </div>}
         <datalist id={mediaOptions}>{library?.items.map(image => <option key={image.id} value={image.url}>{image.alt}</option>)}</datalist>
       </details>
+      {workspace && <AdminThemeTemplates workspace={workspace} draft={form} canEdit={canEdit} disabled={busy} dirty={dirty} setDraft={setForm} install={applyWorkspace} />}
+      {workspace && <AdminContentHistory<StoreThemeWorkspace> path={themeAdminPath} revision={workspace.revision} canEdit={canEdit} disabled={busy} dirty={dirty}
+        restore={next => { applyWorkspace(next); setFeedback("Theme version copied to the draft."); }} />}
       {workspace && <form className="theme-admin-workspace" onSubmit={save}>
         <fieldset className="theme-editor-fieldset" disabled={!canEdit || busy}>
           <legend>Theme draft</legend>
@@ -274,7 +285,8 @@ export function AdminStoreTheme({ canEdit, canPublish }: { canEdit: boolean; can
               <label>Page color <input maxLength={7} value={form.design.background} placeholder="#f4f0e8" onChange={event => patch({ design: { ...form.design, background: event.target.value } })} /></label>
             </div>
           </details>
-          {canEdit && <button className="primary" disabled={!dirty}>Save theme draft</button>}
+          {localEditor && <ThemeCodeEditor value={form.code} onChange={code => patch({ code })} />}
+          {canEdit && <button className="primary" disabled={!dirty || !validCode}>Save theme draft</button>}
         </fieldset>
       </form>}
       {workspace && <div className="theme-editor-buttons">

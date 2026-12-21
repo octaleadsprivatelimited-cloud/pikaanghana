@@ -50,7 +50,8 @@ async function importTransaction(db: PrismaClient, row: BankPayout) {
 
 const transactionSelection = { id: true, reference: true, bookedDate: true, amountMinor: true, currency: true } as const;
 const payoutSelection = { id: true, reference: true, payoutDate: true, bankMinor: true, feedBankReference: true, bankMatch: { select: { transactionId: true } } } as const;
-const codSelection = { id: true, reference: true, remittedDate: true, receivedMinor: true, bankReference: true, requiresBankMatch: true, bankMatch: { select: { transactionId: true } } } as const;
+const codSelection = { id: true, reference: true, remittedDate: true, receivedMinor: true, bankReference: true, requiresBankMatch: true,
+  bankMatch: { select: { transactionId: true } }, bankAllocation: { select: { transactionId: true } } } as const;
 const serializeCod = (record: { id: string; reference: string; remittedDate: Date; receivedMinor: bigint; bankReference: string | null }) => ({
   id: record.id, reference: record.reference, payoutDate: record.remittedDate, bankMinor: record.receivedMinor, feedBankReference: record.bankReference,
 });
@@ -79,16 +80,19 @@ export async function matchBankPayouts(db: PrismaClient) {
         ON (p.feedBankReference = b.reference OR (p.feedBankReference IS NULL AND p.reference = b.reference))
       LEFT JOIN \`BankPayoutMatch\` t ON t.transactionId = b.id
       LEFT JOIN \`ManualPaymentReceipt\` r ON r.transactionId = b.id
+      LEFT JOIN \`AffiliatePayout\` f ON f.transactionId = b.id
       LEFT JOIN \`BankPayoutMatch\` m ON m.settlementId = p.id
-      WHERE t.transactionId IS NULL AND r.transactionId IS NULL AND BINARY COALESCE(p.feedBankReference, p.reference) = BINARY b.reference
+      WHERE t.transactionId IS NULL AND r.transactionId IS NULL AND f.transactionId IS NULL AND BINARY COALESCE(p.feedBankReference, p.reference) = BINARY b.reference
       UNION ALL
-      SELECT b.id, b.bookedDate, b.currency, b.amountMinor, c.id, 'COD', c.receivedMinor, c.remittedDate, m.transactionId
+      SELECT b.id, b.bookedDate, b.currency, b.amountMinor, c.id, 'COD', c.receivedMinor, c.remittedDate, COALESCE(m.transactionId, a.transactionId)
       FROM \`BankFeedTransaction\` b JOIN \`CodRemittance\` c
         ON (c.bankReference = b.reference OR (c.bankReference IS NULL AND c.reference = b.reference))
       LEFT JOIN \`BankPayoutMatch\` t ON t.transactionId = b.id
       LEFT JOIN \`ManualPaymentReceipt\` r ON r.transactionId = b.id
+      LEFT JOIN \`AffiliatePayout\` f ON f.transactionId = b.id
       LEFT JOIN \`BankPayoutMatch\` m ON m.codRemittanceId = c.id
-      WHERE t.transactionId IS NULL AND r.transactionId IS NULL AND c.requiresBankMatch = TRUE
+      LEFT JOIN \`CodBankAllocation\` a ON a.codRemittanceId = c.id
+      WHERE t.transactionId IS NULL AND r.transactionId IS NULL AND f.transactionId IS NULL AND c.requiresBankMatch = TRUE
         AND BINARY COALESCE(c.bankReference, c.reference) = BINARY b.reference
     ), counted AS (
       SELECT *, COUNT(*) OVER (PARTITION BY transactionId) AS targetCount FROM targets
@@ -103,8 +107,8 @@ export async function matchBankPayouts(db: PrismaClient) {
       const saved = await db.$transaction(async tx => {
         const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM \`BankFeedTransaction\` WHERE id = ${candidate.transactionId} FOR UPDATE`;
         if (!rows.length) return false;
-        const bank = await tx.bankFeedTransaction.findUniqueOrThrow({ where: { id: candidate.transactionId }, select: { ...transactionSelection, match: { select: { transactionId: true } }, manualReceipt: { select: { orderId: true } } } });
-        if (bank.match || bank.manualReceipt) return false;
+        const bank = await tx.bankFeedTransaction.findUniqueOrThrow({ where: { id: candidate.transactionId }, select: { ...transactionSelection, match: { select: { transactionId: true } }, manualReceipt: { select: { orderId: true } }, affiliatePayout: { select: { id: true } } } });
+        if (bank.match || bank.manualReceipt || bank.affiliatePayout) return false;
         if (candidate.kind === "COD") await tx.$queryRaw`SELECT id FROM \`CodRemittance\` WHERE id = ${candidate.id} FOR UPDATE`;
         else await tx.$queryRaw`SELECT id FROM \`PaymentSettlement\` WHERE id = ${candidate.id} FOR UPDATE`;
         const [payouts, remittances] = await Promise.all([
@@ -113,7 +117,7 @@ export async function matchBankPayouts(db: PrismaClient) {
         ]);
         const exact = [
           ...payouts.map(row => ({ ...row, kind: "GATEWAY" })),
-          ...remittances.map(row => ({ ...serializeCod(row), bankMatch: row.bankMatch, kind: "COD" })),
+          ...remittances.map(row => ({ ...serializeCod(row), bankMatch: row.bankMatch ?? row.bankAllocation, kind: "COD" })),
         ].filter(row => sameReference(bank.reference, row));
         const target = exact[0];
         if (exact.length !== 1 || !target || target.id !== candidate.id || target.kind !== candidate.kind || target.bankMatch || bankMatchReason(bank, target) !== "MATCHED") return false;
@@ -148,22 +152,23 @@ export async function runBankPayoutFeed(db: PrismaClient, inboxDir: string, stat
 
 export async function listBankPayouts(db: Database, input: z.infer<typeof bankPayoutPageSchema>) {
   const limit = 25;
-  const where = input.status === "MATCHED" ? { OR: [{ match: { isNot: null } }, { manualReceipt: { isNot: null } }] }
-    : input.status === "REVIEW" ? { match: { is: null }, manualReceipt: { is: null } } : {};
+  const where = input.status === "MATCHED" ? { OR: [{ match: { isNot: null } }, { manualReceipt: { isNot: null } }, { affiliatePayout: { isNot: null } }] }
+    : input.status === "REVIEW" ? { match: { is: null }, manualReceipt: { is: null }, affiliatePayout: { is: null } } : {};
   const [transactions, total] = await Promise.all([
     db.bankFeedTransaction.findMany({ where, select: { ...transactionSelection, match: { select: {
       settlement: { select: { id: true, provider: true, reference: true } }, codRemittance: { select: { id: true, courier: true, reference: true } },
-    } }, manualReceipt: { select: { order: { select: { number: true } } } } },
+      codAllocations: { select: { remittance: { select: { id: true, courier: true, reference: true } } }, orderBy: { codRemittanceId: "asc" } },
+    } }, manualReceipt: { select: { order: { select: { number: true } } } }, affiliatePayout: { select: { id: true, campaignId: true } } },
       orderBy: [{ bookedDate: "desc" }, { id: "desc" }], skip: (input.page - 1) * limit, take: limit }),
     db.bankFeedTransaction.count({ where }),
   ]);
-  const references = transactions.filter(transaction => !transaction.match && !transaction.manualReceipt).map(transaction => transaction.reference);
+  const references = transactions.filter(transaction => !transaction.match && !transaction.manualReceipt && !transaction.affiliatePayout).map(transaction => transaction.reference);
   const [payouts, remittances] = references.length ? await Promise.all([
     db.paymentSettlement.findMany({ where: payoutsFor(references), select: payoutSelection }),
     db.codRemittance.findMany({ where: targetsFor(references), select: codSelection }),
   ]) : [[], []];
   const grouped = new Map<string, Array<SourceSettlement & { bankMatch: unknown }>>();
-  for (const payout of [...payouts, ...remittances.map(row => ({ ...serializeCod(row), bankMatch: row.bankMatch }))]) {
+  for (const payout of [...payouts, ...remittances.map(row => ({ ...serializeCod(row), bankMatch: row.bankMatch ?? row.bankAllocation }))]) {
     const reference = payout.feedBankReference || payout.reference;
     const group = grouped.get(reference) || [];
     group.push(payout);
@@ -172,13 +177,15 @@ export async function listBankPayouts(db: Database, input: z.infer<typeof bankPa
   return { page: input.page, pages: Math.max(1, Math.ceil(total / limit)), total, items: transactions.map(transaction => {
     const group = grouped.get(transaction.reference) || [];
     const candidate = group[0];
-    const linked = Boolean(transaction.match || transaction.manualReceipt);
-    const reason = transaction.manualReceipt ? "MANUAL_ORDER_RECEIPT" : transaction.match ? "MATCHED" : group.length > 1 ? "AMBIGUOUS_REFERENCE" : !candidate ? "PAYOUT_NOT_FOUND" : candidate.bankMatch ? "PAYOUT_ALREADY_MATCHED" : bankMatchReason(transaction, candidate);
+    const linked = Boolean(transaction.match || transaction.manualReceipt || transaction.affiliatePayout);
+    const reason = transaction.affiliatePayout ? "AFFILIATE_PAYOUT" : transaction.manualReceipt ? "MANUAL_ORDER_RECEIPT" : transaction.match ? "MATCHED" : group.length > 1 ? "AMBIGUOUS_REFERENCE" : !candidate ? "PAYOUT_NOT_FOUND" : candidate.bankMatch ? "PAYOUT_ALREADY_MATCHED" : bankMatchReason(transaction, candidate);
     return { id: transaction.id, reference: transaction.reference, amountMinor: Number(transaction.amountMinor), bookedDate: transaction.bookedDate.toISOString().slice(0, 10),
       status: linked ? "MATCHED" : "REVIEW", reason: reason === "MATCHED" && !linked ? "AWAITING_SYNC" : reason,
       ...(transaction.manualReceipt ? { orderNumber: transaction.manualReceipt.order.number } : {}),
       ...(transaction.match?.settlement ? { payout: transaction.match.settlement } : {}),
-      ...(transaction.match?.codRemittance ? { remittance: transaction.match.codRemittance } : {}),
+      ...(transaction.match?.codRemittance && !transaction.match.codAllocations.length ? { remittance: transaction.match.codRemittance } : {}),
+      ...(transaction.match?.codAllocations.length ? { groupedRemittances: transaction.match.codAllocations.map(row => row.remittance) } : {}),
+      ...(transaction.affiliatePayout ? { affiliatePayout: transaction.affiliatePayout } : {}),
     };
   }) };
 }
@@ -196,18 +203,19 @@ export const manualBankMatchInput = z.object({
 export async function manuallyMatchLocalPayout(db: PrismaClient, transactionId: string, input: z.infer<typeof manualBankMatchInput>, actorId: string) {
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM \`BankFeedTransaction\` WHERE id = ${transactionId} FOR UPDATE`;
-    const bank = await tx.bankFeedTransaction.findUnique({ where: { id: transactionId }, select: { ...transactionSelection, match: true, manualReceipt: { select: { orderId: true } } } });
+    const bank = await tx.bankFeedTransaction.findUnique({ where: { id: transactionId }, select: { ...transactionSelection,
+      match: { include: { _count: { select: { codAllocations: true } } } }, manualReceipt: { select: { orderId: true } }, affiliatePayout: { select: { id: true } } } });
     if (!bank) throw new AppError(404, "BANK_TRANSACTION_NOT_FOUND", "Bank record not found.");
     const targetKey = input.kind === "COD" ? { codRemittanceId: input.statementId } : { settlementId: input.statementId };
-    if (bank.match?.codRemittanceId === input.statementId && input.kind === "COD" || bank.match?.settlementId === input.statementId && input.kind === "GATEWAY")
+    if (bank.match?.codRemittanceId === input.statementId && input.kind === "COD" && !bank.match._count.codAllocations || bank.match?.settlementId === input.statementId && input.kind === "GATEWAY")
       return { linked: true, duplicate: true };
-    if (bank.match || bank.manualReceipt) throw new AppError(409, "BANK_TRANSACTION_ALLOCATED", "This bank record is already allocated.");
+    if (bank.match || bank.manualReceipt || bank.affiliatePayout) throw new AppError(409, "BANK_TRANSACTION_ALLOCATED", "This bank record is already allocated.");
 
     if (input.kind === "COD") await tx.$queryRaw`SELECT id FROM \`CodRemittance\` WHERE id = ${input.statementId} FOR UPDATE`;
     else await tx.$queryRaw`SELECT id FROM \`PaymentSettlement\` WHERE id = ${input.statementId} FOR UPDATE`;
     const cod = input.kind === "COD" ? await tx.codRemittance.findUnique({ where: { id: input.statementId }, select: { ...codSelection, reconciledAt: true } }) : null;
     const gateway = input.kind === "GATEWAY" ? await tx.paymentSettlement.findUnique({ where: { id: input.statementId }, select: { ...payoutSelection, reconciledAt: true, importedFromFeed: true } }) : null;
-    const target = cod?.requiresBankMatch && !cod.reconciledAt ? { ...serializeCod(cod), bankMatch: cod.bankMatch }
+    const target = cod?.requiresBankMatch && !cod.reconciledAt ? { ...serializeCod(cod), bankMatch: cod.bankMatch ?? cod.bankAllocation }
       : gateway?.importedFromFeed && !gateway.reconciledAt ? gateway : null;
     if (!target || target.bankMatch) throw new AppError(409, "BANK_MATCH_STATEMENT_UNAVAILABLE", "Choose an imported, unmatched statement under review.");
     const dateDifference = bank.bookedDate.getTime() - target.payoutDate.getTime();

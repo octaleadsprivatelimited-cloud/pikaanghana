@@ -59,12 +59,13 @@ function inventory(variant: StoredVariant) {
     reserved: variant.reserved,
     available,
     lowStockAt,
-    lowStock: available <= lowStockAt,
+    lowStock: variant.inventoryTracked !== false && available <= lowStockAt,
     version: variant.inventoryVersion ?? 0,
+    inventoryTracked: variant.inventoryTracked !== false,
   };
 }
 
-function productSummary(product: StoredProduct) {
+export function productSummary(product: StoredProduct) {
   const activeVariants = product.variants.filter((variant) => variant.active);
   const prices = activeVariants.map((variant) => variant.price);
   const totalOnHand = activeVariants.reduce(
@@ -173,6 +174,7 @@ export function storefrontProductDto(product: StoredProduct, policy?: GstPolicy)
         mrp: variant.mrp,
         stock: variant.inventory.onHand,
         reserved: variant.inventory.reserved,
+        ...(variant.inventory.inventoryTracked === false && { inventoryTracked: false }),
         attributes: variant.attributes,
         weightGrams: variant.weightGrams,
       })),

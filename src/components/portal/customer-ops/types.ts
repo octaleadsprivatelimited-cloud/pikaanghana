@@ -183,6 +183,7 @@ export type ReturnDetail = ReturnListItem & {
 export type TicketStatus = "OPEN" | "WAITING_CUSTOMER" | "RESOLVED" | "CLOSED";
 export type TicketPriority = "LOW" | "NORMAL" | "HIGH";
 export type TicketMessage = {
+  localDelivery?: "EMAIL" | "WHATSAPP";
   id: string;
   body: string;
   internal: boolean;

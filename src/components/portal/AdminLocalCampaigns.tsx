@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { commerceApi } from "@/lib/commerce-api";
 import { localCampaignHost } from "@/lib/local-campaign-tracking";
 import { money } from "@/data/commerce";
-import { campaignAudiences, campaignKinds, type CampaignKind, type CampaignPreviewDto, type CampaignRow, type CampaignSpec } from "../../../commerce-api/src/local-campaigns-contract";
+import { campaignAudiences, campaignKinds, fixtureCampaignChannels, type CampaignKind, type CampaignPreviewDto, type CampaignRow, type CampaignSpec } from "../../../commerce-api/src/local-campaigns-contract";
+import { CampaignSocialPreview } from "./CampaignSocialPreview";
 import "./admin-local-campaigns.css";
 
 const readable = (value: string) => value.toLowerCase().replaceAll("_", " ").replace(/^./, letter => letter.toUpperCase());
@@ -46,8 +47,8 @@ export function AdminLocalCampaigns({ analyticsOnly = false }: { analyticsOnly?:
     setShowForm(true); setPreviews(undefined);
     if (!row) { setActive(undefined); setForm(blankCampaign()); return; }
     setActive({ id: row.id, revision: row.revision });
-    const { name, kind, audience, subject, body, callToAction, destination, source, medium, tag, partner, startsAt, endsAt } = row;
-    setForm({ name, kind, audience, subject, body, callToAction, destination, source, medium, tag, partner, startsAt: localDateTime(startsAt), endsAt: localDateTime(endsAt) });
+    const { name, kind, audience, subject, body, callToAction, destination, source, medium, tag, partner, startsAt, endsAt, channels } = row;
+    setForm({ name, kind, audience, subject, body, callToAction, destination, source, medium, tag, partner, channels, startsAt: localDateTime(startsAt), endsAt: localDateTime(endsAt) });
   };
   const run = async (work: () => Promise<void>) => {
     setBusy(true); setError(""); setResult("");
@@ -68,7 +69,7 @@ export function AdminLocalCampaigns({ analyticsOnly = false }: { analyticsOnly?:
   if (!available) return null;
   return <section className="panel local-campaigns" aria-label={analyticsOnly ? "Campaign attribution" : "Local marketing campaigns"}>
     <header><h2>{analyticsOnly ? "Campaign attribution" : "Local campaigns"}</h2>
-      <p>Preview activity, consented visits and verified orders. Campaign emails stay in the local preview inbox.</p></header>
+      <p>Preview channel messages, consented visits and verified orders. Preview messages stay in the local inbox.</p></header>
     <div className="local-campaign-filters">
       <label>From <input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
       <label>Through <input type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} /></label>
@@ -90,15 +91,19 @@ export function AdminLocalCampaigns({ analyticsOnly = false }: { analyticsOnly?:
         {campaignAudiences.map(audience => <option key={audience} value={audience}>{readable(audience)}</option>)}</select></label>
       <label>Start<input type="datetime-local" value={form.startsAt} onChange={event => change("startsAt", event.target.value)} required /></label>
       <label>End<input type="datetime-local" value={form.endsAt} onChange={event => change("endsAt", event.target.value)} required /></label>
-      <label>Email subject<input value={form.subject} onChange={event => change("subject", event.target.value)} maxLength={160} required /></label>
-      <label className="wide">Email content<textarea value={form.body} onChange={event => change("body", event.target.value)} rows={5} maxLength={3000} required /></label>
+      <fieldset className="wide"><legend>Local preview channels</legend>{fixtureCampaignChannels.map(channel => {
+        const selected = form.channels ?? ["EMAIL"];
+        return <label key={channel}><input type="checkbox" checked={selected.includes(channel)} disabled={selected.length === 1 && selected.includes(channel)} onChange={event => change("channels", event.target.checked ? [...selected, channel] : selected.filter(item => item !== channel))} /> {channel}</label>;
+      })}</fieldset>
+      <label>Subject<input value={form.subject} onChange={event => change("subject", event.target.value)} maxLength={form.channels?.includes("PUSH") ? 55 : 160} required /></label>
+      <label className="wide">Message<textarea value={form.body} onChange={event => change("body", event.target.value)} rows={5} maxLength={form.channels?.includes("SMS") ? 160 : form.channels?.includes("PUSH") ? 170 : 3000} required /></label>
       <label>Link label<input value={form.callToAction} onChange={event => change("callToAction", event.target.value)} maxLength={60} required /></label>
       <label>Store path<input value={form.destination} onChange={event => change("destination", event.target.value)} placeholder="/shop" maxLength={140} required /></label>
       <label>UTM source<input value={form.source} onChange={event => change("source", event.target.value)} pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,39}" required /></label>
       <label>UTM medium<input value={form.medium} onChange={event => change("medium", event.target.value)} pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,39}" required /></label>
       <label>UTM campaign<input value={form.tag} onChange={event => change("tag", event.target.value)} pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,39}" required /></label>
       {["REFERRAL", "AFFILIATE", "INFLUENCER"].includes(form.kind) && <label>Partner label or code<input value={form.partner} onChange={event => change("partner", event.target.value)} maxLength={100} required /></label>}
-      <div className="wide local-campaign-sample"><h3>Email preview</h3><b>{form.subject || "Subject"}</b><p>{form.body || "Campaign content appears here."}</p><span>{form.callToAction}</span></div>
+      <div className="wide local-campaign-sample"><h3>Message preview</h3><b>{form.subject || "Subject"}</b><p>{form.body || "Campaign content appears here."}</p><span>{form.callToAction}</span></div>
       <div className="wide"><button className="primary" type="submit" disabled={busy}>Save draft</button>{" "}
         <button className="secondary" type="button" onClick={() => setShowForm(false)}>Cancel</button></div>
     </form>}
@@ -109,6 +114,7 @@ export function AdminLocalCampaigns({ analyticsOnly = false }: { analyticsOnly?:
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {!analyticsOnly && <>
         <label>Campaign link<input value={new URL(row.link, window.location.origin).href} readOnly onFocus={event => event.target.select()} /></label>
+        {row.state === "ACTIVE" && !["/checkout", "/cart"].includes(row.destination) && <CampaignSocialPreview key={`${row.id}:${row.revision}`} campaignId={row.id} />}
         <div className="local-campaign-actions">
           {row.state === "DRAFT" && <button className="secondary" type="button" disabled={busy} onClick={() => startForm(row)}>Edit draft</button>}
           {["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED"].includes(row.state) && <button className="secondary" type="button" disabled={busy}
@@ -121,8 +127,9 @@ export function AdminLocalCampaigns({ analyticsOnly = false }: { analyticsOnly?:
         </div>
       </>}
     </article>)}
-    {previews && <section aria-label="Latest local email previews">
-      <h3>Latest local email previews</h3>{previews.map(preview => <article className="local-campaign-sample" key={preview.id}>
+    {previews && <section aria-label="Latest local campaign previews">
+      <h3>Latest local campaign previews</h3>{previews.map(preview => <article className="local-campaign-sample" key={preview.id}>
+        <small>{preview.channel} preview</small>{" "}
         <b>{preview.subject}</b><p>{preview.body}</p><small>{preview.callToAction}</small>
       </article>)}
     </section>}

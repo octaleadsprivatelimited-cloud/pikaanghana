@@ -27,6 +27,11 @@ export const staffAuditQuery = z.object({
 }).strict();
 
 export const auditReviewRow = { id: true, action: true, resource: true, createdAt: true } as const;
+export function auditEventKind(action: string) {
+  if (action.startsWith("data.access.")) return "ACCESS";
+  if (action.endsWith("_exported") || action.endsWith("_downloaded")) return "EXPORT";
+  return "CHANGE";
+}
 type AuditRow = { id: string; action: string; resource: string; createdAt: Date };
 const auditActivity = (row: AuditRow) => ({ id: row.id, action: row.action, resource: row.resource, date: row.createdAt.toISOString() });
 const recentOrderFields = { id: true, number: true, status: true, createdAt: true } as const;
@@ -36,8 +41,9 @@ export async function readStaffAudit(db: PrismaClient, input: z.infer<typeof sta
   const where = {
     resource: input.resource,
     ...(input.kind === "ACCESS" && { action: { startsWith: "data.access." } }),
-    ...(input.kind === "EXPORT" && { action: { endsWith: "_exported" } }),
-    ...(input.kind === "CHANGE" && { AND: [{ action: { not: { startsWith: "data.access." } } }, { action: { not: { endsWith: "_exported" } } }] }),
+    ...(input.kind === "EXPORT" && { OR: [{ action: { endsWith: "_exported" } }, { action: { endsWith: "_downloaded" } }] }),
+    ...(input.kind === "CHANGE" && { AND: [{ action: { not: { startsWith: "data.access." } } }, { action: { not: { endsWith: "_exported" } } },
+      { action: { not: { endsWith: "_downloaded" } } }] }),
   } satisfies Prisma.AuditLogWhereInput;
   return db.$transaction(async tx => {
     const total = await tx.auditLog.count({ where });
@@ -87,11 +93,11 @@ export async function readStoreOperations(db: PrismaClient, can: (permission: st
     can("inventory:read") ? db.$queryRaw<Array<{ low: bigint; outOfStock: bigint }>>`
       SELECT COUNT(CASE WHEN i.onHand - i.reserved BETWEEN 1 AND i.lowStockAt THEN 1 END) AS low, COUNT(CASE WHEN i.onHand <= i.reserved THEN 1 END) AS outOfStock
       FROM Inventory i JOIN ProductVariant v ON v.id = i.variantId JOIN Product p ON v.productId = p.id
-      WHERE v.active = TRUE AND p.status = 'ACTIVE' AND p.deletedAt IS NULL` : null,
+      WHERE i.tracked = TRUE AND v.active = TRUE AND p.status = 'ACTIVE' AND p.deletedAt IS NULL` : null,
     can("inventory:read") ? db.$queryRaw<Array<{ id: string; sku: string; available: number; threshold: number }>>`
       SELECT v.id, v.sku, GREATEST(i.onHand - i.reserved, 0) AS available, i.lowStockAt AS threshold
       FROM Inventory i JOIN ProductVariant v ON v.id = i.variantId JOIN Product p ON v.productId = p.id
-      WHERE v.active = TRUE AND p.status = 'ACTIVE' AND p.deletedAt IS NULL AND i.onHand - i.reserved <= i.lowStockAt
+      WHERE i.tracked = TRUE AND v.active = TRUE AND p.status = 'ACTIVE' AND p.deletedAt IS NULL AND i.onHand - i.reserved <= i.lowStockAt
       ORDER BY available ASC, v.sku ASC LIMIT 10` : null,
     can("orders:read") ? db.order.findMany({ take, orderBy: latest, select: recentOrderFields }) : null,
     can("orders:read") ? db.order.count({ where: { createdAt: { gte: since }, status: { notIn: ["FAILED", "CANCELLED"] } } }) : 0,

@@ -3,7 +3,7 @@ import { readAnalyticsConsent } from "./analytics";
 import { cartNoticeEvent } from "./cart-state";
 import { commerceApi } from "./commerce-api";
 
-export const localCampaignHost = () => typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+export const localCampaignHost = () => typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 const storedToken = "pikaanghana_local_campaign";
 const visitorKey = "pikaanghana_campaign_visitor";
 const tracked = new Set<string>();
@@ -32,9 +32,10 @@ export function useLocalCampaignTracking(pathname: string, search: string, analy
     if (!localCampaignHost() || !analyticsEnabled || !/^\/(?:shop|cart|checkout|product\/[a-z0-9-]+|collections(?:\/[a-z0-9-]+)?)?$/.test(pathname)) return;
     const query = new URLSearchParams(search);
     const campaignId = query.get("utm_id"), source = query.get("utm_source"), medium = query.get("utm_medium"), tag = query.get("utm_campaign");
+    const share = query.get("social");
     if (!campaignId || !source || !medium || !tag) return;
     let active = true;
-    const eventKey = JSON.stringify([campaignId, source, medium, tag]);
+    const eventKey = JSON.stringify([campaignId, source, medium, tag, share]);
     const record = async () => {
       if (!readAnalyticsConsent()?.analytics || tracked.has(eventKey)) return;
       tracked.add(eventKey);
@@ -43,7 +44,7 @@ export function useLocalCampaignTracking(pathname: string, search: string, analy
         sessionStorage.setItem(visitorKey, visitorId);
         // This anonymous, same-origin POST deliberately excludes credentials and the original URL.
         const response = await fetch("/api/v1/storefront/campaign-visit", { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
-          headers: { "content-type": "application/json" }, body: JSON.stringify({ campaignId, source, medium, tag, visitorId }) });
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ campaignId, source, medium, tag, visitorId, ...(share && { share }) }) });
         if (!response.ok) { tracked.delete(eventKey); return; }
         const { data } = await response.json() as { data?: { token?: string } };
         if (active && data?.token && readAnalyticsConsent()?.analytics) sessionStorage.setItem(storedToken, data.token);

@@ -9,8 +9,13 @@ In the live site's **Admin → Integrations → LIVE → Analytics**, enable the
 - **Google Analytics 4:** Measurement ID (`G-…`) from the website data stream. Set the stream URL to `https://pikaanghana.com`. Disable **Enhanced Measurement** for this stream, including browser-history page changes, form interactions and site search. This application emits its own page views and ecommerce events. `send_page_view: false` by itself does not disable GA4's enhanced history tracking. Google signals, advertising personalization and ad storage stay disabled in this implementation.
 - **Microsoft Clarity:** Project ID from Settings → Setup. Set the correct site URL, strict masking and cookie consent required in Clarity. The application sends Consent V2 with analytics storage granted only after analytics opt-in; advertising storage remains denied. Do not unmask account, checkout or personal information.
 - **Meta Pixel:** Pixel/dataset ID from the business's Events Manager. Keep automatic events and automatic advanced matching disabled. Only the application's explicit merchandise and conversion payloads should be sent. A Pixel ID is not a Conversions API token; this implementation does not require a server token.
+- **Google Tag Manager:** Save a `GTM-…` container ID. The isolated frame exposes only the event name, storefront area, and optional item count. Use those fields for custom-event triggers. TEST mode receives synthetic signals locally and makes no requests to Google. Browser privacy opt-out, checkout, private routes, and URLs with query strings or fragments stay outside the tag frame.
 
 The public endpoint `/api/v1/storefront/analytics` exposes only enabled, validated public IDs for the current deployment environment. TEST cards never run in production. An empty response means optional providers remain disconnected.
+
+In TEST, GA4, Clarity and Meta use the isolated local preview instead of contacting the providers. Open the storefront in a clean tab, choose consent, visit a product or add it to the bag, then open **Admin → Analytics** in that tab to inspect and clear the bounded local sample history. The preview records provider, event, storefront area and optional item count. Clarity reports the boundaries of a masked recording without recording any screen content. Withdrawing consent removes the affected samples. Live receipt still requires the merchant's provider assets.
+
+The **Google Ads**, **TikTok Pixel**, and **Instagram via Meta** TEST cards also use the isolated preview. Enable the relevant card with a synthetic ID, grant advertising consent, and visit the storefront. Instagram samples require a link tagged as Instagram social traffic. The local history shows the provider's event name and a bounded item count. These cards make no requests to the ad networks.
 
 ## What is measured
 
@@ -43,3 +48,7 @@ Provider dashboards can take time to populate and ad blockers can prevent browse
 - [Clarity Consent V2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2)
 - [Clarity content masking API](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-api)
 - [Meta Pixel implementation and consent](https://developers.facebook.com/docs/meta-pixel/implementation/gdpr/)
+
+## Facebook and Instagram catalogs
+
+Admin → Analytics lists eligible variants for Google and Meta separately. Use `/merchant-feed.xml` for Google and `/meta-catalog.tsv` to download the Meta catalog. The Meta export uses stable variant IDs, variant-specific product links, current availability and tax-inclusive INR prices. Drafts, sample products and rows missing a usable product photo or brand are excluded. Merchant account approval and catalog import in Meta are managed through the store’s external account. [Meta catalog feed format](https://developers.facebook.com/docs/marketing-api/reference/product-item/)

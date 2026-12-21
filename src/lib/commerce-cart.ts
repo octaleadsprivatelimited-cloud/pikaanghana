@@ -3,6 +3,7 @@ import { type Product } from "@/data/commerce";
 import { getStoreProductsSnapshot, useStoreProducts } from "@/lib/store-products";
 import { trackCommerceEvent } from "@/lib/analytics";
 import { commerceAmount, productAnalyticsItem } from "@/lib/commerce-analytics";
+import { variantPurchaseLimit } from "./variant-availability";
 import {
   commerceCartStorageKey, getCartPending, hydrateCommerceCart, mutateCommerceCart,
   prepareCommerceCartCheckout, readCommerceCart, subscribeCommerceCart, type CartEntry,
@@ -72,7 +73,7 @@ export function useCommerceCart() {
     const selectedVariant = product.variants?.find(variant => variant.id === entry.variantId) || product.variants?.find(variant => sameOptions(variant.options, entry.variant || {}));
     return {
       entry, index, product, variant: selectedVariant,
-      unitPrice: selectedVariant?.price ?? product.price, available: selectedVariant?.stock ?? 0,
+      unitPrice: selectedVariant?.price ?? product.price, available: variantPurchaseLimit(selectedVariant),
       unresolved: !catalogProduct || !selectedVariant, missingProduct: !catalogProduct,
     };
   }), [items, products]);
@@ -84,10 +85,10 @@ export function useCommerceCart() {
       if (!Number.isInteger(quantity) || quantity < 1) throw new Error("Choose a valid quantity.");
       const product = getStoreProductsSnapshot().find(item => item.id === productId);
       const variant = product?.variants?.find(item => item.id === variantId);
-      if (!product || !variant || variant.stock < 1) throw new Error("That option is currently unavailable. Choose another size or colour.");
+      if (!product || !variant || variantPurchaseLimit(variant) < 1) throw new Error("That option is currently unavailable. Choose another size or colour.");
       const index = current.findIndex(entry => entry.productId === productId && entry.variantId === variantId);
       const previousQuantity = index < 0 ? 0 : current[index].quantity;
-      const nextQuantity = Math.min(20, variant.stock, previousQuantity + quantity);
+      const nextQuantity = Math.min(variantPurchaseLimit(variant), previousQuantity + quantity);
       accepted = nextQuantity - previousQuantity;
       if (accepted < 1) throw new Error("Your bag already contains the available quantity of this option.");
       const entry: CartEntry = { productId, variantId, variant: variant.options, quantity: nextQuantity };
@@ -111,7 +112,7 @@ export function useCommerceCart() {
       if (position < 0) return current;
       const product = getStoreProductsSnapshot().find(item => item.id === target.productId);
       const variant = product?.variants?.find(item => item.id === target.variantId);
-      const safeQuantity = quantity <= 0 ? 0 : Math.min(20, variant?.stock || 0, quantity);
+      const safeQuantity = quantity <= 0 ? 0 : Math.min(variantPurchaseLimit(variant), quantity);
       delta = safeQuantity - current[position].quantity;
       return safeQuantity < 1 ? current.filter((_, itemIndex) => itemIndex !== position) : current.map((entry, itemIndex) => itemIndex === position ? { ...entry, quantity: safeQuantity } : entry);
     });

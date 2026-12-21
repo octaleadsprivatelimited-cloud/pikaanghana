@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { additionalAnnouncement } from "./delivery-policy.js";
 import { configuredDeliverySchema } from "./delivery-services.js";
+import { storeDateFormats, storeLengthUnits, storeTimeZones } from "./locale-presentation.js";
 
 const optionalUrl = z.union([
   z.string().url().max(1000).refine(value => /^https?:\/\//i.test(value), "Use an HTTP or HTTPS image URL"),
@@ -30,6 +31,10 @@ export const storefrontConfigSchema = z.object({
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   weightUnit: z.enum(["g", "kg"]).default("g"),
+  lengthUnit: z.enum(storeLengthUnits).default("mm"),
+  timeZone: z.enum(storeTimeZones).default("Asia/Kolkata"),
+  dateFormat: z.enum(storeDateFormats).default("written"),
+  defaultLanguage: z.enum(["en", "hi", "te"]).default("en"),
   currency: z.string().regex(/^[A-Z]{3}$/),
   locale: z.string().regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/),
   supportEmail: z.union([z.string().email().max(254), z.literal("")]).default(""),
@@ -66,6 +71,7 @@ export type StorefrontConfig = z.infer<typeof storefrontConfigSchema>;
 
 export const defaultStorefrontConfig: StorefrontConfig = {
   weightUnit: "g",
+  lengthUnit: "mm", timeZone: "Asia/Kolkata", dateFormat: "written", defaultLanguage: "en",
   storeName: "pikaanghana", legalName: "", businessGstin:"", businessAddress:"", logoUrl: "", footerLogoUrl: "", faviconUrl: "/favicon.svg", analyticsPromptEnabled: false,
   primaryColor: "#1C0710", accentColor: "#622F2E", backgroundColor: "#F4F0E8",
   currency: "INR", locale: "en-IN", supportEmail: "support@pikaanghana.com",

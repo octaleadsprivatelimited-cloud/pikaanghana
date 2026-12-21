@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import type { StorefrontConfig } from "@/lib/storefront-config";
 import { useMediaStorage } from "@/lib/media-storage";
 import { MediaStorageStatus } from "./MediaStorageStatus";
+import { formatStoreDate, storeDateFormats, storeLengthUnits, storeTimeZones } from "../../../commerce-api/src/locale-presentation";
+import { storefrontLanguages } from "../../../commerce-api/src/local-translation-contract";
 
 export const brandingFields = { logo: "logoUrl", footer: "footerLogoUrl", favicon: "faviconUrl" } as const;
 export type BrandingKind = keyof typeof brandingFields;
@@ -59,6 +61,15 @@ export function BrandingSettingsForm({ form, error, saving, onChange, onSave, on
         <div className="settings-preview" style={{ background: form.backgroundColor, color: form.primaryColor, borderColor: form.accentColor }}>{form.logoUrl && form.logoUrl !== "/favicon.svg" ? <img src={form.logoUrl} alt="Store logo preview" /> : null}<strong>{form.storeName}</strong><small>{form.footerTagline}</small></div>
         {([['primaryColor', 'Primary colour'], ['accentColor', 'Accent colour'], ['backgroundColor', 'Background']] as const).map(([key, label]) => <label key={key}>{label}<span className="color-field"><input type="color" value={form[key]} onChange={e => text(key, e.target.value)} /><input value={form[key]} onChange={e => text(key, e.target.value)} /></span></label>)}
         <div className="form-row"><label>Currency<select value={form.currency} onChange={e => text("currency", e.target.value)}>{["INR", "USD", "EUR", "GBP", "AED"].map(value => <option key={value}>{value}</option>)}</select></label><label>Locale<select value={form.locale} onChange={e => text("locale", e.target.value)}>{["en-IN", "en-US", "en-GB", "ar-AE"].map(value => <option key={value}>{value}</option>)}</select></label></div>
+        <div className="form-row">
+          <label>Default content language<select value={form.defaultLanguage || "en"} onChange={e => text("defaultLanguage", e.target.value)}>{Object.entries(storefrontLanguages).map(([value, label]) => <option key={value} lang={value} value={value}>{label}</option>)}</select></label>
+          <label>Timezone<select value={form.timeZone || "Asia/Kolkata"} onChange={e => text("timeZone", e.target.value)}>{storeTimeZones.map(value => <option key={value}>{value}</option>)}</select></label>
+        </div>
+        <div className="form-row">
+          <label>Date format<select value={form.dateFormat || "written"} onChange={e => text("dateFormat", e.target.value)}>{storeDateFormats.map(value => <option key={value} value={value}>{value === "written" ? "Written month" : value === "numeric" ? "Numeric" : "ISO (year-month-day)"}</option>)}</select><small>Example {formatStoreDate("2027-01-01T20:00:00Z", form)}</small></label>
+          <label>Weight unit<select value={form.weightUnit || "g"} onChange={e => text("weightUnit", e.target.value)}><option value="g">Grams</option><option value="kg">Kilograms</option></select></label>
+          <label>Package length unit<select value={form.lengthUnit || "mm"} onChange={e => text("lengthUnit", e.target.value)}>{storeLengthUnits.map(value => <option key={value} value={value}>{value === "mm" ? "Millimeters" : "Centimeters"}</option>)}</select></label>
+        </div>
       </section></aside></div>
     </fieldset>
   </div>;

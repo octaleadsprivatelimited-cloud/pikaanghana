@@ -1,5 +1,10 @@
 import { commerceApi } from "./commerce-api";
 import { clearLocalTrafficIdentity, trackLocalTraffic } from "./local-store-traffic";
+import { signalTagManager, startTagManager, stopTagManager } from "./tag-manager";
+import { clearAnalyticsPreview, signalAnalyticsPreview, stopAnalyticsPreview } from "./analytics-preview";
+import type { AnalyticsPreviewSignal } from "../../commerce-api/src/analytics-preview-contract";
+import { findPreviewProtocolEvent, localAdProviderNames, type LocalAdProvider } from "../../commerce-api/src/local-ad-preview-contract";
+import { tagManagerActions, tagManagerContainer, type TagManagerAction, type TagManagerSurface } from "../../commerce-api/src/tag-manager-contract";
 
 export type AnalyticsItem = {
   item_id: string;
@@ -21,7 +26,7 @@ export type AnalyticsPayload = {
   item_list_name?: string;
 };
 export type AnalyticsConsent = { analytics: boolean; advertising: boolean; updatedAt: number; version: 1 };
-export type AnalyticsConfig = { ga4MeasurementId?: string; metaPixelId?: string; clarityProjectId?: string };
+export type AnalyticsConfig = { ga4MeasurementId?: string; metaPixelId?: string; clarityProjectId?: string; tagManagerContainerId?: string; localPreview?: true; localAdProviders?: LocalAdProvider[] };
 type Command = (...args: unknown[]) => void;
 type QueuedCommand = Command & { queue?: unknown[][]; q?: unknown[][]; callMethod?: Command; push?: Command; loaded?: boolean; version?: string };
 type AnalyticsWindow = Window & { dataLayer?: unknown[]; gtag?: Command; fbq?: QueuedCommand; _fbq?: QueuedCommand; clarity?: QueuedCommand; [key: `ga-disable-${string}`]: boolean };
@@ -35,14 +40,49 @@ let gaReady = false;
 let metaReady = false;
 let clarityReady = false;
 let clarityStopped = false;
+let localClaritySurface: AnalyticsPreviewSignal["surface"] | undefined;
 let guarded = false;
 let previousPage = "";
 let lastPage = "";
+const previewPage = new Map<AnalyticsPreviewSignal["provider"], string>();
 const sentEvents = new Set<string>();
 const browser = () => window as unknown as AnalyticsWindow;
+const tagActions = new Set<string>(tagManagerActions);
+
+function tagManagerSurface(url = new URL(window.location.href)): TagManagerSurface | undefined {
+  if (!passiveTrackingAllowed(url)) return;
+  if (url.pathname === "/") return "home";
+  if (url.pathname === "/shop") return "shop";
+  if (url.pathname.startsWith("/product/")) return "product";
+  if (url.pathname === "/cart") return "cart";
+  return "information";
+}
+
+function previewSurface(url = new URL(window.location.href)): AnalyticsPreviewSignal["surface"] | undefined {
+  if (url.pathname === "/checkout") return "checkout";
+  return tagManagerSurface(url);
+}
+
+function activeLocalAdProviders() {
+  if (!config.localPreview) return [];
+  const url = new URL(window.location.href);
+  const query = url.searchParams;
+  const signed = query.size === 5 && /^[a-f0-9-]{36}$/.test(query.get("utm_id") || "") &&
+    /^[A-Za-z0-9._-]{30,400}$/.test(query.get("social") || "") && /^[a-z0-9_-]{1,40}$/.test(query.get("utm_campaign") || "");
+  const campaign = (query.size === 2 || signed) && query.get("utm_source") === "instagram" && query.get("utm_medium") === "social" && !url.hash;
+  const cleanLanding = campaign && Boolean(analyticsPath(url.pathname)) && url.pathname !== "/checkout";
+  const allowed = Boolean(tagManagerSurface(url)) || url.pathname === "/checkout" && !url.search && !url.hash;
+  return (config.localAdProviders || []).filter(code => code === "INSTAGRAM" ? cleanLanding : allowed);
+}
+
+export function browserPrivacyOptOut() {
+  return typeof navigator !== "undefined" &&
+    (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
+}
 
 export function readAnalyticsConsent(): AnalyticsConsent | null {
   if (typeof window === "undefined") return null;
+  if (browserPrivacyOptOut()) return { analytics: false, advertising: false, updatedAt: 0, version: 1 };
   try {
     const value = JSON.parse(localStorage.getItem(CONSENT_KEY) || "null");
     if (value?.version === 1 && typeof value.analytics === "boolean" && typeof value.advertising === "boolean" && Number.isFinite(value.updatedAt) && value.updatedAt <= Date.now() && Date.now() - value.updatedAt < CONSENT_AGE) return value;
@@ -50,8 +90,10 @@ export function readAnalyticsConsent(): AnalyticsConsent | null {
   return null;
 }
 
-export function openAnalyticsPreferences() {
-  if (typeof window !== "undefined") window.dispatchEvent(new Event("pikaanghana:analytics-preferences"));
+export function openAnalyticsPreferences(event?: { currentTarget: HTMLElement }) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("pikaanghana:analytics-preferences", { detail: event?.currentTarget }));
+  }
 }
 
 function expireProviderCookies() {
@@ -65,12 +107,15 @@ function expireProviderCookies() {
 
 export function saveAnalyticsConsent(value: { analytics: boolean; advertising: boolean }) {
   const previous = readAnalyticsConsent();
-  const next: AnalyticsConsent = { ...value, updatedAt: Date.now(), version: 1 };
+  const preferences = browserPrivacyOptOut() ? { analytics: false, advertising: false } : value;
+  const next: AnalyticsConsent = { ...preferences, updatedAt: Date.now(), version: 1 };
   try { localStorage.setItem(CONSENT_KEY, JSON.stringify(next)); } catch { return false; }
   if (!next.analytics) clearLocalTrafficIdentity();
   const revoked = (previous?.analytics && !next.analytics) || (previous?.advertising && !next.advertising);
+  if (revoked) stopAnalytics();
+  if (!next.analytics) { clearAnalyticsPreview("GA4"); clearAnalyticsPreview("CLARITY"); }
+  if (!next.advertising) for (const provider of ["META", ...localAdProviderNames] as const) clearAnalyticsPreview(provider);
   if (revoked) {
-    stopAnalytics();
     expireProviderCookies();
     // Unload SDK observers and timers as well as stopping explicit events.
     // Script tag removal alone cannot stop an already executed third-party SDK.
@@ -127,16 +172,28 @@ function stopClarity() {
     clarityStopped = true;
   }
 }
+function stopPreviewClarity() {
+  if (!localClaritySurface) return;
+  signalAnalyticsPreview({ provider: "CLARITY", event: "recording_stop", surface: localClaritySurface });
+  localClaritySurface = undefined;
+  clarityStopped = true;
+}
 export function stopAnalytics() {
   if (typeof window === "undefined") return;
   if (config.ga4MeasurementId) browser()[`ga-disable-${config.ga4MeasurementId}`] = true;
   optionalCommand(browser().fbq, "consent", "revoke");
   stopClarity();
+  stopTagManager();
+  stopPreviewClarity();
+  stopAnalyticsPreview();
+  previewPage.clear();
 }
 function beforeLocationChange(value: string | URL | null | undefined) {
   const target = new URL(String(value || window.location.href), window.location.href);
   if (!analyticsPath(target.pathname)) stopAnalytics();
   if (!passiveTrackingAllowed(target)) stopClarity();
+  if (!passiveTrackingAllowed(target)) stopPreviewClarity();
+  if (!tagManagerSurface(target)) stopTagManager();
   if (!metaAllowed(target)) optionalCommand(browser().fbq, "consent", "revoke");
   if (gaReady) optionalCommand(browser().gtag, "set", { page_location: analyticsPath(target.pathname) ? `${target.origin}${analyticsPath(target.pathname)}` : `${target.origin}/`, page_referrer: "" });
 }
@@ -162,12 +219,22 @@ export function prepareAnalyticsNavigation(href: string) { if (typeof window !==
 export async function initializeAnalytics() {
   if (typeof window === "undefined") return;
   installNavigationGuard();
+  if (browserPrivacyOptOut()) {
+    stopAnalytics();
+    expireProviderCookies();
+    clearLocalTrafficIdentity();
+    clearAnalyticsPreview();
+    return;
+  }
   if (!configPromise) configPromise = commerceApi<AnalyticsConfig>("/api/v1/storefront/analytics").then((value) => {
     // Validate even the public endpoint response before constructing script URLs.
     config = {
       ga4MeasurementId: /^G-[A-Z0-9]{4,20}$/.test(value.ga4MeasurementId || "") ? value.ga4MeasurementId : undefined,
       metaPixelId: /^\d{5,25}$/.test(value.metaPixelId || "") ? value.metaPixelId : undefined,
       clarityProjectId: /^[a-z0-9]{5,20}$/.test(value.clarityProjectId || "") ? value.clarityProjectId : undefined,
+      tagManagerContainerId: tagManagerContainer.test(value.tagManagerContainerId || "") ? value.tagManagerContainerId : undefined,
+      localPreview: value.localPreview === true ? true : undefined,
+      localAdProviders: value.localPreview && Array.isArray(value.localAdProviders) ? localAdProviderNames.filter(code => value.localAdProviders!.includes(code)) : undefined,
     };
     syncAnalyticsPage();
   }).catch(() => { /* Storefront remains usable if analytics configuration is unavailable. */ });
@@ -177,6 +244,16 @@ function startProviders() {
   const consent = readAnalyticsConsent();
   if (!consent || !analyticsPath(window.location.pathname)) { stopAnalytics(); return; }
   const win = browser();
+  if (consent.analytics && config.tagManagerContainerId && tagManagerSurface()) startTagManager(config.tagManagerContainerId);
+  if (config.localPreview) {
+    const surface = tagManagerSurface();
+    if (consent.analytics && config.clarityProjectId && surface && !localClaritySurface && !clarityStopped &&
+        signalAnalyticsPreview({ provider: "CLARITY", event: "recording_start", surface })) {
+      document.body.setAttribute("data-clarity-mask", "true");
+      localClaritySurface = surface;
+    }
+    return;
+  }
   if (consent.analytics && config.ga4MeasurementId) {
     win[`ga-disable-${config.ga4MeasurementId}`] = false;
     if (!gaReady) {
@@ -225,10 +302,22 @@ function syncPage() {
   const page = safeUrl();
   if (!consent || !page) { lastPage = ""; previousPage = ""; return; }
   if (consent.analytics) trackLocalTraffic("VISIT");
-  const pageKey = `${page}:${Boolean(consent.analytics && gaReady)}:${Boolean(consent.advertising && metaReady && metaAllowed())}`;
+  const tagSurface = tagManagerSurface();
+  const localSurface = previewSurface();
+  const localGa = config.localPreview && consent.analytics && config.ga4MeasurementId && localSurface;
+  const localMeta = config.localPreview && consent.advertising && config.metaPixelId && tagSurface && metaAllowed();
+  const localAds = consent.advertising ? activeLocalAdProviders() : [];
+  const pageKey = `${page}:${Boolean(consent.analytics && (gaReady || localGa))}:${Boolean(consent.advertising && (metaReady || localMeta) && metaAllowed())}:${Boolean(consent.analytics && config.tagManagerContainerId && tagSurface)}:${localAds.join(",")}`;
   if (lastPage === pageKey) return;
   if (consent.analytics && gaReady) browser().gtag?.("event", "page_view", { page_location: page, page_referrer: previousPage, page_title: `pikaanghana | ${analyticsPath(window.location.pathname)}`, send_to: config.ga4MeasurementId });
   if (consent.advertising && metaReady && metaAllowed()) browser().fbq?.("trackSingle", config.metaPixelId, "PageView");
+  if (consent.analytics && tagSurface) signalTagManager({ event: "page_view", surface: tagSurface });
+  if (localGa && previewPage.get("GA4") !== page && signalAnalyticsPreview({ provider: "GA4", event: "page_view", surface: localGa })) previewPage.set("GA4", page);
+  if (localMeta && tagSurface && previewPage.get("META") !== page && signalAnalyticsPreview({ provider: "META", event: "page_view", surface: tagSurface })) previewPage.set("META", page);
+  const adsSurface = localSurface || (localAds.includes("INSTAGRAM") ? previewSurface(new URL(page)) : undefined);
+  if (adsSurface) for (const provider of localAds) {
+    if (previewPage.get(provider) !== page && signalAnalyticsPreview({ provider, event: "page_view", surface: adsSurface })) previewPage.set(provider, page);
+  }
   lastPage = pageKey;
   previousPage = page;
 }
@@ -286,6 +375,14 @@ function dispatchCommerceEvent(name: string, input: AnalyticsPayload, options?: 
   const persistent = name === "purchase";
   const dedupe = persistent ? payload.transaction_id : options?.dedupeKey;
   let sent = false;
+  const tagSurface = tagManagerSurface();
+  if (consent.analytics && tagSurface && tagActions.has(name)) {
+    const key = `tag-manager:${config.tagManagerContainerId}:${name}:${dedupe}`;
+    if ((!dedupe || !alreadySent(key, false)) && signalTagManager({ event: name as TagManagerAction, surface: tagSurface, itemCount: payload.items?.length })) {
+      if (dedupe) rememberSent(key, false);
+      sent = true;
+    }
+  }
   if (consent.analytics && gaReady) {
     const key = `ga4:${config.ga4MeasurementId}:${name}:${dedupe}`;
     if (!dedupe || !alreadySent(key, persistent)) {
@@ -295,6 +392,22 @@ function dispatchCommerceEvent(name: string, input: AnalyticsPayload, options?: 
     }
   }
   const metaNames: Record<string, string> = { view_item: "ViewContent", add_to_cart: "AddToCart", add_to_wishlist: "AddToWishlist", begin_checkout: "InitiateCheckout", add_payment_info: "AddPaymentInfo", purchase: "Purchase" };
+  if (config.localPreview) {
+    const localAds = consent.advertising ? activeLocalAdProviders() : [];
+    const surface = previewSurface() || (localAds.includes("INSTAGRAM") ? previewSurface(new URL(safeUrl())) : undefined);
+    const event = name as AnalyticsPreviewSignal["event"];
+    const destinations: AnalyticsPreviewSignal["provider"][] = [];
+    if (surface && consent.analytics && config.ga4MeasurementId) destinations.push("GA4");
+    if (tagSurface && consent.advertising && config.metaPixelId && metaAllowed() && metaNames[name]) destinations.push("META");
+    for (const provider of localAds) if (findPreviewProtocolEvent(provider, name)) destinations.push(provider);
+    for (const provider of destinations) {
+      const key = `preview:${provider}:${name}:${dedupe}`;
+      if ((!dedupe || !alreadySent(key, false)) && surface && signalAnalyticsPreview({ provider, event, surface, itemCount: payload.items?.length })) {
+        if (dedupe) rememberSent(key, false);
+        sent = true;
+      }
+    }
+  }
   if (consent.advertising && metaReady && metaAllowed() && metaNames[name]) {
     const key = `meta:${config.metaPixelId}:${name}:${dedupe}`;
     if (!dedupe || !alreadySent(key, persistent)) {

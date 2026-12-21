@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { createElement, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { commerceApi } from "@/lib/commerce-api";
@@ -33,7 +34,7 @@ function HtmlNodes({ nodes }: { nodes: ThemeHtmlNode[] }) {
 
 function sortedProducts(block: ThemeBlock, products: Product[], signals: Record<string, PublicProductSignal>) {
   if (block.kind === "featured") return block.selections.flatMap(id => products.find(product => product.id === id || product.slug === id) ?? []);
-  const inStock = products.filter(product => product.variants?.some(variant => variant.stock > 0));
+  const inStock = products.filter(product => product.variants?.some(isVariantAvailable));
   if (block.kind === "arrivals") return inStock.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")).slice(0, 8);
   const field = block.kind === "trending" ? "recentSales" : "bestSelling";
   return inStock.filter(product => (signals[product.id]?.[field] || 0) > 0)
@@ -137,7 +138,7 @@ export function StoreThemeHomeSections({ theme, products, collections, renderPro
         body = paragraphs(block.body);
     }
 
-    return <section key={block.id} id={`theme-${block.id}`} className={`section store-theme-block theme-block-${block.kind}`}>
+    return <section key={block.id} id={`theme-${block.id}`} className={`section store-theme-block theme-block-${block.kind}`} data-reveal={preview ? undefined : ""}>
       <h2>{block.heading}</h2>
       {block.kind !== "video" && block.media && <img className="theme-section-image" src={block.media} loading="lazy" alt={block.caption} />}
       {body}

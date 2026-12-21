@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { useState, type ReactElement } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link } from "@tanstack/react-router";
@@ -42,10 +43,10 @@ function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { pro
   const variants = product.variants || [];
   const chosen = groups.length ? variants.find(variant => groups.every(group => selected[group.name] && variant.options[group.name] === selected[group.name])) : variants.find(variant => variant.id === variantId);
   const missing = groups.filter(group => !selected[group.name]).map(group => group.name);
-  const available = Boolean(chosen && chosen.stock > 0);
-  const availablePrices = variants.filter(variant => variant.stock > 0).map(variant => variant.price);
+  const available = Boolean(chosen && isVariantAvailable(chosen));
+  const availablePrices = variants.filter(isVariantAvailable).map(variant => variant.price);
   const price = chosen?.price ?? (availablePrices.length ? Math.min(...availablePrices) : product.price);
-  const canChoose = (name: string, value: string) => variants.some(variant => variant.stock > 0 && variant.options[name] === value && Object.entries(selected).every(([other, selectedValue]) => other === name || variant.options[other] === selectedValue));
+  const canChoose = (name: string, value: string) => variants.some(variant => isVariantAvailable(variant) && variant.options[name] === value && Object.entries(selected).every(([other, selectedValue]) => other === name || variant.options[other] === selectedValue));
   const choose = (name: string, value: string) => {
     setError("");
     setSelected(previous => {
@@ -75,7 +76,7 @@ function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { pro
         <legend>{group.name}{selected[group.name] && <span>{selected[group.name]}</span>}</legend>
         <div>{group.values.map(value => <button key={value} type="button" aria-pressed={selected[group.name] === value} disabled={!canChoose(group.name, value) && selected[group.name] !== value} onClick={() => choose(group.name, value)}>{value}</button>)}</div>
       </fieldset>)}
-      {groups.length === 0 && <fieldset disabled={pending}><legend>Choose an option</legend><div className="product-quick-add-variant-list">{variants.map(variant => <button key={variant.id} type="button" aria-pressed={variantId === variant.id} disabled={variant.stock < 1} onClick={() => { setVariantId(variant.id); setError(""); }}>{variantLabel(variant)} <strong>{money(priceIncludingTax(variant.price, product.taxRate, product.priceIncludesTax))}</strong></button>)}</div></fieldset>}
+      {groups.length === 0 && <fieldset disabled={pending}><legend>Choose an option</legend><div className="product-quick-add-variant-list">{variants.map(variant => <button key={variant.id} type="button" aria-pressed={variantId === variant.id} disabled={!isVariantAvailable(variant)} onClick={() => { setVariantId(variant.id); setError(""); }}>{variantLabel(variant)} <strong>{money(priceIncludingTax(variant.price, product.taxRate, product.priceIncludesTax))}</strong></button>)}</div></fieldset>}
     </div>
     <p className="product-quick-add-hint" aria-live="polite">{missing.length ? `Select ${missing.join(" and ")}.` : chosen ? available ? `${variantLabel(chosen)} · Available` : "This option is sold out. Choose another option." : "Select an available option."}</p>
     {error && <p className="product-quick-add-error" role="alert">{error}</p>}

@@ -32,7 +32,7 @@ export function useStoreNavigation(open: boolean, onClose: () => void) {
       closeRef.current();
     };
     document.body.classList.add("mobile-overlay-open");
-    panel?.querySelector<HTMLElement>("a[href], button:not([disabled])")?.focus();
+    panel?.querySelector<HTMLElement>("a[href], button:not([disabled]), summary")?.focus({ preventScroll: true });
     document.addEventListener("keydown", keydown);
     document.addEventListener("focusin", focusin);
     mobile.addEventListener("change", resize);

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import * as BagDialog from "@radix-ui/react-dialog";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import {
   ArrowRight,
   ChevronDown,
@@ -16,6 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { openAnalyticsPreferences } from "@/lib/analytics";
+import { localJournalAvailable } from "@/lib/content-page";
+import { StorefrontLanguageSelector } from "./StorefrontLanguageSelector";
+import { StoreMarketSelector } from "./StoreMarketSelector";
+import { SkipToStoreContent } from "./StoreHeader";
 import { analyticsItemsForCart, analyticsItemsForProducts } from "@/lib/commerce-analytics";
 import { useCommerceImpression } from "@/lib/commerce-analytics-hooks";
 import { Route } from "@/routes/index";
@@ -47,6 +51,7 @@ export function EcommerceHome() {
   const bagTrigger = useRef<HTMLButtonElement>(null);
   useEditorialMotion(storefrontRoot);
   const initial = Route.useLoaderData();
+  const { hostname } = useRouter().options.context;
   const storefront = useStorefrontConfig(),
     products = useStoreProducts(initial.products),cart = useCommerceCart();
   const wishlist = useCommerceWishlist();
@@ -118,6 +123,7 @@ export function EcommerceHome() {
   };
   return (
     <div id="top" className="store-shell home-storefront" ref={storefrontRoot} {...storeThemeDesign(theme)}>
+      <SkipToStoreContent />
       <CampaignSlot placement="HOME_HERO" />
       <CampaignAnnouncement />
       <div className="announcement">
@@ -223,7 +229,7 @@ export function EcommerceHome() {
         )}
       </AnimatePresence>
       <span className="scroll-wordmark" data-wordmark-overlay aria-hidden="true">{storefront.storeName}</span>
-      <main>
+      <main id="store-content" tabIndex={-1}>
         <CampaignSlot placement="HOME_INLINE" />
         <section className="home-hero-scene" aria-label="The pikaanghana collection">
         <section className="hero home-hero">
@@ -409,7 +415,9 @@ export function EcommerceHome() {
           <Link to="/shop" search={{ category: "Co-ords" }}>Co-ords</Link>
         </HomeFooterSection>
         <HomeFooterSection title="Company">
-          {!theme?.replaceDefaultHome && <><a href="#values">Our promise</a><a href="#journal">Style journal</a></>}
+          {!theme?.replaceDefaultHome && <a href="#values">Our promise</a>}
+          {localJournalAvailable(hostname) ? <Link to="/pages/$slug" params={{ slug: "journal" }}>Style journal</Link> : !theme?.replaceDefaultHome && <a href="#journal">Style journal</a>}
+          <StorefrontLanguageSelector />
           <a href="/pages/about">About</a>
         <a href="/pages/faq">FAQ</a>
         <Link to="/privacy">Privacy</Link>
@@ -427,6 +435,7 @@ export function EcommerceHome() {
           <a href="/admin">Store admin</a>
           <Link to="/account" search={{ tab: "Support" }}>Support</Link>
         </HomeFooterSection></>}
+        <StoreMarketSelector />
         <p className="developer-credit">
           <strong className="copyright-badge">
             © {new Date().getFullYear()} {(storefront.legalName || storefront.storeName).toUpperCase()}. All rights reserved.
@@ -538,14 +547,15 @@ export function EcommerceHome() {
 
 function HomeFooterSection({ title, children }: { title: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const content = useId();
 
   return (
     <section className="footer-section">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" aria-expanded={open} aria-controls={content} onClick={() => setOpen((value) => !value)}>
         <span>{title}</span>
         <ChevronDown />
       </button>
-      <div className={`footer-section-content${open ? " open" : ""}`}>{children}</div>
+      <div id={content} className={`footer-section-content${open ? " open" : ""}`}>{children}</div>
     </section>
   );
 }

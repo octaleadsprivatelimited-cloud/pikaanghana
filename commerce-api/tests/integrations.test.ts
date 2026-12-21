@@ -85,6 +85,18 @@ describe("integration runtime safety", () => {
       ),
     ).toBeUndefined();
   });
+  it("exposes only enabled fixture adapters in TEST without identifier data or a live connection claim", () => {
+    const providers = [
+      { ...record("ads", "TEST"), kind: "ANALYTICS", provider: "google-ads-preview", publicConfig: { fixtureId: "AW-424242" } },
+      { ...record("tiktok", "TEST"), kind: "ANALYTICS", provider: "tiktok-pixel-preview", publicConfig: { fixtureId: "LOCALTEST123" } },
+      { ...record("insta", "TEST"), kind: "ANALYTICS", provider: "instagram-meta-preview", publicConfig: { fixtureId: "123456789" } },
+    ];
+    expect(publicAnalyticsConfig(providers, "development")).toEqual({ localAdProviders: ["GOOGLE_ADS", "TIKTOK", "INSTAGRAM"], localPreview: true });
+    expect(publicAnalyticsConfig(providers.map(value => ({ ...value, environment: "LIVE" })), "production")).toEqual({});
+    const item = providers[0]!;
+    expect(integrationDto({ definition: integrationDefinition(item.kind, item.provider)!, environment: "TEST", record: item, credentials: {}, mask: () => "" }))
+      .toMatchObject({ connected: false, status: "LOCAL_PREVIEW_READY", capabilities: { localPreview: true, liveOperations: false } });
+  });
 
   it("selects TEST only outside production and never falls back to LIVE", () => {
     const test = record("test", "TEST");

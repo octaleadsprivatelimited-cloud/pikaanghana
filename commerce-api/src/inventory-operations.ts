@@ -2,12 +2,14 @@ import { Prisma, type Inventory, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { orderExportDates } from "./orders-export.js";
+import { hasTradeDeferredCommitment } from "./trade-deferred.js";
 
 export const inventoryVariantParams = z.object({ variantId: z.uuid() });
 export const variantDeleteParams = inventoryVariantParams.extend({ id: z.uuid() });
 export const variantDeleteRequest = z.object({ updatedAt: z.iso.datetime({ precision: 3 }) }).strict();
 const version = z.number().int().min(0).max(2_147_483_646);
 export const inventoryThresholdRequest = z.object({ lowStockAt: z.number().int().min(0).max(1_000_000), version }).strict();
+export const inventoryTrackingRequest = z.object({ inventoryTracked: z.boolean(), version }).strict();
 export const inventoryCountRequest = z.object({ countedOnHand: z.number().int().min(0).max(1_000_000), version, requestKey: z.uuid(), note: z.string().trim().min(3).max(500) }).strict();
 export const inventoryCountsQuery = z.object({ page: z.coerce.number().int().min(1).max(1000).default(1) }).strict();
 export const inventoryValuationQuery = z.object({ search: z.string().trim().max(120).default(""), stock: z.enum(["all", "low", "out"]).default("all"), includeArchived: z.enum(["true", "false"]).default("false") }).strict();
@@ -21,18 +23,49 @@ const discrepancyDateMessage = "Choose a valid date range of up to 93 days.";
 export const inventoryDiscrepancyQuery = discrepancyFilters.refine(boundedDiscrepancyDates, discrepancyDateMessage);
 export const inventoryDiscrepancyPageQuery = discrepancyFilters.extend({ page: z.coerce.number().int().min(1).max(200).default(1) }).refine(boundedDiscrepancyDates, discrepancyDateMessage);
 
-export const inventoryRecord = (inventory: Pick<Inventory, "variantId" | "onHand" | "reserved" | "lowStockAt" | "version">) => {
+export const inventoryRecord = (inventory: Pick<Inventory, "variantId" | "onHand" | "reserved" | "lowStockAt" | "version"> & { tracked?: boolean }) => {
   const available = Math.max(0, inventory.onHand - inventory.reserved);
-  return { ...inventory, available, lowStock: available <= inventory.lowStockAt };
+  const inventoryTracked = inventory.tracked !== false;
+  return { variantId: inventory.variantId, onHand: inventory.onHand, reserved: inventory.reserved, lowStockAt: inventory.lowStockAt,
+    version: inventory.version, inventoryTracked, available, lowStock: inventoryTracked && available <= inventory.lowStockAt };
 };
 const missing = () => new AppError(404, "INVENTORY_NOT_FOUND", "Inventory record not found.");
 const changed = () => new AppError(409, "INVENTORY_CHANGED", "Stock changed. Refresh inventory before retrying.");
 
 async function inventoryLock(tx: Prisma.TransactionClient, variantId: string) {
   await tx.$queryRaw`SELECT id FROM \`Inventory\` WHERE variantId = ${variantId} FOR UPDATE`;
-  const row = await tx.inventory.findUnique({ where: { variantId }, select: { id: true, variantId: true, onHand: true, reserved: true, lowStockAt: true, version: true } });
+  const row = await tx.inventory.findUnique({ where: { variantId }, select: { id: true, variantId: true, tracked: true, onHand: true, reserved: true, lowStockAt: true, version: true } });
   if (!row) throw missing();
   return row;
+}
+
+export async function updateInventoryTracking(db: PrismaClient, variantId: string, input: z.infer<typeof inventoryTrackingRequest>, actorId: string) {
+  return db.$transaction(async tx => {
+    const { id, ...current } = await inventoryLock(tx, variantId);
+    if (current.tracked === input.inventoryTracked) return inventoryRecord(current);
+    if (current.version !== input.version) throw changed();
+    if (!input.inventoryTracked) {
+      const [siteStock, purchase, transfer, backorder, policy, order, wholesale, replacement, posReturn] = await Promise.all([
+        tx.warehouseStock.findFirst({ where: { variantId, onHand: { not: 0 } }, select: { variantId: true } }),
+        tx.warehousePurchaseLine.findFirst({ where: { variantId, purchase: { status: { in: ["EXPECTED", "PARTIAL"] } } }, select: { variantId: true } }),
+        tx.warehouseTransfer.findFirst({ where: { variantId, status: "IN_TRANSIT" }, select: { id: true } }),
+        tx.retailBackorder.findFirst({ where: { variantId, OR: [{ status: "QUEUED" }, { status: "READY", readyUntil: { gt: new Date() } }] }, select: { id: true } }),
+        tx.retailBackorderPolicy.findFirst({ where: { variantId, enabled: true }, select: { variantId: true } }),
+        tx.orderItem.findFirst({ where: { variantId, inventoryTracked: true,
+          order: { status: { in: ["PENDING", "PAYMENT_PENDING", "PAID", "CONFIRMED", "PROCESSING", "PACKED"] } } }, select: { id: true } }),
+        hasTradeDeferredCommitment(tx, variantId),
+        tx.returnExchange.findFirst({ where: { replacementVariantId: variantId, status: { in: ["REQUESTED", "APPROVED", "RECEIVED"] } }, select: { returnId: true } }),
+        tx.localPosReturn.findFirst({ where: { status: "PENDING", OR: [{ replacementId: variantId }, { restock: true, item: { variantId } }] }, select: { id: true } }),
+      ]);
+      if (current.onHand !== 0 || current.reserved !== 0 || siteStock || purchase || transfer || backorder || policy || order || wholesale || replacement || posReturn)
+        throw new AppError(409, "INVENTORY_TRACKING_IN_USE", "Clear physical stock and finish open stock orders, transfers, receipts and backorders before turning tracking off.");
+    }
+    const updated = await tx.inventory.update({ where: { id }, data: { tracked: input.inventoryTracked, version: { increment: 1 } } });
+    await tx.auditLog.create({ data: { userId: actorId, action: "inventory.tracking_updated", resource: "variant", resourceId: variantId,
+      before: { inventoryTracked: current.tracked }, after: { inventoryTracked: updated.tracked, version: updated.version },
+    } });
+    return inventoryRecord(updated);
+  }, { isolationLevel: "ReadCommitted" });
 }
 
 export async function updateInventoryThreshold(db: PrismaClient, variantId: string, input: z.infer<typeof inventoryThresholdRequest>, actorId: string) {
@@ -63,6 +96,7 @@ export async function recordInventoryCount(db: PrismaClient, variantId: string, 
         return { count: countSummary(prior), inventory: inventoryRecord(current), replayed: true };
       }
       if (current.version !== input.version) throw changed();
+      if (!current.tracked) throw new AppError(409, "INVENTORY_NOT_TRACKED", "Enable inventory tracking before recording a physical count.");
       if (input.countedOnHand < current.reserved) throw new AppError(409, "INVENTORY_COUNT_BELOW_RESERVED", "The physical count is below reserved stock. Review the reservations before recording it.");
       const saved = await tx.inventoryStockCount.create({ data: { inventoryId: id, requestKey: input.requestKey, expectedVersion: input.version, previousOnHand: current.onHand, countedOnHand: input.countedOnHand, reserved: current.reserved, note: input.note } });
       const result = countSummary(saved);
@@ -132,6 +166,7 @@ async function reportRows(tx: Prisma.TransactionClient, input: ReportFilters) {
   if (variants.length > 5000) throw new AppError(422, "INVENTORY_REPORT_LIMIT", "More than 5,000 variants match. Narrow the report search.");
   const totals = { onHand: 0, reserved: 0, available: 0, low: 0, out: 0, unpricedUnits: 0, value: 0n };
   const rows = variants.flatMap(variant => {
+    if (variant.inventory?.tracked === false) return [];
     const { available, onHand, reserved, lowStock } = inventoryRecord(variant.inventory ?? { variantId: variant.id, onHand: 0, reserved: 0, lowStockAt: 5, version: 0 });
     if ((input.stock === "low" && !lowStock) || (input.stock === "out" && available !== 0)) return [];
     const cost = variant.unitCost === null ? null : BigInt(variant.unitCost.mul(100).toFixed(0));

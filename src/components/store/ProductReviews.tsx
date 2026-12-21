@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
 import { loadPortalSession } from "@/lib/portal-auth";
+import { ReviewAttachments, ReviewMediaEditor, type ReviewAttachment } from "./ReviewMedia";
 
-type Review = { id: string; title: string; body: string; rating: number; status?: string; verified: boolean; helpfulCount: number; votedHelpful?: boolean; merchantReply?: string; createdAt: string };
+type Review = { id: string; title: string; body: string; rating: number; status?: string; verified: boolean; helpfulCount: number; votedHelpful?: boolean; merchantReply?: string; createdAt: string; media?: ReviewAttachment[] };
 type ReviewList = { rows: Review[]; pages: number; count: number; average: number | null };
 type OwnReview = { review: Review | null; eligible: boolean };
 const explain = (error: unknown) => error instanceof Error ? error.message : "Could not save the review.";
@@ -48,6 +49,7 @@ export function ProductReviews({ id }: { id: string }) {
     </header>
     {result.rows.map(review => <article key={review.id}>
       <p><b>{review.rating}/5</b> {review.verified && " · Verified purchase"}</p><h3>{review.title}</h3><p>{review.body}</p>
+      <ReviewAttachments reviewId={review.id} items={review.media} visibility="public" />
       {review.merchantReply && <blockquote><b>pikaanghana</b><p>{review.merchantReply}</p></blockquote>}
       <div className="review-actions">
         {signedIn && mine?.review?.id !== review.id ? <>
@@ -82,6 +84,7 @@ export function ProductReviews({ id }: { id: string }) {
           }}>Delete review</button>}
         </div>
       </form>
+      {mine.review && <ReviewMediaEditor key={mine.review.id} reviewId={mine.review.id} items={mine.review.media} onChange={() => { refreshMine(); refresh(); }} />}
     </details> : null}
   </section>;
 }
@@ -96,14 +99,15 @@ export function AdminReviewModeration({ editable }: { editable: boolean }) {
   return <details className="panel admin-commerce-evidence"><summary>Review moderation ({reviews.length})</summary>
     {reviews.map(review => <article key={review.id}>
       <h3>{review.product.name} · {review.rating}/5</h3><b>{review.title}</b><p>{review.body}</p>
+      <ReviewAttachments reviewId={review.id} items={review.media} visibility="admin" />
       {!!review.feedback.length && <ul aria-label="Report reasons">{review.feedback.map((report, index) => <li key={index}>{report.reason}</li>)}</ul>}
       {editable ? <form onSubmit={async event => {
         event.preventDefault();
         const values = new FormData(event.currentTarget); setBusy(review.id);
         try {
-          await commerceApi(`/api/v1/admin/reviews/${review.id}`, { method: "PATCH", body: JSON.stringify({ status: values.get("status"), reply: values.get("reply") }) });
+          await commerceApi(`/api/v1/admin/reviews/${review.id}`, { method: "PATCH", body: JSON.stringify({ status: values.get("status"), reply: values.get("reply"), mediaIds: review.media?.map(item => item.id) ?? [] }) });
           toast.success("Review decision saved"); refresh();
-        } catch (error) { toast.error(explain(error)); } finally { setBusy(""); }
+        } catch (error) { toast.error(explain(error)); refresh(); } finally { setBusy(""); }
       }}>
         <label>Status<select name="status" defaultValue={review.status}><option value="PENDING">Pending</option><option value="APPROVED">Publish</option><option value="REJECTED">Reject</option></select></label>
         <label>Public reply<textarea name="reply" defaultValue={review.merchantReply || ""} maxLength={1500} /></label><button className="secondary" disabled={!!busy}>Save decision</button>

@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import type { Product, Variant } from "../data/commerce";
 import type { AnalyticsItem } from "./analytics";
 
@@ -8,7 +9,7 @@ export function productAnalyticsItem(product: Product, variant?: Variant, quanti
   // The SSR preview catalog is replaced by the API catalog. Do not report its
   // placeholder products, prices or stock as live commerce impressions.
   if (product.preview) return undefined;
-  const option = variant || product.variants?.find((item) => item.stock > 0) || product.variants?.[0];
+  const option = variant || product.variants?.find(isVariantAvailable) || product.variants?.[0];
   if (!option) return undefined;
   return {
     item_id: option.id,

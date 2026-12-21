@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { reportFormats, reportGroups, type AnalysisMetrics, type AnalysisQuery, type AnalysisResult, type ReportGroup } from "./commerce-analysis-contract.js";
+import { historyOrderChannel, initialOrderChannels, orderChannels } from "./admin-order-view-contract.js";
 import { deliveryHistorySources } from "./return-deadline.js";
 import { notificationObject } from "./email-template-safety.js";
 import { matchingCollectionProducts } from "./managed-collections.js";
@@ -32,7 +33,7 @@ const deliveryShipment = {
 const orderSelect = {
   id: true, status: true, createdAt: true, userId: true, subtotal: true, tax: true, discount: true, shipping: true, total: true, addressSnapshot: true,
   coupon: { select: { code: true } }, sourceDraft: { select: { id: true } },
-  history: { where: { OR: [deliveryHistory, { fromStatus: null, source: { in: ["CHECKOUT", "ADMIN_DRAFT"] } }] }, select: { source: true, toStatus: true } },
+  history: { where: { OR: [deliveryHistory, { fromStatus: null, source: { in: Object.keys(initialOrderChannels) } }] }, select: { source: true, toStatus: true } },
   shipments: { where: deliveryShipment, select: { id: true }, take: 1 },
   payments: { where: { currency: "INR" }, select: { amount: true, status: true, provider: true, verifiedAt: true, externalId: true, gatewayTransactionId: true, refunds: { where: { status: "SUCCEEDED" }, select: { amount: true } } } },
 } satisfies Prisma.OrderSelect;
@@ -106,7 +107,10 @@ function dimensions(order: Order, group: ReportGroup) {
   switch (group) {
     case "DAY": return indiaCalendarDate(order.createdAt);
     case "LOCATION": return [region(address.country), region(address.state), region(address.city)].filter(Boolean).join(" · ") || "Unrecorded location";
-    case "CHANNEL": return order.sourceDraft || order.history.some(entry => entry.source === "ADMIN_DRAFT") ? "Staff draft" : order.history.some(entry => entry.source === "CHECKOUT") ? "Online store" : "Unrecorded channel";
+    case "CHANNEL": {
+      const channel = historyOrderChannel(order.history.map(entry => entry.source), Boolean(order.sourceDraft));
+      return channel === "UNKNOWN" ? "Unrecorded channel" : orderChannels[channel];
+    }
     case "CUSTOMER": return order.userId || "Guest / redacted";
     case "ACQUISITION": {
       const campaign = notificationObject(snapshot.campaign);

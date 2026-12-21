@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("../../src/lib/commerce-api", () => ({ commerceApi: vi.fn(async () => ({ ga4MeasurementId: "G-TEST1234", metaPixelId: "123456789", clarityProjectId: "abc12345" })) }));
+const fixtures = vi.hoisted(() => ({ preview: false, ads: [] as string[], signal: vi.fn(() => true), stop: vi.fn(), clear: vi.fn() }));
+vi.mock("../../src/lib/commerce-api", () => ({ commerceApi: vi.fn(async () => ({ ga4MeasurementId: "G-TEST1234", metaPixelId: "123456789", clarityProjectId: "abc12345", ...(fixtures.preview && { localPreview: true, localAdProviders: fixtures.ads }) })) }));
+vi.mock("../../src/lib/analytics-preview", () => ({ signalAnalyticsPreview: fixtures.signal, stopAnalyticsPreview: fixtures.stop, clearAnalyticsPreview: fixtures.clear }));
 const analyticsModule = "../../src/lib/analytics.ts";
 const consentKey = "pikaanghana_tracking_consent_v1";
 let storage: Map<string, string>;
@@ -11,6 +13,9 @@ const commands = () => (win.dataLayer || []).map((args: IArguments) => Array.fro
 const purchase = { transaction_id: "PG-2026001", value: 99, currency: "INR", shipping: 15, tax: 5, items: [{ item_id: "variant_123", item_name: "Cotton kurta", price: 99, quantity: 1 }] };
 beforeEach(() => {
   vi.resetModules();
+  fixtures.preview = false;
+  fixtures.ads = [];
+  vi.clearAllMocks();
   storage = new Map(); scripts = [];
   const localStorage = { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) };
   win = { location: Object.assign(new URL("https://pikaanghana.com/shop"), { reload: vi.fn() }), addEventListener: vi.fn(), dispatchEvent: vi.fn(), history: { pushState: vi.fn((_data, _unused, url) => { win.location = Object.assign(new URL(String(url), win.location.href), { reload: vi.fn() }); }), replaceState: vi.fn() } };
@@ -100,5 +105,49 @@ describe("consent-aware analytics delivery", () => {
     win.gtag = () => { throw new Error("Blocked third-party SDK"); };
     expect(() => analytics.trackCommerceEvent("purchase", purchase)).not.toThrow();
     expect(analytics.trackCommerceEvent("purchase", purchase)).toBe(false);
+  });
+  it("runs local GA4 and Clarity after analytics opt-in, and Meta after distinct advertising opt-in without provider scripts", async () => {
+    fixtures.preview = true;
+    const analytics = await import(analyticsModule);
+    await analytics.initializeAnalytics();
+    expect(scripts).toEqual([]);
+    expect(fixtures.signal).not.toHaveBeenCalled();
+    grant(true, false); analytics.syncAnalyticsPage();
+    expect(fixtures.signal.mock.calls).toEqual([
+      [{ provider: "CLARITY", event: "recording_start", surface: "shop" }],
+      [{ provider: "GA4", event: "page_view", surface: "shop" }],
+    ]);
+    expect(doc.body.setAttribute).toHaveBeenCalledWith("data-clarity-mask", "true");
+    expect(analytics.trackCommerceEvent("add_to_cart", { ...purchase, email: "private@example.test" } as any)).toBe(true);
+    expect(fixtures.signal).toHaveBeenLastCalledWith({ provider: "GA4", event: "add_to_cart", surface: "shop", itemCount: 1 });
+    grant(true, true); analytics.syncAnalyticsPage();
+    expect(fixtures.signal).toHaveBeenCalledWith({ provider: "META", event: "page_view", surface: "shop" });
+    win.history.pushState({}, "", "/account");
+    expect(fixtures.signal).toHaveBeenCalledWith({ provider: "CLARITY", event: "recording_stop", surface: "shop" });
+    expect(fixtures.stop).toHaveBeenCalled();
+    expect(scripts).toEqual([]);
+    analytics.saveAnalyticsConsent({ analytics: false, advertising: false });
+    expect(fixtures.clear.mock.calls).toEqual([["GA4"], ["CLARITY"], ["META"], ["GOOGLE_ADS"], ["TIKTOK"], ["INSTAGRAM"]]);
+  });
+  it("requires advertising consent for fixture conversion previews and scopes Instagram to explicit campaign landings", async () => {
+    fixtures.preview = true;
+    fixtures.ads = ["GOOGLE_ADS", "TIKTOK", "INSTAGRAM"];
+    grant(true, false);
+    const analytics = await import(analyticsModule);
+    await analytics.initializeAnalytics();
+    expect(fixtures.signal).not.toHaveBeenCalledWith(expect.objectContaining({ provider: "TIKTOK" }));
+    grant(true, true); analytics.syncAnalyticsPage();
+    expect(fixtures.signal).toHaveBeenCalledWith({ provider: "GOOGLE_ADS", event: "page_view", surface: "shop" });
+    expect(fixtures.signal).toHaveBeenCalledWith({ provider: "TIKTOK", event: "page_view", surface: "shop" });
+    expect(fixtures.signal).not.toHaveBeenCalledWith(expect.objectContaining({ provider: "INSTAGRAM" }));
+    win.history.pushState({}, "", "/product/example?utm_source=instagram&utm_medium=social");
+    analytics.syncAnalyticsPage();
+    analytics.trackCommerceEvent("view_item", purchase);
+    expect(fixtures.signal).toHaveBeenCalledWith({ provider: "INSTAGRAM", event: "view_item", surface: "product", itemCount: 1 });
+    expect(scripts).toHaveLength(0);
+    fixtures.signal.mockClear();
+    win.history.pushState({}, "", "/product/example?utm_source=instagram&utm_medium=social&email=private@example.test");
+    analytics.syncAnalyticsPage();
+    expect(fixtures.signal).not.toHaveBeenCalledWith(expect.objectContaining({ provider: "INSTAGRAM" }));
   });
 });

@@ -2,13 +2,16 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient, type StorePage } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "./errors.js";
+import { blogFields, blocks } from "./content-layout-schema.js";
 
 export const pageSlugSchema = z.string().trim().toLowerCase().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, numbers and hyphens");
-const pageContentSchema = z.object({
+export const pageContentSchema = z.object({
   title: z.string().trim().min(1).max(150),
   body: z.string().trim().min(1).max(20_000),
   seoTitle: z.string().trim().max(150).default(""),
   seoDescription: z.string().trim().max(300).default(""),
+  blocks: blocks.optional(),
+  blog: blogFields.optional(),
 }).strict();
 export const createPageSchema = pageContentSchema.extend({ slug: pageSlugSchema }).strict();
 const revisionSchema = z.number().int().positive();
@@ -26,7 +29,7 @@ const missing = () => new AppError(404, "PAGE_NOT_FOUND", "Page not found");
 const changed = () => new AppError(409, "PAGE_CHANGED", "Another edit was saved. Reload the page before making changes.");
 const pageSize = 25;
 
-function liveVersion(record: Pick<StorePage, "published" | "publishedAt" | "scheduled" | "scheduledAt">, now = new Date()) {
+export function liveVersion(record: Pick<StorePage, "published" | "publishedAt" | "scheduled" | "scheduledAt">, now = new Date()) {
   if (record.scheduledAt && record.scheduledAt <= now && record.scheduled) return { content: record.scheduled, at: record.scheduledAt };
   return { content: record.published, at: record.publishedAt };
 }
@@ -105,6 +108,7 @@ export class ContentPages {
     try {
       if (this.db) return adminPage(await this.db.$transaction(async tx => {
         const page = await tx.storePage.create({ data: newPage });
+        await savePageVersion(tx, page, "content.create");
         await tx.auditLog.create({ data: { userId: actorId, action: "content.create", resource: "store_page", resourceId: page.id, after: { slug, revision: page.revision } } });
         return page;
       }));
@@ -121,6 +125,27 @@ export class ContentPages {
 
   edit(slug: string, { revision, ...draft }: PageCopy & { revision: number }, actorId: string) {
     return this.mutate(slug, revision, actorId, "content.edit", () => ({ title: draft.title, draft }));
+  }
+
+  async versions(slug: string, page: number) {
+    if (!this.db) return { versions: [], page, totalPages: 1 };
+    const record = await this.db.storePage.findFirst({ where: { slug, deletedAt: null }, select: { id: true } });
+    if (!record) throw missing();
+    const where = { pageId: record.id };
+    const [rows, total] = await this.db.$transaction([
+      this.db.storePageVersion.findMany({ where, orderBy: { revision: "desc" }, skip: (page - 1) * pageSize, take: pageSize }),
+      this.db.storePageVersion.count({ where }),
+    ]);
+    return { versions: rows.map(row => ({ revision: row.revision, action: row.action, createdAt: row.createdAt, wasPublished: row.published !== null })), page, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
+  }
+
+  async restore(slug: string, revision: number, sourceRevision: number, copy: "draft" | "published", actor: string) {
+    if (!this.db) throw missing();
+    const source = await this.db.storePageVersion.findFirst({ where: { revision: sourceRevision, page: { slug, deletedAt: null } }, select: { draft: true, published: true } });
+    const draft = source && (copy === "draft" ? source.draft : source.published);
+    if (!draft) throw missing();
+    const content = pageContentSchema.parse(draft);
+    return this.mutate(slug, revision, actor, "content.restore_draft", () => ({ title: content.title, draft: content }));
   }
 
   publish(slug: string, { revision, action, scheduledAt }: PagePublication, actorId: string) {
@@ -159,9 +184,20 @@ export class ContentPages {
         ...(scheduled === undefined ? {} : { scheduled: scheduled === null ? Prisma.DbNull : pageContentSchema.parse(scheduled) }),
       } });
       if (updated.count !== 1) throw changed();
+      const next = await tx.storePage.findUniqueOrThrow({ where: { slug } });
+      await savePageVersion(tx, record, "content.checkpoint");
+      await savePageVersion(tx, next, action);
       await tx.auditLog.create({ data: { userId: actorId, action, resource: "store_page", resourceId: record.id, after: { slug, revision: revision + 1 } } });
-      return tx.storePage.findUniqueOrThrow({ where: { slug } });
+      return next;
     });
     return adminPage(page, now);
   }
+}
+
+async function savePageVersion(tx: Prisma.TransactionClient, page: StorePage, action: string) {
+  const { id: pageId, revision, draft } = page;
+  const published = liveVersion(page, page.updatedAt).content;
+  await tx.storePageVersion.upsert({ where: { pageId_revision: { pageId, revision } }, update: {},
+    create: { pageId, revision, action, draft: pageContentSchema.parse(draft), published: published ? pageContentSchema.parse(published) : Prisma.DbNull },
+  });
 }

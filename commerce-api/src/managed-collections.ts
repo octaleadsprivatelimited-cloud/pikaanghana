@@ -99,7 +99,7 @@ function productRule(db: Reader, rule: CollectionRule): Prisma.ProductWhereInput
     case "BRAND": return { brandId: rule.value };
     case "NAME": return { name: { contains: rule.value.replace(/[\\%_]/g, "\\$&") } };
     case "IN_STOCK": {
-      const available = { active: true, inventory: { is: { onHand: { gt: db.inventory.fields.reserved } } } } satisfies Prisma.ProductVariantWhereInput;
+      const available = { active: true, inventory: { is: { OR: [{ tracked: false }, { onHand: { gt: db.inventory.fields.reserved } }] } } } satisfies Prisma.ProductVariantWhereInput;
       return { variants: rule.value === "yes" ? { some: available } : { none: available } };
     }
   }

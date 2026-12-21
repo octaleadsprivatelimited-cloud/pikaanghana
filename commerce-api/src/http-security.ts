@@ -27,13 +27,13 @@ export function documentSecurityHeaders(nonce: string, production: boolean): Rec
     "https://*.clarity.ms", "https://www.facebook.com", "https://graph.facebook.com", "https://api.cashfree.com",
     "https://sandbox.cashfree.com", "https://sdk.cashfree.com", "https://payments.cashfree.com", "https://payments-test.cashfree.com"];
   const images = ["'self'", "https:", "data:", "blob:"];
-  const media = ["'self'", "https:"];
+  const media = ["'self'", "https:", "blob:"];
   const mobileOtpEnabled = process.env.MOBILE_OTP_ENABLED === "true";
   if (mobileOtpEnabled) {
     scripts.push("https://www.google.com/recaptcha/");
     connect.push("https://www.google.com/recaptcha/", "https://recaptchaenterprise.googleapis.com");
   }
-  if (!production) for (const value of [process.env.APP_URL, process.env.PUBLIC_UPLOAD_BASE_URL]) {
+  if (!production) for (const value of [process.env.APP_URL, process.env.PUBLIC_UPLOAD_BASE_URL, process.env.VITE_COMMERCE_API_URL]) {
     try {
       const url = new URL(value || "");
       if (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) { images.push(url.origin); media.push(url.origin); }

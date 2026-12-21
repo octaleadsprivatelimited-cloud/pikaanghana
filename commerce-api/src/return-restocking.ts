@@ -21,22 +21,27 @@ async function readEvidence(db: Prisma.TransactionClient, id: string) {
     refund: { select: { status: true, amount: true } },
     items: { orderBy: { id: "asc" }, select: {
       id: true, quantity: true, condition: true, restocked: true,
-      orderItem: { select: { name: true, sku: true, variantId: true, orderId: true } },
+      orderItem: { select: { name: true, sku: true, variantId: true, orderId: true, inventoryTracked: true } },
     } },
   } });
   if (!request) throw new AppError(404, "RETURN_NOT_FOUND", "Return request not found.");
   const inspections = await db.auditLog.findMany({ where: { resource: "return_request", resourceId: id, action: restockAction }, orderBy: { createdAt: "asc" }, select: { id: true, after: true, createdAt: true } });
   const damaged = new Map<string, number>();
+  const notRestocked = new Map<string, number>();
   for (const record of inspections) {
-    const after = record.after as { items?: Array<{ itemId: string; damaged: number }> } | null;
-    for (const item of after?.items ?? []) damaged.set(item.itemId, (damaged.get(item.itemId) ?? 0) + item.damaged);
+    const after = record.after as { items?: Array<{ itemId: string; damaged: number; notRestocked?: number }> } | null;
+    for (const item of after?.items ?? []) {
+      damaged.set(item.itemId, (damaged.get(item.itemId) ?? 0) + item.damaged);
+      notRestocked.set(item.itemId, (notRestocked.get(item.itemId) ?? 0) + (item.notRestocked ?? 0));
+    }
   }
   const reimbursed = request.status === "REFUNDED" && (request.refund
     ? request.refund.status === "SUCCEEDED" && Number(request.refund.amount) > 0
     : reimbursementRecords(await db.orderHistory.findMany({ where: { orderId: request.orderId, source: manualReimbursementSource }, select: { source: true, metadata: true } })).some(record => record.returnRequestId === id));
   return {
     ...request, inspections, reimbursed,
-    items: request.items.map(item => ({ ...item, damaged: damaged.get(item.id) ?? 0, remaining: Math.max(0, item.quantity - item.restocked - (damaged.get(item.id) ?? 0)) })),
+    items: request.items.map(item => ({ ...item, damaged: damaged.get(item.id) ?? 0, notRestocked: notRestocked.get(item.id) ?? 0,
+      remaining: Math.max(0, item.quantity - item.restocked - (damaged.get(item.id) ?? 0) - (notRestocked.get(item.id) ?? 0)) })),
   };
 }
 
@@ -44,8 +49,8 @@ export async function readReturnStock(db: PrismaClient, id: string) {
   const evidence = await readEvidence(db, id);
   return {
     canInspect: evidence.reimbursed,
-    items: evidence.items.map(({ id, quantity, condition, restocked, damaged, remaining, orderItem }) => ({
-      id, quantity, condition, restocked, damaged, remaining, name: orderItem.name, sku: orderItem.sku,
+    items: evidence.items.map(({ id, quantity, condition, restocked, damaged, notRestocked, remaining, orderItem }) => ({
+      id, quantity, condition, restocked, damaged, ...(orderItem.inventoryTracked ? {} : { inventoryTracked: false, notRestocked }), remaining, name: orderItem.name, sku: orderItem.sku,
     })),
     inspectionCount: evidence.inspections.length,
   };
@@ -73,23 +78,32 @@ export async function inspectReturnStock(db: PrismaClient, id: string, actor: st
       if (!line || line.orderItem.orderId !== target.orderId || selection.sellable + selection.damaged > line.remaining)
         throw new AppError(409, "RETURN_INSPECTION_QUANTITY", "The inspected quantity exceeds the remaining units on the return.");
     }
-    const movements = items.flatMap(item => {
-      const variantId = evidence.items.find(line => line.id === item.itemId)!.orderItem.variantId;
-      return item.sellable > 0 ? [{ ...item, variantId }] : [];
+    const observed = items.map(item => {
+      const { variantId, inventoryTracked } = evidence.items.find(line => line.id === item.itemId)!.orderItem;
+      return { ...item, variantId, inventoryTracked };
+    });
+    const movements = observed.flatMap(item => {
+      return item.inventoryTracked && item.sellable > 0 ? [item] : [];
     }).sort((a, b) => a.variantId.localeCompare(b.variantId));
     for (const movement of movements) {
       const inventory = await tx.inventory.findUnique({ where: { variantId: movement.variantId }, select: { id: true } });
       if (!inventory) throw new AppError(409, "RETURN_INVENTORY_MISSING", "Inventory for a returned option could not be found.");
-      const changed = await tx.inventory.updateMany({ where: { id: inventory.id, onHand: { lte: 2_147_483_647 - movement.sellable } },
+      const changed = await tx.inventory.updateMany({ where: { id: inventory.id, tracked: true, onHand: { lte: 2_147_483_647 - movement.sellable } },
         data: { onHand: { increment: movement.sellable }, version: { increment: 1 } } });
-      if (!changed.count) throw new AppError(409, "RETURN_INVENTORY_LIMIT", "The adjusted stock would exceed the inventory limit.");
+      if (!changed.count) {
+        const current = await tx.inventory.findUnique({ where: { id: inventory.id }, select: { tracked: true } });
+        if (current?.tracked === false) throw new AppError(409, "INVENTORY_NOT_TRACKED", "Enable inventory tracking before restocking this previously tracked option.");
+        throw new AppError(409, "RETURN_INVENTORY_LIMIT", "The adjusted stock would exceed the inventory limit.");
+      }
       await tx.returnItem.update({ where: { id: movement.itemId }, data: { restocked: { increment: movement.sellable } } });
       await tx.inventoryMovement.create({ data: { inventoryId: inventory.id, quantity: movement.sellable, reason: "RETURN_SELLABLE_RESTOCK",
         referenceId: id, idempotencyKey: `return-restock:${operationKey}:${movement.itemId}` } });
     }
     await tx.auditLog.create({ data: {
       userId: actor, action: restockAction, resource: "return_request", resourceId: id,
-      after: { operationKey, bodyHash, note: input.note, items },
+      after: { operationKey, bodyHash, note: input.note, items: observed.map(({ variantId: _id, inventoryTracked, ...item }) => ({
+        ...item, ...(!inventoryTracked && { notRestocked: item.sellable }),
+      })) },
     } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   return readReturnStock(db, id);

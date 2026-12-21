@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
+import { localJournalAvailable } from "@/lib/content-page";
+import { LocalSupportAssistant } from "../LocalCommerceAssistant";
 import {
   DetailDrawer,
   MetricStrip,
@@ -268,6 +270,8 @@ function TicketDetailContent({
   const [message, setMessage] = useState("");
   const [replyStatus, setReplyStatus] =
     useState<TicketStatus>("WAITING_CUSTOMER");
+  const [previewChannel, setPreviewChannel] = useState<"EMAIL" | "WHATSAPP" | "">("");
+  const previewRequest = useRef({ values: "", key: "" });
   const [savingMessage, setSavingMessage] = useState(false);
   const [savingDetails, setSavingDetails] = useState(false);
   const [escalation, setEscalation] = useState("");
@@ -318,6 +322,9 @@ function TicketDetailContent({
     setSavingMessage(true);
     try {
       const path = mode === "note" ? "internal-notes" : "replies";
+      const channel = mode === "reply" ? previewChannel : "";
+      const values = JSON.stringify([ticketId, body, replyStatus, channel]);
+      if (channel && previewRequest.current.values !== values) previewRequest.current = { values, key: crypto.randomUUID() };
       const updated = await commerceApi<TicketDetail>(
         `/api/v1/admin/support/${encodeURIComponent(ticketId)}/${path}`,
         {
@@ -325,7 +332,7 @@ function TicketDetailContent({
           body: JSON.stringify(
             mode === "note"
               ? { message: body }
-              : { message: body, status: replyStatus },
+              : { message: body, status: replyStatus, ...(channel && { testDelivery: { channel, requestKey: previewRequest.current.key } }) },
           ),
         },
       );
@@ -334,9 +341,10 @@ function TicketDetailContent({
         return;
       }
       resource.setData(updated);
+      previewRequest.current = { values: "", key: "" };
       setMessage((current) => (current === submittedDraft ? "" : current));
       onChanged();
-      toast.success(mode === "note" ? "Internal note added" : "Reply sent");
+      toast.success(mode === "note" ? "Internal note added" : channel ? "Reply and local delivery preview saved" : "Reply sent");
     } catch (error) {
       if (mounted.current)
         toast.error(
@@ -476,6 +484,7 @@ function TicketDetailContent({
                     </time>
                   </div>
                   <p>{entry.body}</p>
+                  {entry.localDelivery && <small>Local {entry.localDelivery === "EMAIL" ? "email" : "WhatsApp"} delivery preview</small>}
                 </article>
               ))
             ) : (
@@ -508,6 +517,7 @@ function TicketDetailContent({
                 <NotebookPen /> Internal note
               </button>
             </div>
+            {mode === "reply" && !message && <LocalSupportAssistant key={ticketId} onApply={setMessage} />}
             <label>
               <span className="sr-only">
                 {mode === "reply" ? "Reply" : "Internal note"}
@@ -524,6 +534,11 @@ function TicketDetailContent({
               />
             </label>
             <div className="ops-compose-actions">
+              {mode === "reply" && localJournalAvailable() && <label>Delivery
+                <select value={previewChannel} disabled={mutationBusy} onChange={event => setPreviewChannel(event.target.value as typeof previewChannel)}>
+                  <option value="">Standard reply</option><option value="EMAIL">Local email preview</option><option value="WHATSAPP">Local WhatsApp preview</option>
+                </select>
+              </label>}
               {mode === "reply" && (
                 <label>
                   After sending

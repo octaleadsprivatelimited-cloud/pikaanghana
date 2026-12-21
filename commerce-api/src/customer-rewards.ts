@@ -5,6 +5,7 @@ import { AppError } from "./errors.js";
 import { reimbursementRecords, manualReimbursementSource } from "./manual-reimbursements.js";
 import { deliveryHistorySources } from "./return-deadline.js";
 import { capturedPaymentReference, moneyMinor } from "./store-performance.js";
+import { localMemberMinimum } from "./local-membership.js";
 
 const configKey = "program:customer-rewards";
 const defaultPolicy = { enabled: false, spendPerPointMinor: 10000, pointValueMinor: 100, referralPoints: 25, matureDays: 30, minimumRedemption: 10 };
@@ -138,15 +139,16 @@ async function balances(tx: Tx, userId: string) {
   const spent = redeemed._sum.points || 0;
   return { purchase, referral, redeemed: spent, balance: purchase + referral - spent };
 }
-export async function accountRewards(db: PrismaClient, userId: string) {
+export async function accountRewards(db: PrismaClient, userId: string, useLocalMembership = false) {
   const [member, claim, config, sums, history] = await Promise.all([
     db.rewardMember.findUnique({ where: { userId }, select: { code: true, createdAt: true } }),
     db.referralClaim.findUnique({ where: { userId }, select: { createdAt: true } }), readRewardsPolicy(db), balances(db, userId),
     db.rewardRedemption.findMany({ where: { userId }, select: { id: true, points: true, valueMinor: true, createdAt: true, card: { select: { suffix: true } } }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
-  return { member, claimedAt: claim?.createdAt ?? null, ...sums, history, enabled: config.policy.enabled, valuePerPoint: config.policy.pointValueMinor, minimum: config.policy.minimumRedemption };
+  const minimum = useLocalMembership ? await localMemberMinimum(db, userId, config.policy.minimumRedemption) : config.policy.minimumRedemption;
+  return { member, claimedAt: claim?.createdAt ?? null, ...sums, history, enabled: config.policy.enabled, valuePerPoint: config.policy.pointValueMinor, minimum };
 }
-export async function redeemRewards(db: PrismaClient, userId: string, input: z.infer<typeof redeemInput>) {
+export async function redeemRewards(db: PrismaClient, userId: string, input: z.infer<typeof redeemInput>, useLocalMembership = false) {
   return db.$transaction(async tx => {
     await lockCustomer(tx, userId);
     const previous = await tx.rewardRedemption.findUnique({ where: { userId_requestKey: { userId, requestKey: input.requestKey } }, select: { points: true, valueMinor: true, card: { select: { suffix: true } } } });
@@ -155,7 +157,8 @@ export async function redeemRewards(db: PrismaClient, userId: string, input: z.i
       return previous;
     }
     const { policy } = await readRewardsPolicy(tx);
-    if (!policy.enabled || input.points < policy.minimumRedemption) throw new AppError(422, "REWARDS_REDEMPTION_UNAVAILABLE", "Check the current minimum redemption and program status.");
+    const minimum = useLocalMembership ? await localMemberMinimum(tx, userId, policy.minimumRedemption) : policy.minimumRedemption;
+    if (!policy.enabled || input.points < minimum) throw new AppError(422, "REWARDS_REDEMPTION_UNAVAILABLE", "Check the current minimum redemption and program status.");
     if ((await balances(tx, userId)).balance < input.points) throw new AppError(409, "REWARDS_BALANCE_LOW", "Your points balance is too low for this redemption.");
     const valueMinor = input.points * policy.pointValueMinor;
     const token = crypto.randomBytes(32).toString("hex");

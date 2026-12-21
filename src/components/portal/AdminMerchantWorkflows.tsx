@@ -62,7 +62,10 @@ export function AdminCommerceWorkflowApprovals({ editPolicy }: { editPolicy: boo
     setBusy("apply"); setFailure("");
     try {
       const { path, method } = approvalOperations[selected.operation];
-      await commerceApi(path.replace(":id", encodeURIComponent(selected.target)), { method, body: JSON.stringify(selected.body),
+      const endpoint = selected.operation === "TRANSLATION_PUBLICATION"
+        ? selected.target.split("/").reduce((url, segment, index) => url.replace([":kind", ":key", ":language"][index] ?? "", encodeURIComponent(segment)), path)
+        : path.replace(":id", encodeURIComponent(selected.target));
+      await commerceApi(endpoint, { method, body: JSON.stringify(selected.body),
         headers: { ...selected.headers, "X-Workflow-Approval": selected.id } });
       setSelected(undefined); toast.success("Approved change applied"); await load();
     } catch (error) { setFailure(errorText(error)); }

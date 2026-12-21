@@ -6,9 +6,9 @@ import { AppError } from "./errors.js";
 import { authorize } from "./security.js";
 import { validate } from "./validate.js";
 import {
-  alertParams, campaignAction, campaignLinkBody, campaignParams, campaignSpecSchema, campaignUpdate, campaignVisitBody,
+  alertParams, campaignAction, campaignLinkBody, campaignParams, campaignSocialRequest, campaignSpecSchema, campaignUpdate, campaignVisitBody,
   changeCampaign, createProductAlert, listCampaignPreviewSamples, listCustomerCampaignPreviews, listProductAlerts, localCampaignsAllowed,
-  markCampaignCheckoutStarted, productAlertInput, readCampaignActivity, recoverCampaignCart, registerCampaignVisit,
+  markCampaignCheckoutStarted, previewSocialCampaign, productAlertInput, readCampaignActivity, recoverCampaignCart, registerCampaignVisit,
   runCampaignTick, saveCampaign, updateProductAlerts, viewCustomerPreview,
 } from "./local-campaigns.js";
 
@@ -50,7 +50,7 @@ export function registerLocalCampaignRoutes(app: express.Express, settings: Sett
   };
 
   app.post("/api/v1/storefront/campaign-visit", limiter(30, 60_000), validate(campaignVisitBody), async (req, res) => {
-    if (!settings.db || req.get("Sec-Fetch-Site") === "cross-site" || !localCampaignsAllowed(environment, databaseUrl, req.hostname) || !await settings.analyticsAllowed(req)) return ok(res, { token: null });
+    if (!settings.db || req.get("Sec-GPC") === "1" || req.get("Sec-Fetch-Site") === "cross-site" || !localCampaignsAllowed(environment, databaseUrl, req.hostname) || !await settings.analyticsAllowed(req)) return ok(res, { token: null });
     return ok(res, await registerCampaignVisit(settings.db, key, req.body));
   });
   const report: express.RequestHandler = async (req, res) => {
@@ -70,6 +70,8 @@ export function registerLocalCampaignRoutes(app: express.Express, settings: Sett
     ok(res, await changeCampaign(dbFor(req), req.principal!.sub, String(req.params.id), req.body)));
   app.get("/api/v1/admin/campaigns/:id/previews", auth, authorize("marketing:update"), validate(campaignParams, "params"), async (req, res) =>
     ok(res, await listCampaignPreviewSamples(dbFor(req), String(req.params.id))));
+  app.post("/api/v1/admin/campaigns/:id/social-preview", auth, authorize("marketing:update"), limiter(20, 60_000), validate(campaignParams, "params"), validate(campaignSocialRequest), async (req, res) =>
+    ok(res, await previewSocialCampaign(dbFor(req), key, String(req.params.id), req.body.channel)));
   app.post("/api/v1/admin/campaigns/scan", auth, authorize("marketing:update"), limiter(6, 60_000), async (req, res) =>
     ok(res, await runLocalCampaignTasks(dbFor(req), key, settings.storefrontHost(req))));
 

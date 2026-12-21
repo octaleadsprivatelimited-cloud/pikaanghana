@@ -1,6 +1,9 @@
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { loadPortalSession } from "@/lib/portal-auth";
 import { AccountGiftCards, chooseGiftCard, chosenGiftCard } from "../portal/AccountCommerceTools";
+import { TestPaymentConfirmation } from "../portal/LocalCheckoutPayments";
+import { LocalPasswordLogin } from "../portal/LocalPassword";
+import { simulatedPaymentMethod, simulatedPaymentMethods, type SimulatedPaymentMethod } from "../../../commerce-api/src/local-checkout-payment-contract";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -20,11 +23,13 @@ import { analyticsItemsForCart, analyticsPurchase, commerceAmount, discountedCom
 import { useCommerceImpression } from "@/lib/commerce-analytics-hooks";
 import { money } from "@/data/commerce";
 import { useCommerceCart } from "@/lib/commerce-cart";
+import { variantPurchaseLimit } from "@/lib/variant-availability";
 import { storefrontPreview } from "@/lib/storefront-preview";
 import { commerceApi, saveCommerceDownload, CommerceApiError, saveAccessToken } from "@/lib/commerce-api";
 import { canAutofillDelivery, checkoutAutofill, checkoutMobileInput, defaultCheckoutAddress, defaultCheckoutBillingAddress, deliveryFields, fillUntouchedFields, type CheckoutAddress, type CheckoutContact, type CheckoutProfile, type SavedCheckoutAddress } from "@/lib/checkout-autofill";
 import { prepareFirebaseAuth, firebaseGoogleCredential, firebaseAuthMessage } from "@/lib/firebase-auth";
 import { MobileCredentialForm } from "./MobileCredentialForm";
+import { AppleCredentialButton } from "./AppleCredentialButton";
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { StorePage } from "./StoreHeader";
 import { OrderTrackingDetails, orderStatusText, type FulfillmentTotals, type OrderHistoryEvent, type OrderShipmentDetails } from "./OrderTrackingDetails";
@@ -82,6 +87,7 @@ type PendingPayment = {
   message: string;
   attemptToken: string;
 };
+type LocalPayment = { id: string; number: string; total: number; etaDays: number; mode: "AUTO" | "MANUAL"; method: SimulatedPaymentMethod };
 const newCheckoutKey = () =>
   typeof window === "undefined"
     ? crypto.randomUUID()
@@ -212,7 +218,7 @@ export function CartPage() {
                     )}
                     {workspace.loaded && variant && (product.variants?.length || 0) > 1 && <label className="bag-option">Change option
                       <select value={variant.id} aria-label={`Change option for ${product.name}`} disabled={cart.pending || workspace.busy} onChange={event => void workspace.update({ action: "replace", variantId: variant.id, nextVariantId: event.target.value, quantity: entry.quantity })}>
-                        {product.variants?.map(option => <option key={option.id} value={option.id} disabled={option.id !== variant.id && option.stock < entry.quantity}>{option.title || Object.values(option.options).join(" / ")}</option>)}
+                        {product.variants?.map(option => <option key={option.id} value={option.id} disabled={option.id !== variant.id && variantPurchaseLimit(option) < entry.quantity}>{option.title || Object.values(option.options).join(" / ")}</option>)}
                       </select>
                     </label>}
                     {workspace.loaded && entry.variantId && <button type="button" disabled={cart.pending || workspace.busy} onClick={() => void workspace.update({ action: "save", variantId: entry.variantId!, quantity: entry.quantity })}>Save for later</button>}
@@ -288,12 +294,26 @@ export function CartPage() {
 
 export function CheckoutPage() {
   const cart = useCommerceCart();
+  const { backorder: backorderId } = useSearch({ from: "/checkout" });
+  const [backorder, setBackorder] = useState<{ id: string; variantId: string; quantity: number; name: string; title: string; price: number }>();
+  const [backorderError, setBackorderError] = useState("");
+  useEffect(() => {
+    if (!backorderId) return;
+    const controller = new AbortController();
+    void commerceApi<NonNullable<typeof backorder>>(`/api/v1/account/retail-backorders/${encodeURIComponent(backorderId)}/checkout`, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) { setBackorder(result); setBackorderError(""); } })
+      .catch(reason => { if (!controller.signal.aborted) setBackorderError(reason instanceof Error ? reason.message : "The approved backorder could not be loaded."); });
+    return () => controller.abort();
+  }, [backorderId]);
+  const checkoutCount = backorderId ? Number(backorder?.id === backorderId) : cart.lines.length;
   const workspace = useCartWorkspace();
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [giftCards, setGiftCards] = useState<Array<{ id: string; suffix: string; balanceMinor: number; disabledAt: string | null; expiresAt: string }>>([]);
   const [giftId, setGiftId] = useState("");
+  const [testPayment, setTestPayment] = useState<{ mode: "AUTO" | "MANUAL"; methods: SimulatedPaymentMethod[] }>();
+  const [testOrder, setTestOrder] = useState<LocalPayment>();
   const storefront = useStorefrontConfig();
-  const coupon = useCoupon(cart.lines);
+  const coupon = useCoupon(backorderId ? [] : cart.lines);
   const checkoutKey = useRef(newCheckoutKey());
   const editedDetails = useRef(new Set<string>());
   const checkoutProfile = useRef<(CheckoutProfile & { role: string }) | null>(null);
@@ -328,7 +348,7 @@ export function CheckoutPage() {
     [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null),
     [paymentSubmitted, setPaymentSubmitted] = useState<PendingPayment | null>(null),
     [busy, setBusy] = useState(false);
-  useCommerceImpression("begin_checkout", analyticsItemsForCart(cart.lines), undefined, checkoutAvailability === "ready");
+  useCommerceImpression("begin_checkout", analyticsItemsForCart(cart.lines), undefined, !backorderId && checkoutAvailability === "ready");
   const postalLookup = usePostalLookup(lookupPin, location => {
     const suggestion = { ...(location.city ? { city: location.city } : {}), ...(location.state ? { state: location.state } : {}) };
     setAddress(current => fillUntouchedFields(current, suggestion, postalEdits.current));
@@ -338,28 +358,35 @@ export function CheckoutPage() {
   const checkCheckoutAvailability = useCallback(async () => {
     setCheckoutAvailability(current => current === "ready" ? current : "loading");
     try {
-      const result = await commerceApi<{ cashfree: { enabled: boolean }; cod: { enabled: boolean }; manualBank?: { enabled: boolean }; giftCard?: { enabled: boolean }; checkout: { enabled: boolean } }>("/api/v1/payments/providers");
-      setCashfreeEnabled(result.cashfree.enabled);
+      const result = await commerceApi<{ cashfree: { enabled: boolean }; cod: { enabled: boolean }; manualBank?: { enabled: boolean }; giftCard?: { enabled: boolean };
+        testPayment?: { mode: "AUTO" | "MANUAL"; methods: SimulatedPaymentMethod[] }; checkout: { enabled: boolean } }>("/api/v1/payments/providers");
+      setCashfreeEnabled(!backorderId && result.cashfree.enabled);
       setCodEnabled(result.cod.enabled);
       setManualBankEnabled(result.manualBank?.enabled === true);
-      setPaymentProvider(current => current === "gift_card" && result.giftCard?.enabled || current === "cod" && result.cod.enabled || current === "cashfree" && result.cashfree.enabled || current === "manual_bank" && result.manualBank?.enabled ? current : result.cashfree.enabled ? "cashfree" : result.cod.enabled ? "cod" : result.manualBank?.enabled ? "manual_bank" : result.giftCard?.enabled ? "gift_card" : "");
-      setCheckoutAvailability(result.checkout?.enabled === true ? "ready" : "unavailable");
+      setTestPayment(result.testPayment);
+      setPaymentProvider(current => {
+        if (!backorderId && current === "gift_card" && result.giftCard?.enabled || current === "cod" && result.cod.enabled || !backorderId && current === "cashfree" && result.cashfree.enabled || current === "manual_bank" && result.manualBank?.enabled ||
+          result.testPayment?.methods.some(method => method === current)) return current;
+        return !backorderId && result.cashfree.enabled ? "cashfree" : result.cod.enabled ? "cod" : result.manualBank?.enabled ? "manual_bank" : !backorderId && result.giftCard?.enabled ? "gift_card" : result.testPayment?.methods[0] ?? "";
+      });
+      setCheckoutAvailability(result.checkout?.enabled && (!backorderId || result.cod.enabled || result.manualBank?.enabled || result.testPayment?.methods.length) ? "ready" : "unavailable");
     } catch {
       setCashfreeEnabled(false);
       setCodEnabled(false);
       setManualBankEnabled(false);
+      setTestPayment(undefined);
       setCheckoutAvailability("error");
     }
-  }, []);
+  }, [backorderId]);
 
   useEffect(() => {
-    sessionStorage.setItem("pikaanghana_commerce_checkout_key", checkoutKey.current);
+    if (!backorderId) sessionStorage.setItem("pikaanghana_commerce_checkout_key", checkoutKey.current);
     void checkCheckoutAvailability();
     const refresh = () => { void checkCheckoutAvailability(); };
     window.addEventListener("focus", refresh);
     const timer = setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 30_000);
     return () => { window.removeEventListener("focus", refresh); clearInterval(timer); };
-  }, [checkCheckoutAvailability, storefront.manualDeliveryEnabled, storefront.codEnabled, storefront.manualBankTransferEnabled]);
+  }, [checkCheckoutAvailability, backorderId, storefront.manualDeliveryEnabled, storefront.codEnabled, storefront.manualBankTransferEnabled]);
 
   useEffect(() => {
     // Delivery setup must be ready before opening the checkout form or loading
@@ -377,7 +404,7 @@ export function CheckoutPage() {
           const active = cards.filter(card => !card.disabledAt && new Date(card.expiresAt).getTime() > Date.now() && card.balanceMinor > 0);
           setGiftCards(active);
           const selection = chosenGiftCard();
-          if (active.some(card => card.id === selection)) { setGiftId(selection); setPaymentProvider("gift_card"); }
+          if (!backorderId && active.some(card => card.id === selection)) { setGiftId(selection); setPaymentProvider("gift_card"); }
         }).catch(() => {});
         setContact((current) => fillUntouchedFields(current, checkoutAutofill(profile).contact, editedDetails.current));
         const addresses = await commerceApi<SavedCheckoutAddress[]>("/api/v1/account/addresses");
@@ -405,7 +432,7 @@ export function CheckoutPage() {
     };
     void loadSavedDetails();
     return () => { cancelled = true; };
-  }, [checkoutAvailability, savedDetailsAttempt]);
+  }, [backorderId, checkoutAvailability, savedDetailsAttempt]);
 
   useEffect(() => {
     if (paymentProvider === "gift_card" && !giftId && giftCards[0]) setGiftId(giftCards[0].id);
@@ -438,8 +465,12 @@ export function CheckoutPage() {
     setContact((current) => ({ ...current, phone: values.contact.phone }));
   };
 
-  const checkoutLines = () =>
-    cart.lines.map(({ product, entry, variant, available, unresolved }) => {
+  const checkoutLines = () => {
+    if (backorderId) {
+      if (!backorder || backorder.id !== backorderId) throw new Error("Load the approved backorder to continue.");
+      return [{ variantId: backorder.variantId, quantity: backorder.quantity }];
+    }
+    return cart.lines.map(({ product, entry, variant, available, unresolved }) => {
       if (unresolved || !variant)
         throw new Error(
           `${product.name} has changed. Remove it from your bag and select an available option again.`,
@@ -450,6 +481,7 @@ export function CheckoutPage() {
         );
       return { variantId: variant.id, quantity: entry.quantity };
     });
+  };
 
   const requestQuote = async (
     provider = paymentProvider,
@@ -462,6 +494,7 @@ export function CheckoutPage() {
     try {
       const body = {
         lines: checkoutLines(),
+        retailBackorderId: backorderId,
         postalCode,
         paymentProvider: provider,
         couponCode: coupon.applied?.code,
@@ -543,8 +576,8 @@ export function CheckoutPage() {
 
   const continueToDelivery = async () => {
     if (!validateDeliveryDetails()) return;
-    trackCampaignCheckoutStart();
-    const defaultProvider = cashfreeEnabled ? "cashfree" : manualBankEnabled ? "manual_bank" : codEnabled ? "cod" : "";
+    if (!backorderId) trackCampaignCheckoutStart();
+    const defaultProvider = cashfreeEnabled ? "cashfree" : manualBankEnabled ? "manual_bank" : codEnabled ? "cod" : testPayment?.methods[0] ?? "";
     const alternative = paymentProvider === "cod" && defaultProvider !== "cod" || paymentProvider === "gift_card" ? defaultProvider : "";
     if (await requestQuote(paymentProvider, "", !alternative)) { setStep(2); return; }
     if (!alternative) return;
@@ -580,7 +613,7 @@ export function CheckoutPage() {
 
   const continueToPayment = () => {
     if (!quote || quoteBusy || coupon.busy || !selectedService) return;
-    trackCommerceEvent("add_shipping_info", {
+    if (!backorderId) trackCommerceEvent("add_shipping_info", {
       items: discountedCommerceItems(analyticsItemsForCart(cart.lines), quote.discount),
       currency: quote.currency,
       value: commerceAmount(Math.max(0, quote.subtotal - quote.discount)),
@@ -589,7 +622,7 @@ export function CheckoutPage() {
     setStep(3);
   };
 
-  const subtotal = quote?.subtotal ?? cart.subtotal,
+  const subtotal = quote?.subtotal ?? (backorderId ? (backorder?.price ?? 0) * (backorder?.quantity ?? 0) : cart.subtotal),
     tax = quote?.tax ?? 0,
     discount = quote?.discount ?? coupon.applied?.discount ?? 0,
     shipping = quote?.shipping,
@@ -652,20 +685,20 @@ export function CheckoutPage() {
         return;
       }
       const submittedLines = checkoutLines();
-      const consumeCheckout = cart.prepareCheckout();
-      const result = await commerceApi<{ order: AnalyticsOrder; payment: { externalId: string; clientToken?: string; environment?: "TEST" | "LIVE" } | null; paymentAttemptToken:string|null; shipping?: { etaDays: number }; paymentFailure?:{message:string;fallbackOptions:string[]}; manualPayment?: { instructions: string } }>(
+      const consumeCheckout = backorderId ? undefined : cart.prepareCheckout();
+      const result = await commerceApi<{ order: AnalyticsOrder & { id: string }; payment: { externalId: string; clientToken?: string; environment?: "TEST" | "LIVE" } | null; paymentAttemptToken:string|null; shipping?: { etaDays: number }; paymentFailure?:{message:string;fallbackOptions:string[]}; manualPayment?: { instructions: string }; localPayment?: { mode: "AUTO" | "MANUAL" } }>(
         "/api/v1/checkout",
         {
           method: "POST",
-          headers: { "idempotency-key": checkoutKey.current },
-          body: JSON.stringify({ lines: submittedLines, postalCode, paymentProvider, shippingService: latestQuote.selectedShipping.service, expectedTotal: latestQuote.total, contact: { ...contact, phone: normalizeMobile(contact.phone) }, shippingAddress: address, billingAddress: sameBillingAddress ? undefined : billingAddress, couponCode: coupon.applied?.code, giftCardId: paymentProvider === "gift_card" ? giftId : undefined, gstin:gstin||undefined, deliveryInstructions: workspace.note || undefined, acceptedTerms: "2026-12-07", campaignToken: readLocalCampaignToken() }),
+          headers: { "idempotency-key": backorderId ? `retail-backorder:${backorderId}` : checkoutKey.current },
+          body: JSON.stringify({ lines: submittedLines, retailBackorderId: backorderId, postalCode, paymentProvider, shippingService: latestQuote.selectedShipping.service, expectedTotal: latestQuote.total, contact: { ...contact, phone: normalizeMobile(contact.phone) }, shippingAddress: address, billingAddress: sameBillingAddress ? undefined : billingAddress, couponCode: coupon.applied?.code, giftCardId: paymentProvider === "gift_card" ? giftId : undefined, gstin:gstin||undefined, deliveryInstructions: backorderId ? undefined : workspace.note || undefined, acceptedTerms: "2026-12-07", campaignToken: backorderId ? undefined : readLocalCampaignToken() }),
         },
       );
       // An accepted order consumes only its submitted quantities. Later bag
       // additions and payment confirmation must leave the remaining bag alone.
-      void consumeCheckout();
+      void consumeCheckout?.();
       const orderAnalytics = analyticsPurchase(result.order);
-      trackCommerceEvent("add_payment_info", {
+      if (!result.localPayment && !backorderId) trackCommerceEvent("add_payment_info", {
         items: orderAnalytics.items,
         currency: orderAnalytics.currency,
         value: orderAnalytics.value,
@@ -673,7 +706,12 @@ export function CheckoutPage() {
       }, { dedupeKey: `payment-info:${result.order.number}` });
       setOrderNumber(result.order.number);
       const etaDays = result.shipping?.etaDays ?? latestQuote.selectedShipping.etaDays;
-      sessionStorage.removeItem("pikaanghana_commerce_checkout_key");
+      if (!backorderId) sessionStorage.removeItem("pikaanghana_commerce_checkout_key");
+      const localMethod = simulatedPaymentMethod(paymentProvider);
+      if (result.localPayment && localMethod) {
+        setTestOrder({ method: localMethod, mode: result.localPayment.mode, id: result.order.id, number: result.order.number, total: result.order.total, etaDays });
+        return;
+      }
       if (result.manualPayment) {
         setManualPayment({ ...result.manualPayment, number: result.order.number, total: result.order.total });
         return;
@@ -795,7 +833,14 @@ export function CheckoutPage() {
       setBusy(false);
     }
   };
-  if (checkoutAvailability !== "ready")
+  if (testOrder)
+    return <StorePage><TestPaymentConfirmation {...testOrder} onPaid={() => {
+      setEstimatedDelivery(new Date(Date.now() + testOrder.etaDays * 86_400_000).toLocaleDateString(storefront.locale, { day: "numeric", month: "long", year: "numeric" }));
+      setConfirmedTotal(testOrder.total); setOrderNumber(testOrder.number); setTestOrder(undefined); setPlaced(true);
+    }} /></StorePage>;
+  if (backorderId && !checkoutCount && !placed)
+    return <StorePage><main className="confirmation"><div role={backorderError ? "alert" : "status"}><h1>{backorderError || "Loading approved backorder…"}</h1><Link to="/account">Return to My account</Link></div></main></StorePage>;
+  if (!placed && checkoutAvailability !== "ready")
     return (
       <StorePage>
         <main className="confirmation">
@@ -927,9 +972,8 @@ export function CheckoutPage() {
       </header>
       <main>
         <section>
-          <Link to="/cart" className="back-link">
-            <ArrowLeft /> Return to bag
-          </Link>
+          {backorderId ? <Link to="/account" className="back-link"><ArrowLeft /> Return to My account</Link> :
+            <Link to="/cart" className="back-link"><ArrowLeft /> Return to bag</Link>}
           <div className="checkout-steps">
             {["Contact", "Delivery", "Payment"].map((x, i) => (
               <button
@@ -1020,7 +1064,7 @@ export function CheckoutPage() {
                   <label>Billing PIN code<input autoComplete="billing postal-code" inputMode="numeric" required pattern="[1-9][0-9]{5}" maxLength={6} value={billingAddress.postalCode} onChange={event => setBillingAddress({ ...billingAddress, postalCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} /></label>
                 </div>
               </fieldset>}
-              <button className="continue" onClick={continueToDelivery} disabled={quoteBusy || coupon.busy || !cart.lines.length}>
+              <button className="continue" onClick={continueToDelivery} disabled={quoteBusy || coupon.busy || !checkoutCount}>
                 {quoteBusy ? "Checking delivery…" : "Continue to delivery"} <ArrowRight />
               </button>
             </div>
@@ -1096,13 +1140,16 @@ export function CheckoutPage() {
                 {manualBankEnabled && <label><input type="radio" name="pay" checked={paymentProvider === "manual_bank"} onChange={() => choosePayment("manual_bank")} disabled={quoteBusy} />
                   <span><b>Manual bank transfer</b><small>Local test method. The order stays unpaid until a bank record is verified.</small></span>
                 </label>}
+                {testPayment?.methods.map(method => <label key={method}><input type="radio" name="pay" checked={paymentProvider === method} onChange={() => void choosePayment(method)} disabled={quoteBusy} />
+                  <span><b>{simulatedPaymentMethods[method]}</b><small>Local test payment · {testPayment.mode === "MANUAL" ? "Staff capture" : "Automatic capture"}</small></span>
+                </label>)}
               </div>
-              {giftCards.length > 0 && <label className="checkout-billing-checkbox"><span>Gift card <select value={paymentProvider === "gift_card" ? giftId : ""} onChange={event => {
+              {!backorderId && giftCards.length > 0 && <label className="checkout-billing-checkbox"><span>Gift card <select value={paymentProvider === "gift_card" ? giftId : ""} onChange={event => {
                 const next = event.target.value;
                 setGiftId(next);
                 chooseGiftCard(next);
                 if (next) choosePayment("gift_card");
-                else if (paymentProvider === "gift_card") choosePayment(codEnabled ? "cod" : cashfreeEnabled ? "cashfree" : "manual_bank");
+                else if (paymentProvider === "gift_card") choosePayment(codEnabled ? "cod" : cashfreeEnabled ? "cashfree" : manualBankEnabled ? "manual_bank" : testPayment?.methods[0] ?? "");
               }}><option value="">Choose a card</option>{giftCards.map(card => <option key={card.id} value={card.id}>Ending {card.suffix} · {money(card.balanceMinor / 100)}</option>)}</select></span></label>}
               <div className="payment-note">
                 <ShieldCheck />
@@ -1118,7 +1165,7 @@ export function CheckoutPage() {
               <button
                 className="continue"
                 onClick={placeOrder}
-                disabled={busy || quoteBusy || coupon.busy || !acceptedTerms || !quote || !cart.lines.length || (paymentProvider === "cod" ? !codEnabled : paymentProvider === "manual_bank" ? !manualBankEnabled : paymentProvider === "gift_card" ? quote.giftCard?.id !== giftId : !cashfreeEnabled)}
+                disabled={busy || quoteBusy || coupon.busy || !acceptedTerms || !quote || !checkoutCount || (paymentProvider === "cod" ? !codEnabled : paymentProvider === "manual_bank" ? !manualBankEnabled : paymentProvider === "gift_card" ? quote.giftCard?.id !== giftId : simulatedPaymentMethod(paymentProvider) ? !testPayment?.methods.some(method => method === paymentProvider) : !cashfreeEnabled)}
               >
                 {busy || quoteBusy
                   ? "Confirming current total…"
@@ -1131,7 +1178,7 @@ export function CheckoutPage() {
         </section>
         <aside>
           <h2>Your order</h2>
-          {cart.lines.map(({ product, entry, variant, unitPrice }, i) => (
+          {backorderId && backorder ? <p>{backorder.quantity} × {backorder.name} · {backorder.title}</p> : cart.lines.map(({ product, entry, variant, unitPrice }, i) => (
             <div className="checkout-line" key={i}>
               <div style={{ background: product.tone }}>
                 {variant?.image || product.image ? (
@@ -1178,7 +1225,7 @@ export function CheckoutPage() {
           {coupon.applied&&<p className="coupon-saving"><span>Coupon {coupon.applied.code}</span><b>−{money(quote?.couponDiscount ?? coupon.applied.discount)}</b></p>}
           {quote?.automaticDiscount && <p className="coupon-saving"><span>{quote.automaticDiscount.label}</span><b>{quote.automaticDiscount.discount > 0 ? `−${money(quote.automaticDiscount.discount)}` : "Free delivery"}</b></p>}
           {quote && quote.onlinePaymentDiscount > 0 && <p className="coupon-saving"><span>Online-payment discount</span><b>−{money(quote.onlinePaymentDiscount)}</b></p>}
-          <CouponEntry coupon={coupon} />
+          {!backorderId && <CouponEntry coupon={coupon} />}
           <p className="checkout-total">
             <span>Total</span>
             <b>{money(total)}</b>
@@ -1198,7 +1245,7 @@ function finishCustomerLogin(result: {
   if (!result.accessToken)
     throw new Error("The sign-in session could not be created.");
   saveAccessToken(result.accessToken);
-  window.location.assign(loginReturnPath(window.location.search) || (result.user?.role === "CUSTOMER" ? "/account" : "/admin"));
+  window.location.assign(result.user?.role === "CUSTOMER" ? loginReturnPath(window.location.search) || "/account" : "/admin");
 }
 
 function authErrorMessage(
@@ -1328,6 +1375,10 @@ function CustomerQuickLogin() {
           Retry Google sign-in
         </button>
       )}
+      <AppleCredentialButton onCredential={async credential => {
+        const result = await commerceApi<{ accessToken: string; user: { role: string } }>("/api/v1/auth/apple", { method: "POST", body: JSON.stringify({ credential }) });
+        finishCustomerLogin(result);
+      }} disabled={googleStatus === "authenticating" || mobileBusy} />
       <div className="auth-method-divider"><span>or use your mobile number</span></div>
       <MobileCredentialForm disabled={googleStatus === "authenticating"} onBusyChange={setMobileBusy} onCredential={async credential => {
         const result = await commerceApi<{ accessToken: string; user: { role: string } }>("/api/v1/auth/mobile", { method: "POST", body: JSON.stringify({ credential }) });
@@ -1343,10 +1394,13 @@ export function LoginPage() {
     let cancelled = false;
     loadPortalSession().then((session) => {
       if (cancelled) return;
-      const returnPath = loginReturnPath(window.location.search);
+      const returnPath = session.role === "CUSTOMER" ? loginReturnPath(window.location.search) : null;
       if (returnPath) window.location.replace(returnPath);
       else void navigate({ to: session.role === "CUSTOMER" ? "/account" : "/admin", replace: true });
-    }).catch(() => { /* Show sign-in options when there is no valid session. */ });
+    }).catch(reason => {
+      if (!cancelled && reason instanceof CommerceApiError && ["STAFF_PASSKEY_REQUIRED", "STAFF_PASSKEY_ENROLLMENT_REQUIRED"].includes(reason.code))
+        void navigate({ to: "/admin", replace: true });
+    });
     return () => { cancelled = true; };
   }, [navigate]);
   return (
@@ -1357,6 +1411,7 @@ export function LoginPage() {
           <h1>Sign in or sign up.</h1>
           <p>Use Google or a verified mobile number for orders, returns and saved favourites. New customer accounts are created after verification.</p>
           <CustomerQuickLogin />
+          <LocalPasswordLogin onSignedIn={finishCustomerLogin} />
         </section>
         <aside>
           <span>“</span>

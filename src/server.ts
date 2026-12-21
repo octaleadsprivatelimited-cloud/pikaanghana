@@ -1,5 +1,8 @@
 import "./lib/error-capture";
 
+import { withStorefrontMarket, withStoreGateCookie } from "./lib/commerce-service";
+import { isMarketCountry, localMarketPreviewHeader, marketFromPreviewHost, marketPreferenceFromCookie } from "../commerce-api/src/local-market-contract";
+import { renderRestrictedStore, storeGateCookieFrom } from "./lib/local-store-access";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { createDocumentNonce, documentSecurityHeaders } from "../commerce-api/src/http-security";
@@ -52,6 +55,8 @@ export default {
     try {
       const handler = await getServerEntry();
       const nonce = createDocumentNonce();
+      const restricted = await renderRestrictedStore(request, documentSecurityHeaders(nonce, import.meta.env.PROD));
+      if (restricted) return restricted;
       const requestHeaders = new Headers(request.headers);
       // Never trust a caller-supplied nonce. The renderer uses this value for
       // its own bootstrap scripts and preserves it during client hydration.
@@ -63,13 +68,17 @@ export default {
         headers: requestHeaders,
         ...(request.method === "GET" || request.method === "HEAD" ? {} : { body: request.body, duplex: "half" }),
       });
-      const response = await handler.fetch(securedRequest, env, ctx);
+      const url = new URL(request.url);
+      const previewCountry = request.headers.get(localMarketPreviewHeader);
+      const localHosts = ["localhost", "127.0.0.1", "[::1]"];
+      const market = import.meta.env.DEV && (localHosts.includes(url.hostname) || marketFromPreviewHost(url.hostname))
+        ? marketFromPreviewHost(url.hostname) ?? (isMarketCountry(previewCountry) ? previewCountry : marketPreferenceFromCookie(request.headers.get("cookie") ?? "")) : undefined;
+      const response = await withStoreGateCookie(storeGateCookieFrom(request), () => withStorefrontMarket(market, () => handler.fetch(securedRequest, env, ctx)));
       const normalized = await normalizeCatastrophicSsrResponse(response);
       if (!normalized.headers.get("content-type")?.includes("text/html")) return normalized;
-      const url = new URL(request.url);
       const origin = process.env.APP_URL ? new URL(process.env.APP_URL).origin : url.origin;
       const canonical = new URL(url.pathname, origin).href.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-      const privatePage = /^\/(admin|account|cart|checkout|login|track|transaction)(\/|$)/.test(url.pathname);
+      const privatePage = /^\/(admin|account|cart|checkout|login|track|transaction|wholesale|vendor)(\/|$)/.test(url.pathname);
       const originalHtml = await normalized.text();
       // Route heads own canonical and social metadata. Supply only missing
       // fallback tags (for example error pages), never conflicting duplicates.

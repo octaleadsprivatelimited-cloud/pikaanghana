@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type CSSProperties, typ
 import { commerceApi } from "./commerce-api";
 import { storefrontPreview } from "./storefront-preview";
 import type { StoreTheme } from "../../commerce-api/src/store-theme-contract";
+import { parseThemeCode } from "../../commerce-api/src/theme-code-contract";
 
 export const themePublicPath = "/api/v1/storefront/theme";
 export const themeAdminPath = "/api/v1/admin/content/theme";
@@ -43,6 +44,7 @@ export const useStoreTheme = () => useContext(StoreThemeContext);
 
 export function storeThemeDesign(theme: StoreTheme | null) {
   const design = theme?.design;
+  const code = theme?.code && parseThemeCode(theme.code);
   return design ? {
     "data-theme-headings": design.headings,
     "data-theme-body": design.body,
@@ -52,9 +54,20 @@ export function storeThemeDesign(theme: StoreTheme | null) {
     "data-theme-collections": design.collections,
     "data-theme-cart": design.cart,
     "data-theme-search": design.search,
+    "data-theme-code-reveal": code ? code.reveal : undefined,
+    "data-theme-code-images": code ? code.images : undefined,
+    "data-theme-code-radius": code && code.values.radius ? "" : undefined,
+    "data-theme-code-padding": code && code.values.padding ? "" : undefined,
     style: {
       ...(design.accent ? { "--store-accent": design.accent } : {}),
       ...(design.background ? { "--store-background": design.background } : {}),
+      ...(code && {
+        "--theme-block-radius": code.values.radius,
+        "--theme-block-padding": code.values.padding,
+        "--theme-block-leading": code.values.lineHeight,
+        "--theme-block-tracking": code.values.letterSpacing,
+        "--theme-block-quote-width": code.values.quoteWidth,
+      }),
     } as CSSProperties,
   } : {};
 }

@@ -19,7 +19,7 @@ process.env.USE_DATABASE ||= 'true';
 let ready = false;
 let markReady;
 const initialized = new Promise(resolve => { markReady = resolve; });
-const privatePath = /^\/(admin|account|cart|checkout|login|track|transaction|api|webhooks)(\/|$)/;
+const privatePath = /^\/(admin|account|cart|checkout|login|track|transaction|wholesale|vendor|api|webhooks)(\/|$)/;
 const server = createServer(async (req, res) => {
   for (const [name, value] of Object.entries(baseSecurityHeaders(process.env.NODE_ENV === 'production'))) res.setHeader(name, value);
   const path = new URL(req.url || '/', origin).pathname;
@@ -44,7 +44,7 @@ const server = createServer(async (req, res) => {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.setHeader('Cache-Control', 'private, no-store');
   }
-  if (/^\/(api|webhooks|uploads)(\/|$)/.test(path) || ['/health', '/ready', '/robots.txt', '/merchant-feed.xml'].includes(path) || /^\/sitemap(?:-\d+)?\.xml$/.test(path)) app(req, res);
+  if (/^\/(api|webhooks|uploads)(\/|$)/.test(path) || ['/health', '/ready', '/robots.txt', '/merchant-feed.xml', '/meta-catalog.tsv'].includes(path) || /^\/sitemap(?:-\d+)?\.xml$/.test(path)) app(req, res);
   else serveStatic(req, res, () => Promise.resolve(middleware(req, res)).catch(error => {
     console.error('Storefront request failed', error);
     if (!res.headersSent) { res.statusCode = 500; res.end('The store is temporarily unavailable.'); }

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
 import { money } from "@/data/commerce";
 import { localCampaignHost } from "@/lib/local-campaign-tracking";
+import { localMembershipChanged } from "./LocalMembership";
 import "./admin-commerce-evidence.css";
 
 type RewardPolicy = { enabled: boolean; spendPerPointMinor: number; pointValueMinor: number; referralPoints: number; matureDays: number; minimumRedemption: number };
@@ -25,7 +26,13 @@ export function AccountRewardsPanel() {
     try { setReferral(sessionStorage.getItem("pikaanghana-referral") || ""); } catch { /* The code can also be entered manually. */ }
   }, []);
   const load = useCallback(async () => { setData(await commerceApi<AccountRewards>(accountPath)); }, []);
-  useEffect(() => { if (local) void load().catch(() => {}); }, [load, local]);
+  useEffect(() => {
+    if (!local) return;
+    const refresh = () => { void load().catch(() => {}); };
+    refresh();
+    window.addEventListener(localMembershipChanged, refresh);
+    return () => window.removeEventListener(localMembershipChanged, refresh);
+  }, [load, local]);
   const mutate = async (action: string, body?: unknown) => {
     if (busy) return;
     setBusy(action);

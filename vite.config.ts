@@ -41,7 +41,7 @@ export default defineConfig(({ command }) => ({
       // Route backend requests through Nitro's own development proxy.
       ...(command === "serve" && !process.env.VERCEL ? {
         devProxy: Object.fromEntries([
-          "/api/**", "/webhooks/**", "/uploads/**", "/robots.txt", "/sitemap.xml", "/sitemap-*.xml", "/merchant-feed.xml",
+          "/api/**", "/webhooks/**", "/uploads/**", "/robots.txt", "/sitemap.xml", "/sitemap-*.xml", "/merchant-feed.xml", "/meta-catalog.tsv",
         ].map(path => [path, {
           target: `http://127.0.0.1:${process.env.COMMERCE_API_PORT || 4020}`,
           changeOrigin: true,

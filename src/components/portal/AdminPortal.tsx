@@ -44,6 +44,7 @@ import { AdminFinanceLedger, AdminReceipts } from "./AdminFinanceOperations";
 import { AdminLocalSettlementFeeds } from "./AdminLocalSettlementFeeds";
 import { AdminSettlementReport } from "./AdminSettlementReport";
 import { AdminMerchantExpenses } from "./AdminMerchantExpenses";
+import { AdminFinanceSnapshots } from "./AdminFinanceSnapshots";
 import { AdminFinanceSummary } from "./AdminFinanceSummary";
 import { AdminPaymentReviews } from "./AdminPaymentReviews";
 import { AdminOrderMessages } from "./AdminOrderMessages";
@@ -71,8 +72,25 @@ import { AdminLocalCampaigns } from "./AdminLocalCampaigns";
 import { localCampaignHost } from "@/lib/local-campaign-tracking";
 import { AdminInventoryWorkspace, AdminProductsWorkspace } from "./AdminProductsWorkspace";
 import { AdminWarehouseWorkspace } from "./AdminWarehouseWorkspace";
+import { AdminRetailBackorders } from "./RetailBackorders";
+import { AdminVendorPortal } from "./AdminVendorPortal";
 import type { ReturnDetail } from "./customer-ops/types";
 import { AdminIntegrationsWorkspace } from "./AdminIntegrationsWorkspace";
+import AdminPosWorkspace from "./AdminPosWorkspace";
+import { AdminTradeWorkspace } from "./AdminTradeWorkspace";
+import { AdminLocalStoreAccess } from "./AdminLocalStoreAccess";
+import { AdminCustomData } from "./AdminCustomData";
+import { AdminRecordHistory } from "./AdminRecordHistory";
+import { AdminPaymentSimulator } from "./LocalCheckoutPayments";
+import { AdminAffiliatePayouts } from "./AdminAffiliatePayouts";
+import { AdminMembershipPlans } from "./LocalMembership";
+import { AdminLocalPriceBook } from "./AdminLocalPriceBook";
+import { LocalPasswordAccount, LocalPasswordOutbox } from "./LocalPassword";
+import { AdminLocalRetention } from "./AdminLocalRetention";
+import { AdminLocalOperations } from "./AdminLocalOperations";
+import { AdminWebhookEvidence } from "./AdminWebhookEvidence";
+import { StaffPasskeyChallenge, StaffPasskeys } from "./StaffPasskeys";
+import { AdminLocalApps } from "./AdminLocalApps";
 import { AdminAcquisitionPanel } from "./AdminAcquisitionPanel";
 import { AdminManagedCollections } from "./AdminManagedCollections";
 import { AdminStoreInsights, AdminTrafficAndAudit } from "./AdminStoreInsights";
@@ -95,6 +113,7 @@ const navDefinitions: Array<[string, React.ReactNode, string[]]> = [
   ["Overview", <LayoutDashboard />, []],
   ["Products", <Package />, ["products:read", "products:create", "products:update"]],
   ["Orders", <ShoppingCart />, ["orders:read"]],
+  ["Point of sale", <CreditCard />, ["pos:read"]],
   ["Customers", <Users />, ["customers:read", "customers:update"]],
   ["Returns", <RotateCcw />, ["returns:read"]],
   ["Support", <LifeBuoy />, ["support:read", "support:update"]],
@@ -255,7 +274,7 @@ function WhiteLabelSettings() {
         <label>Catalog weight units<select value={form.weightUnit ?? "g"} onChange={event => updateForm({ weightUnit: event.target.value === "kg" ? "kg" : "g" })}>
           <option value="g">Grams (g)</option><option value="kg">Kilograms (kg)</option>
         </select></label>
-        <DeliveryServiceSettings value={form.configuredDelivery} disabled={saving} onChange={configuredDelivery => updateForm({ configuredDelivery })} />
+        <DeliveryServiceSettings value={form.configuredDelivery} disabled={saving} weightUnit={form.weightUnit} lengthUnit={form.lengthUnit} onChange={configuredDelivery => updateForm({ configuredDelivery })} />
         <p className="delivery-rules-help">The free-delivery threshold applies to the item subtotal before GST. A threshold of 0 makes delivery free to every serviceable PIN code. Orders keep their confirmed charges.</p>
         <button className="primary" type="button" disabled={saving || !Number.isFinite(form.deliveryCharge) || form.deliveryMaxDays < form.deliveryMinDays} onClick={() => void save("Delivery pricing and checkout availability updated")}><Save />{saving ? "Saving…" : "Save delivery settings"}</button>
       </section>
@@ -354,7 +373,7 @@ function MarketingWorkspace() {
 
 export function AdminPortal() {
   const [session, setSession] = useState<PortalSession | null>(null);
-  const [sessionState, setSessionState] = useState<"checking" | "allowed" | "denied" | "signin" | "customer">("checking");
+  const [sessionState, setSessionState] = useState<"checking" | "allowed" | "denied" | "signin" | "customer" | "passkey" | "passkey-enroll">("checking");
   const [sessionError, setSessionError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const location = useLocation();
@@ -380,6 +399,10 @@ export function AdminPortal() {
       })
       .catch((reason) => {
         if (!active) return;
+        if (reason instanceof CommerceApiError && ["STAFF_PASSKEY_REQUIRED", "STAFF_PASSKEY_ENROLLMENT_REQUIRED"].includes(reason.code)) {
+          setSessionState(reason.code === "STAFF_PASSKEY_ENROLLMENT_REQUIRED" ? "passkey-enroll" : "passkey");
+          return;
+        }
         if (reason instanceof CommerceApiError && reason.status === 401) {
           setSessionState("signin");
           return;
@@ -401,8 +424,8 @@ export function AdminPortal() {
     () =>
       session
         ? navDefinitions
-            .filter(([, , permissions]) =>
-              permissions.length ? hasPortalPermission(session, ...permissions) : true,
+            .filter(([label, , permissions]) =>
+              (label !== "Point of sale" || import.meta.env.DEV) && (!permissions.length || hasPortalPermission(session, ...permissions)),
             )
             .map(([label, icon]) => [label, icon] as [string, React.ReactNode])
         : [],
@@ -430,6 +453,7 @@ export function AdminPortal() {
     }
   };
 
+  if (sessionState === "passkey" || sessionState === "passkey-enroll") return <StaffPasskeyChallenge enroll={sessionState === "passkey-enroll"} onVerified={() => window.location.reload()} onSignOut={() => void signOut()} />;
   if (sessionState === "signin") return <PortalRedirect to="/login" />;
   if (sessionState === "customer") return <PortalRedirect to="/account" />;
   if (sessionState === "checking")
@@ -476,22 +500,25 @@ export function AdminPortal() {
       >
         {["Products", "Marketing", "Content", "Inventory", "Settings"].includes(active) && <AdminCommerceWorkflowApprovals editPolicy={active === "Settings" && session.permissions.includes("*")} />}
         {active === "Settings" && can("settings:read") && <AdminMerchantNotifications editable={can("settings:update")} />}
+        {active === "Settings" && can("settings:read") && can("audit:read") && <><AdminLocalOperations /><AdminWebhookEvidence /></>}
         {active === "Products" ? (
           <>
             {can("products:read", "products:update") && <AdminSearchRules />}
             {can("products:read", "content:read") && <AdminReviewModeration editable={can("content:publish")} />}
             {can("products:read") && can("content:read") && <AdminProductQuestions editable={can("content:publish")} />}
             <AdminManagedCollections canEdit={can("products:update")} canCreate={can("products:create")} canDelete={can("products:delete")} />
-            <AdminProductsWorkspace canImport={can("products:create") || can("products:update")} canCreate={can("products:create")} canUpdate={can("products:update")} canDelete={can("products:delete")} />
+            <AdminProductsWorkspace canQueueCatalog={import.meta.env.DEV && session.role === "ADMIN" && can("*")} canImport={can("products:create") || can("products:update")} canCreate={can("products:create")} canUpdate={can("products:update")} canDelete={can("products:delete")} />
           </>
+        ) : active === "Point of sale" ? (
+          <AdminPosWorkspace />
         ) : active === "Integrations" ? (
-          <AdminIntegrationsWorkspace />
+          <><AdminIntegrationsWorkspace />{session.role === "ADMIN" && can("*") && <><AdminLocalApps /><AdminCustomData /></>}</>
         ) : active === "Overview" ? (
-          <><Dashboard onNavigate={handleNavigate} can={can} /><AdminStoreInsights canReadAnalytics={can("analytics:read")} />{session.role === "STAFF" && <><PersonalStaffWorkspace onNameChange={name => setSession(current => current ? { ...current, name } : current)} /><AccountDevices /></>}</>
+          <><Dashboard onNavigate={handleNavigate} can={can} /><AdminStoreInsights canReadAnalytics={can("analytics:read")} />{session.role === "STAFF" && <><StaffPasskeys /><PersonalStaffWorkspace onNameChange={name => setSession(current => current ? { ...current, name } : current)} /><AccountDevices /><LocalPasswordAccount /></>}</>
         ) : active === "Settings" ? (
-          <><WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <AdminStaffWorkspace />}{can("settings:read") && <AdminGstSettings editable={can("settings:update")} customerAccess={can("customers:read")} customerEdit={can("customers:update", "settings:update")} />}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
+          <><WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read") && <AdminGstSettings editable={can("settings:update")} customerAccess={can("customers:read")} customerEdit={can("customers:update", "settings:update")} />}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
         ) : active === "Marketing" ? (
-          <>{can("marketing:update") && <AdminAutomaticOffers />}{can("marketing:update") && can("payments:read") && <AdminRewardsPanel />}<MarketingWorkspace /></>
+          <>{can("marketing:update") && <><AdminAutomaticOffers /><AdminMembershipPlans canRunBilling={can("payments:review")} /></>}{can("marketing:update") && can("payments:read") && <><AdminRewardsPanel /><AdminAffiliatePayouts canPay={can("settlements:update")} /></>}<MarketingWorkspace /></>
         ) : active === "Content" ? (
           <AdminContentWorkspace canEdit={can("content:update")} canPublish={can("content:publish")} />
         ) : active === "Payments" ? (
@@ -504,9 +531,11 @@ export function AdminPortal() {
             <AdminMerchantExpenses canExport={can("payments:export")} canRecord={can("orders:read", "settlements:update")} />
             {can("payments:read") && <AdminFinanceSummary canExport={can("payments:export")} canEdit={can("settlements:update")} />}
             <AdminReceivablesReport canExport={can("payments:export")} />
+            <AdminFinanceSnapshots canExport={can("payments:export")} />
             <AdminPaymentReviews canEdit={can("payments:review")} />
             <AdminLocalSettlementFeeds canUpdate={can("settlements:update")} />
             <AdminPaymentSettlements canUpdate={can("settlements:update")} />
+            <AdminPaymentSimulator canUpdate={can("payments:review")} />
             <AdminCodRemittances canUpdate={can("settlements:update")} />
             {can("orders:read") && <OrderApprovalQueue finance />}
             <PaymentsRecords />
@@ -534,22 +563,27 @@ export function AdminPortal() {
         ) : active === "Inventory" ? (
           <>
             {can("warehouse:read") && <AdminWarehouseWorkspace canWrite={can("warehouse:update")} />}
+            {can("inventory:read") && <AdminRetailBackorders canWrite={can("inventory:update", "products:read")} />}
+            {session.role === "ADMIN" && can("*") && <AdminVendorPortal />}
             {can("inventory:read") && <AdminInventoryWorkspace canUpdate={can("inventory:update")} canExport={can("inventory:export")} />}
           </>
         ) : customerOperations ? (
-          <AdminCustomerOperations
-            module={active as CustomerOperationsTab}
-            canManageCustomers={can("customers:update")}
-            canRefund={can("orders:refund")}
-            canUpdateReturns={can("returns:update")}
-            canDispatchReplacement={can("returns:update") && can("shipping:create")}
-            canExportReturns={can("returns:export")}
-            canEditReturnReasons={can("settings:update")}
-            canReadReturnStock={can("inventory:read")}
-            canUpdateReturnStock={can("inventory:update")}
-            canReadRefundDocuments={can("payments:read")}
-            returnSearch={(new URLSearchParams(location.searchStr).get("search") || "").slice(0, 200)}
-          />
+          <>
+            <AdminCustomerOperations
+              module={active as CustomerOperationsTab}
+              canManageCustomers={can("customers:update")}
+              canRefund={can("orders:refund")}
+              canUpdateReturns={can("returns:update")}
+              canDispatchReplacement={can("returns:update") && can("shipping:create")}
+              canExportReturns={can("returns:export")}
+              canEditReturnReasons={can("settings:update")}
+              canReadReturnStock={can("inventory:read")}
+              canUpdateReturnStock={can("inventory:update")}
+              canReadRefundDocuments={can("payments:read")}
+              returnSearch={(new URLSearchParams(location.searchStr).get("search") || "").slice(0, 200)}
+            />
+            {active === "Customers" && session.role === "ADMIN" && can("*") && <AdminTradeWorkspace />}
+          </>
         ) : active === "Analytics" ? (
           <>
             <AdminCommerceAnalysis canExport={can("analytics:export")} canReadCustomers={can("customers:read")} canReadInventory={can("inventory:read")} />
@@ -624,6 +658,7 @@ type AdminOrderDTO = {
     currency: string;
   };
   payment: {
+    id?: string;
     provider?: string;
     status?: string;
     transactionReference?: string | null;
@@ -1649,6 +1684,7 @@ function AdminOrderDetail({
           {address.gstin && <p>GSTIN: {address.gstin}</p>}
         </section>
         <section>
+          <AdminRecordHistory key={order.id} kind="order" id={order.id} />
           <h3><Globe2 /> Delivery address</h3>
           <p>{addressText(address) || "No delivery address recorded"}</p>
           {order.billingAddress && addressText(order.billingAddress) !== addressText(address) && <><b>Billing address</b><p>{addressText(order.billingAddress)}</p></>}
@@ -1659,6 +1695,7 @@ function AdminOrderDetail({
           <p>{orderStatusLabel(order.payment.provider || "Provider not recorded")}</p>
           <p className="admin-order-reference">{paymentReference || "No gateway transaction ID"}</p>
           <p>{money(Number(order.payment.amount || 0))} {order.payment.currency || order.totals.currency}</p>
+          {order.payment.id && <AdminRecordHistory key={order.payment.id} kind="payment" id={order.payment.id} />}
         </section>
         <section>
           <h3><Truck /> Shipping</h3>

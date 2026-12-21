@@ -13,7 +13,7 @@ class DeliveryNotConfigured extends Error {}
 class DeliveryWindowExpired extends Error {}
 class DeliveryInputInvalid extends Error {}
 export async function processNotificationBatch({ db, config, request = fetch }: { db: PrismaClient; config: AppConfig; request?: typeof fetch }) {
-const vault = new SecretVault(config.INTEGRATION_ENCRYPTION_KEY);
+const vault = new SecretVault(config.INTEGRATION_ENCRYPTION_KEY, config.INTEGRATION_ENCRYPTION_PREVIOUS_KEY);
 const environment = config.NODE_ENV === "production" ? "LIVE" : "TEST";
 const maxAttempts = 5;
 const publicRecord = (value: unknown) =>

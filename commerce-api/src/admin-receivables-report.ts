@@ -192,6 +192,10 @@ export function exportAdminReceivablesReport(db: PrismaClient, query: Receivable
   }, { isolationLevel: "RepeatableRead" });
 }
 
+export function receivablesSnapshotData(tx: Prisma.TransactionClient, query: ReceivablesReportExportQuery) {
+  return read(tx, query, 1, true);
+}
+
 function csvText(value: string) {
   const safe = /^[\s\uFEFF]*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(value) ? `'${value}` : value;
   return `"${safe.replaceAll('"', '""')}"`;

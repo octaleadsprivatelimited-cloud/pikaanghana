@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { GstOrderDocuments } from "./GstOrderDocuments";
 import { productPath } from "@/lib/product-url";
 import { removeWishlistProduct } from "@/lib/commerce-wishlist";
@@ -43,18 +44,26 @@ import { checkoutMobileInput } from "@/lib/checkout-autofill";
 import { hydrateCommerceCart } from "@/lib/cart-state";
 import { usePostalLookup } from "@/lib/postal-lookup";
 import { toast } from "sonner";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { PortalRedirect } from "./PortalRedirect";
 import { CustomerContactPreferences } from "./CustomerContactPreferences";
 import { CancelCustomerOrder } from "./CancelCustomerOrder";
 import "./admin-order-workspace.css";
 import { AccountDevices, AccountGiftCards } from "./AccountCommerceTools";
+import { CustomerMembership } from "./LocalMembership";
+import { LocalGiftPurchase } from "./LocalGiftPurchase";
+import { LocalPasswordAccount } from "./LocalPassword";
 import { AccountRewardsPanel } from "./CustomerRewards";
 import { CustomerReturnsWorkspace } from "./customer-service/CustomerReturnsWorkspace";
 import { CustomerSupportWorkspace } from "./customer-service/CustomerSupportWorkspace";
+import { SavedTestPayments } from "./LocalCheckoutPayments";
 import { CustomerNotices } from "./CustomerNotices";
+import { AppleCredentialButton } from "../store/AppleCredentialButton";
+import { AccountRetailBackorders } from "./RetailBackorders";
 import type { CustomerOrder } from "./customer-service/types";
 import { collectedPayments, customerTransactionPath, settledRefundAmount, type CustomerPayment } from "@/lib/transactions";
+import { useStorefrontConfig } from "@/lib/storefront-config";
+import { formatStoreDate } from "../../../commerce-api/src/locale-presentation";
 
 const nav: [string, React.ReactNode][] = [
   ["My overview", <LayoutDashboard />],
@@ -70,17 +79,12 @@ const nav: [string, React.ReactNode][] = [
 type AccountUser = PortalSession;
 type AccountAuthMethods = {
   google: { linked: boolean; enabled: boolean };
+  apple?: { linked: boolean; enabled: boolean };
   mobileOtp?: { linked: boolean; enabled: boolean; mobile: string | null };
 };
-type DeletionCredential = { googleCredential: string } | { mobileCredential: string };
+type DeletionCredential = { googleCredential: string } | { mobileCredential: string } | { appleCredential: string };
 
 const accountTabs = new Set(nav.map(([label]) => label));
-const date = (value: string) =>
-  new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value));
 const paymentMoney = (value: number, currency: string) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -89,6 +93,7 @@ const paymentMoney = (value: number, currency: string) =>
   }).format(value);
 
 export function CustomerOrdersPanel({ compact = false }: { compact?: boolean }) {
+  const presentation = useStorefrontConfig();
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -146,18 +151,18 @@ export function CustomerOrdersPanel({ compact = false }: { compact?: boolean }) 
   return <section className="customer-orders-workspace">
     <div className="panel customer-orders-heading"><div><h2>{compact ? "Recent orders" : "My orders"}</h2><p>Products, totals, payment and fulfilment in one place</p></div><button className="secondary" type="button" disabled={loading || refreshing} onClick={() => void load(true)}><RefreshCw className={refreshing ? "spin" : ""}/>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
     {loading ? <div className="panel module-empty"><RefreshCw className="spin"/><h3>Loading your orders…</h3></div> : error ? <div className="panel module-empty"><AlertCircle/><h3>Orders could not be loaded</h3><p>{error}</p><button className="secondary" type="button" onClick={() => void load()}>Try again</button></div> : !visibleOrders.length ? <div className="panel module-empty"><Package/><h3>You have not placed an order yet</h3><p>Your confirmed orders and invoices will appear here.</p><a className="primary" href="/shop">Start shopping</a></div> : visibleOrders.map((order) => <article className="panel customer-order-card" key={order.id}>
-      <header><div><small>Order</small><h3>#{order.number}</h3><span>{date(order.createdAt)}</span></div><span className={`status ${order.status.toLowerCase()}`}>{orderStatusText(order.status)}</span></header>
+      <header><div><small>Order</small><h3>#{order.number}</h3><time dateTime={order.createdAt}>{formatStoreDate(order.createdAt, presentation)}</time></div><span className={`status ${order.status.toLowerCase()}`}>{orderStatusText(order.status)}</span></header>
       <div className="customer-order-lines">{order.lines.map((line) => <div key={`${line.variantId}-${line.sku}`}><span><b>{line.name}</b><small>{line.sku} · Qty {line.quantity}</small></span><strong>{paymentMoney(line.unitPrice * line.quantity + line.tax, order.currency || "INR")}</strong></div>)}</div>
       <div className="customer-order-summary"><span><small>Payment</small><b>{order.payment?.status ? orderStatusText(order.payment.status) : order.payment ? "Awaiting payment status" : "Cash on delivery"}</b></span><span><small>Delivery</small><b>{order.shipment?.status ? orderStatusText(order.shipment.status) : orderStatusText(order.status)}</b></span><span><small>Total</small><b>{paymentMoney(order.total, order.currency || "INR")}</b></span></div>
       <details className="customer-order-tracking">
         <summary>Track order</summary>
         {order.shippingSelection?.pickup && <p><strong>Pickup at {order.shippingSelection.pickup.label}</strong><br />{order.shippingSelection.pickup.address}<br />{order.shippingSelection.pickup.hours}</p>}
-        {order.estimatedDelivery && <p>Estimated delivery <time dateTime={order.estimatedDelivery.earliest}>{new Date(order.estimatedDelivery.earliest).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "UTC" })}</time>{order.estimatedDelivery.latest !== order.estimatedDelivery.earliest && <> to <time dateTime={order.estimatedDelivery.latest}>{new Date(order.estimatedDelivery.latest).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "UTC" })}</time></>}</p>}
+        {order.estimatedDelivery && <p>Estimated delivery <time dateTime={order.estimatedDelivery.earliest}>{formatStoreDate(order.estimatedDelivery.earliest, presentation, true)}</time>{order.estimatedDelivery.latest !== order.estimatedDelivery.earliest && <> to <time dateTime={order.estimatedDelivery.latest}>{formatStoreDate(order.estimatedDelivery.latest, presentation, true)}</time></>}</p>}
         <OrderTrackingDetails history={order.history} shipment={order.shipment} parcels={order.parcels} fulfillment={order.fulfillment} />
       </details>
       <RecordedCodReimbursement summary={order.manualReimbursement} />
       {order.customerNote && <section className="customer-order-note"><h4>Note from pikaanghana</h4><p>{order.customerNote}</p></section>}
-      {order.returnEligibility?.eligible && order.returnEligibility.throughDate && <p className="customer-order-note">Request a return online through <time dateTime={order.returnEligibility.throughDate}>{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(`${order.returnEligibility.throughDate}T00:00:00+05:30`))}</time> (India time).</p>}
+      {order.returnEligibility?.eligible && order.returnEligibility.throughDate && <p className="customer-order-note">Request a return online through <time dateTime={order.returnEligibility.throughDate}>{formatStoreDate(order.returnEligibility.throughDate, presentation, true)}</time> (India time).</p>}
       {order.returnEligibility?.needsReview && <p className="customer-order-note">{order.returnEligibility.reason} <a href="/account?tab=Support">Contact order support</a></p>}
       <footer>
         <button className="secondary" type="button" disabled={Boolean(downloadingId)} onClick={() => void download(order)}><Download/>{downloadingId === order.id ? "Downloading invoice…" : "Invoice PDF"}</button>
@@ -225,7 +230,7 @@ export function WishlistPanel() {
   return <section className="customer-wishlist">
     <div className="panel-head panel"><div><h2>Saved products</h2><p>{items.length} item{items.length === 1 ? "" : "s"} synchronized with your account</p></div><WishlistActions /></div>
     <div>{items.map(item => {
-      const available = item.variants.filter(entry => entry.stock > 0);
+      const available = item.variants.filter(isVariantAvailable);
       const selected = available.find(entry => entry.id === choices[item.id]) || (available.length === 1 ? available[0] : undefined);
       const variant = selected || available[0] || item.variants[0];
       const image = item.media?.find(entry => entry.type === "IMAGE");
@@ -242,6 +247,7 @@ export function WishlistPanel() {
 }
 
 function PaymentsPanel() {
+  const presentation = useStorefrontConfig();
   const [payments, setPayments] = useState<CustomerPayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -350,7 +356,7 @@ function PaymentsPanel() {
                       </a>
                       <br /><a href={customerTransactionPath(payment.orderNumber)}>View transaction</a>
                     </td>
-                    <td>{date(payment.createdAt)}</td>
+                    <td><time dateTime={payment.createdAt}>{formatStoreDate(payment.createdAt, presentation)}</time></td>
                     <td className="payment-provider">{payment.provider}</td>
                     <td>
                       <code>{payment.providerReference || "Pending"}</code>
@@ -662,11 +668,13 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
     authMethods?.google.linked && authMethods.google.enabled,
   );
   const canVerifyWithMobile = Boolean(authMethods?.mobileOtp?.linked && authMethods.mobileOtp.enabled && authMethods.mobileOtp.mobile);
+  const canVerifyWithApple = Boolean(authMethods?.apple?.linked && authMethods.apple.enabled);
 
   return (
     <div className="account-settings-stack">
       <CustomerContactPreferences onSaved={onProfileSaved} />
       <AccountDevices />
+      <LocalPasswordAccount />
       <section className="panel form-panel account-security">
         <div className="panel-head">
           <div>
@@ -764,6 +772,10 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
           />
         </label>
 
+        {canVerifyWithApple && <AppleCredentialButton label="Verify Apple account and delete" disabled={confirmation !== "DELETE" || deletionBusy || verificationBusy} onCredential={async appleCredential => {
+          if (!await removeAccount({ appleCredential })) throw new Error("Account deletion was not completed.");
+        }} />}
+
         {canVerifyWithGoogle && authMethods && (
           <div className="account-delete-google">
             <p className="account-auth-note">
@@ -785,7 +797,7 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
           if (!removed) throw new Error("Account deletion was not completed.");
         }} /></div>}
 
-        {!methodsLoading && !methodsError && !canVerifyWithGoogle && !canVerifyWithMobile && (
+        {!methodsLoading && !methodsError && !canVerifyWithGoogle && !canVerifyWithMobile && !canVerifyWithApple && (
           <p className="account-auth-error" role="alert">
             Connected identity verification is currently unavailable. Contact
             store support before deleting your account.
@@ -808,6 +820,8 @@ function Overview() {
         <div>
           <h2>Your account, in one place</h2>
           <p>Track deliveries, see your payment history and request returns.</p>
+          {import.meta.env.DEV && <Link to="/wholesale" className="secondary">Wholesale account</Link>}
+          {import.meta.env.DEV && <Link to="/vendor" className="secondary">Supplier portal</Link>}
         </div>
         <Package aria-hidden="true" />
       </div>
@@ -891,7 +905,7 @@ export function CustomerPortal() {
     );
   const content =
     active === "My overview" ? (
-      <Overview />
+      <><Overview /><AccountRetailBackorders /></>
     ) : active === "My orders" ? (
       <CustomerOrdersPanel />
     ) : active === "Wishlist" ? (
@@ -899,14 +913,14 @@ export function CustomerPortal() {
     ) : active === "Addresses" ? (
       <Addresses />
     ) : active === "Payments" ? (
-      <><PaymentsPanel /><AccountGiftCards /><AccountRewardsPanel /></>
+      <><PaymentsPanel /><SavedTestPayments /><AccountGiftCards /><LocalGiftPurchase /><CustomerMembership /><AccountRewardsPanel /></>
 
     ) : active === "Returns" ? (
       <CustomerReturnsWorkspace key={returnOrderId} initialOrderId={returnOrderId} />
     ) : active === "Support" ? (
       <CustomerSupportWorkspace key={returnOrderId} initialOrderId={returnOrderId} />
     ) : active === "Notifications" ? (
-      <CustomerNotices />
+      <CustomerNotices accountId={account.id} />
     ) : active === "Profile settings" ? (
       <ProfileSettings onProfileSaved={profile => setAccount(current => current && { ...current, name: profile.name })} />
     ) : (

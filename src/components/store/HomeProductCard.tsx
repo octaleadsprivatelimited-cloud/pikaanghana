@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Heart, LoaderCircle, Plus } from "lucide-react";
@@ -7,13 +8,14 @@ import { productRouteKey } from "@/lib/product-url";
 import { trackCommerceEvent } from "@/lib/analytics";
 import { productAnalyticsItem } from "@/lib/commerce-analytics";
 import { ProductCardGallery } from "./ProductCardGallery";
+import { AdditionalDisplayPrice } from "./DisplayPrices";
 import { ProductQuickAddDialog, type ProductAddHandler } from "./ProductQuickAddDialog";
 
 export function HomeProductCard({ product, onAdd, liked, onWishlist }: { product: Product; onAdd: ProductAddHandler; liked: boolean; onWishlist: (productId: string) => void | Promise<void> }) {
   const [pending, setPending] = useState(false);
   const [wishlistPending, setWishlistPending] = useState(false);
   const [error, setError] = useState("");
-  const available = (product.variants || []).filter(variant => variant.stock > 0);
+  const available = (product.variants || []).filter(isVariantAvailable);
   const variant = available.reduce((lowest, candidate) => candidate.price < lowest.price ? candidate : lowest, available[0]) || product.variants?.[0];
   const price = variant?.price ?? product.price, mrp = variant?.mrp ?? product.mrp;
   const priceVaries = new Set(available.map(option => option.price)).size > 1;
@@ -42,7 +44,7 @@ export function HomeProductCard({ product, onAdd, liked, onWishlist }: { product
       }}><Heart aria-hidden="true" fill={liked ? "currentColor" : "none"} /></button>
     </div>
     <div className="home-product-info">
-      <div><h3><Link to="/product/$productId" params={{ productId: productRouteKey(product) }} onClick={selectProduct}>{product.name}</Link></h3><p className="home-product-price">{priceVaries && <span>From </span>}{money(priceIncludingTax(price, product.taxRate, product.priceIncludesTax))}{mrp > price && <s>{money(priceIncludingTax(mrp, product.taxRate, product.priceIncludesTax))}</s>}</p></div>
+      <div><h3><Link to="/product/$productId" params={{ productId: productRouteKey(product) }} onClick={selectProduct}>{product.name}</Link></h3><p className="home-product-price">{priceVaries && <span>From </span>}{money(priceIncludingTax(price, product.taxRate, product.priceIncludesTax))}{mrp > price && <s>{money(priceIncludingTax(mrp, product.taxRate, product.priceIncludesTax))}</s>}</p><AdditionalDisplayPrice variantId={variant?.id} /></div>
       {requiresChoice && available.length ? <ProductQuickAddDialog product={product} onAdd={onAdd}>{addButton}</ProductQuickAddDialog> : addButton}
     </div>
     {error && <p className="home-product-error" role="alert">{error}</p>}

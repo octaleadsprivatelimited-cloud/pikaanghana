@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { money } from "@/data/commerce";
 import { commerceApi } from "@/lib/commerce-api";
 import { useStoreProducts } from "@/lib/store-products";
+import { isVariantAvailable } from "@/lib/variant-availability";
 
 import "./admin-draft-orders.css";
 
@@ -131,7 +132,8 @@ function DraftEditor({ draft, close, viewOrder }: { draft?: DraftOrder; close: (
   const choices = useMemo(() => products.flatMap(product => (product.variants || []).map(variant => ({
     id: variant.id,
     label: `${product.name} · ${variant.title || Object.values(variant.options).join(" / ") || variant.sku} (${variant.sku})`,
-    available: variant.stock,
+    available: isVariantAvailable(variant),
+    stockLabel: variant.inventoryTracked === false ? "Tracking off" : `${variant.stock} in stock`,
   }))), [products]);
   const matchingChoices = choices.filter(choice => choice.label.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 60);
   const edit = (next: Partial<DraftOrderPayload>) => { setQuote(null); setPayload(current => ({ ...current, ...next })); };
@@ -195,7 +197,7 @@ function DraftEditor({ draft, close, viewOrder }: { draft?: DraftOrder; close: (
       <legend>Products</legend>
       <div className="admin-draft-fields">
         <label>Find by name or SKU<input type="search" value={search} onChange={event => { setSearch(event.target.value); setSelection(""); }} /></label>
-        <label>Product option<select value={selection} onChange={event => setSelection(event.target.value)}><option value="">Choose an option</option>{matchingChoices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.available < 1 || payload.lines.some(line => line.variantId === choice.id)}>{choice.label} · {choice.available} in stock</option>)}</select></label>
+        <label>Product option<select value={selection} onChange={event => setSelection(event.target.value)}><option value="">Choose an option</option>{matchingChoices.map(choice => <option key={choice.id} value={choice.id} disabled={!choice.available || payload.lines.some(line => line.variantId === choice.id)}>{choice.label} · {choice.stockLabel}</option>)}</select></label>
         <button className="secondary" type="button" disabled={!selection || payload.lines.length >= 100} onClick={() => { edit({ lines: [...payload.lines, { variantId: selection, quantity: 1 }] }); setSelection(""); }}>Add product</button>
       </div>
       {payload.lines.length > 0 && <ul className="admin-draft-list" aria-label="Selected products">{payload.lines.map(line => {

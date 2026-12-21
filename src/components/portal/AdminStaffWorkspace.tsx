@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { staffPermissionGroups, staffPresets } from "../../../commerce-api/src/local-staff-contract";
 import { CommerceApiError, commerceApi } from "@/lib/commerce-api";
+import { AdminStaffLocations, PersonalStaffLocations } from "./AdminStaffLocations";
+import { AdminStaffImport } from "./AdminStaffImport";
+import { PersonalStaffAssignments } from "./PersonalStaffAssignments";
 import { localCampaignHost } from "@/lib/local-campaign-tracking";
 import "./admin-commerce-evidence.css";
 
 type StaffRole = { id: string; name: string; permissions: string[] };
 type Member = {
   id: string; displayName: string; email: string; department: string; designation: string; phone: string | null;
-  role: { id: string; name: string }; revision: number; status: "ACTIVE" | "INVITED" | "SUSPENDED" | "REMOVED"; photo?: string | null;
+  role: { id: string; name: string }; revision: number; status: "ACTIVE" | "INVITED" | "SUSPENDED" | "REMOVED"; expiresAt: string | null; allowedCidrs: string[] | null; requirePasskey: boolean; photo?: string | null;
 };
 type Directory = { members: Member[]; count: number; pages: number };
 type Participation = { id: string; action: string; resource: string; createdAt: string; user?: { name: string } | null };
@@ -37,6 +40,26 @@ function StaffFields({ member }: { member?: Member }) {
     <label>Designation<input name="designation" defaultValue={member?.designation || ""} minLength={2} maxLength={80} required /></label>
     <label>Contact phone<input name="phone" defaultValue={member?.phone || ""} type="tel" autoComplete="tel" pattern="\+[1-9][0-9]{7,14}" placeholder="+91…" /></label>
   </>;
+}
+
+function StaffAccessBoundaries({ member }: { member?: Member }) {
+  return <>
+    <label>Access expiry (UTC)<input type="datetime-local" name="expiresAt" defaultValue={member?.expiresAt?.slice(0, 16) ?? ""} /></label>
+    <label>Allowed source IPs or CIDRs<textarea name="allowedCidrs" rows={2} maxLength={720} defaultValue={member?.allowedCidrs?.join("\n") ?? ""}
+      placeholder="127.0.0.1 or ::1" /></label>
+    <label><input type="checkbox" name="requirePasskey" defaultChecked={member?.requirePasskey ?? false} /> Require a staff passkey at sign-in</label>
+    <p>Enter one address or network per line. Leave the fields blank for no additional expiry or source restriction.</p>
+  </>;
+}
+
+function bounds(values: FormData, member?: Member) {
+  const expiresAt = String(values.get("expiresAt") ?? "");
+  const oldDisplay = member?.expiresAt?.slice(0, 16) ?? "";
+  return {
+    expiresAt: member && expiresAt === oldDisplay ? member.expiresAt : expiresAt ? new Date(`${expiresAt}:00Z`).toISOString() : null,
+    requirePasskey: values.has("requirePasskey"),
+    allowedCidrs: String(values.get("allowedCidrs") ?? "").split(/\r?\n/).map(value => value.trim()).filter(Boolean),
+  };
 }
 
 function StaffRoleSelect({ roles, member }: { roles: StaffRole[]; member?: Member }) {
@@ -109,15 +132,17 @@ export function AdminStaffWorkspace() {
     {error && <p role="alert">{error}</p>}
     <details><summary>Invite staff</summary>
       <form onSubmit={event => void save(event, `${staffPath}/directory`, "POST", values => ({
-        ...fields(values), email: values.get("email"), role: selectedRole(values), confirmed: values.has("confirm"),
+        ...fields(values), ...bounds(values), email: values.get("email"), role: selectedRole(values), confirmed: values.has("confirm"),
       }), "Staff invitation saved", true)}>
         <StaffFields />
         <label>Google email<input type="email" name="email" maxLength={254} required /></label>
         <StaffRoleSelect roles={roles} />
+        <StaffAccessBoundaries />
         <label><input type="checkbox" name="confirm" required /> Grant the selected role after this address signs in with Google</label>
         <button className="secondary" disabled={busy}>Save invitation</button>
       </form>
     </details>
+    <AdminStaffImport onComplete={refresh} />
     <details><summary>Create a custom role</summary>
       <form onSubmit={event => void save(event, `${staffPath}/roles`, "POST", values => ({
         name: values.get("roleName"), permissions: values.getAll("permission"), confirmed: values.has("confirm"),
@@ -130,20 +155,23 @@ export function AdminStaffWorkspace() {
         <button className="secondary" disabled={busy}>Create role</button>
       </form>
     </details>
+    {roles.length > 0 && <details><summary>Custom role IDs for CSV import</summary><ul>{roles.map(role => <li key={role.id}>{role.name} · <code>custom:{role.id}</code></li>)}</ul></details>}
     <label>Find staff<input value={search} maxLength={100} onChange={event => { setPage(1); setSearch(event.target.value); }} /></label>
     {directory?.members.map(member => <details key={member.id}><summary>{member.displayName} · {displayRole(member.role.name)} · {statusText(member.status)}</summary>
-      <p>{member.email}</p>
+      <p>{member.email}{member.expiresAt && ` · Access expires ${date(member.expiresAt)}`}</p>
       {member.status !== "REMOVED" && <form key={member.revision} onSubmit={event => void save(event, `${staffPath}/directory/${member.id}`, "PATCH", values => ({
-        ...fields(values), status: values.get("status"), role: selectedRole(values), revision: member.revision, confirmed: values.has("confirm"),
+        ...fields(values), ...bounds(values, member), status: values.get("status"), role: selectedRole(values), revision: member.revision, confirmed: values.has("confirm"),
       }), "Staff record updated")}>
         <StaffFields member={member} />
         <StaffRoleSelect roles={roles} member={member} />
+        <StaffAccessBoundaries member={member} />
         <label>Access<select name="status" defaultValue={member.status === "SUSPENDED" ? "SUSPENDED" : "ENABLED"}>
           <option value="ENABLED">Enabled</option><option value="SUSPENDED">Suspend</option><option value="REMOVED">Remove and clear profile</option>
         </select></label>
         <label><input type="checkbox" name="confirm" required /> Confirm the change to this staff record</label>
         <button className="secondary" disabled={busy}>Save changes</button>
       </form>}
+      {member.status === "ACTIVE" && <AdminStaffLocations key={member.revision} memberId={member.id} />}
       {(member.status === "ACTIVE" || member.status === "INVITED") && <details><summary>Assign a task</summary><form onSubmit={event => void save(event, `${staffPath}/directory/${member.id}/tasks`, "POST", values => ({ title: values.get("title"), dueOn: values.get("dueOn"), orderNumber: values.get("orderNumber") }), "Task assigned", true)}>
         <label>Task<input name="title" minLength={2} maxLength={120} required /></label>
         <label>Due date<input type="date" name="dueOn" required /></label>
@@ -168,6 +196,7 @@ export function PersonalStaffWorkspace({ onNameChange }: { onNameChange: (name: 
   const [busy, setBusy] = useState(false);
   const [tasks, setTasks] = useState<Tasks>();
   const [taskBusy, setTaskBusy] = useState(false);
+  const [completionCount, setCompletionCount] = useState(0);
   const refreshTasks = useCallback(async () => setTasks(await commerceApi<Tasks>("/api/v1/staff/tasks")), []);
   useEffect(() => {
     let active = true;
@@ -182,7 +211,7 @@ export function PersonalStaffWorkspace({ onNameChange }: { onNameChange: (name: 
     <h2>My staff profile</h2>
     {error && <p role="alert">{error}</p>}
     {record && <>
-      <p>{record.profile.email} · {displayRole(record.profile.role.name)}</p>
+      <p>{record.profile.email} · {displayRole(record.profile.role.name)}{record.profile.expiresAt && ` · Access expires ${date(record.profile.expiresAt)}`}</p>
       <form key={record.profile.revision} onSubmit={async event => {
         event.preventDefault(); setBusy(true); setError("");
         const values = new FormData(event.currentTarget);
@@ -206,6 +235,8 @@ export function PersonalStaffWorkspace({ onNameChange }: { onNameChange: (name: 
         {(photo === undefined ? record.profile.photo : photo) && <button type="button" className="secondary" onClick={() => setPhoto(null)}>Remove photo</button>}
         <button className="secondary" disabled={busy}>Save profile</button>
       </form>
+      <PersonalStaffLocations />
+      <PersonalStaffAssignments permissions={record.permissions} refreshKey={completionCount} />
       <details><summary>Assigned permissions</summary><ul>{record.permissions.map(permission => <li key={permission}>{permission.replace(":", " · ")}</li>)}</ul></details>
     </>}
     {activity && <StaffActivity value={activity} />}
@@ -214,12 +245,12 @@ export function PersonalStaffWorkspace({ onNameChange }: { onNameChange: (name: 
       <p>{tasks.pending.filter(task => task.dueOn === tasks.today).length} due today · {tasks.pending.length} pending</p>
       {tasks.pending.length > 0 && <ul>{tasks.pending.map(task => <li key={task.id}>
         <b>{task.title}</b> · {task.dueOn <= tasks.today ? (task.dueOn === tasks.today ? "Due today" : "Overdue") : task.dueOn}
-        {task.order && <a href={`/admin/orders?orderId=${encodeURIComponent(task.order.id)}`}> Order {task.order.number}</a>}
+        {task.order && <span> · Order {task.order.number}</span>}
         <button type="button" className="secondary" disabled={taskBusy} onClick={async () => {
           setTaskBusy(true); setError("");
           try {
             await commerceApi(`/api/v1/staff/tasks/${task.id}`, { method: "PATCH" });
-            await refreshTasks(); toast.success("Task completed");
+            await refreshTasks(); setCompletionCount(current => current + 1); toast.success("Task completed");
           } catch (failure) { setError(errorMessage(failure)); }
           finally { setTaskBusy(false); }
         }}>Mark complete</button>

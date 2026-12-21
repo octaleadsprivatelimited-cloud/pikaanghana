@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import type { Product, Variant } from "@/data/commerce";
 import { priceIncludingTax } from "./catalog-price";
 
@@ -11,7 +12,7 @@ export function matchingCatalogVariant(product: Product, options: { size: string
   return product.variants?.some(variant => (!options.size || variantOption(variant, ["size"]) === options.size)
     && (!options.colour || variantOption(variant, ["color", "colour"]) === options.colour)
     && attributes.every(([name, value]) => variantOption(variant, [name]) === value)
-    && (!options.inStock || variant.stock > 0)) ?? false;
+    && (!options.inStock || isVariantAvailable(variant))) ?? false;
 }
 
 export function catalogMatchesPrice(product: Product, min: string, max: string) {

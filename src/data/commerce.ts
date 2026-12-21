@@ -1,5 +1,5 @@
 export type VariantOption={name:string;values:string[]};
-export type Variant={id:string;sku:string;title?:string;options:Record<string,string>;price:number;mrp:number;stock:number;image?:string;imageAlt?:string};
+export type Variant={id:string;sku:string;title?:string;options:Record<string,string>;price:number;mrp:number;stock:number;inventoryTracked?:boolean;image?:string;imageAlt?:string};
 export type ProductType="standard"|"apparel"|"custom";
 export type Product = { id:string; slug?:string; name:string; category:string; taxRate?:number; priceIncludesTax?:boolean; price:number; mrp:number; badge?:string; tone:string; glyph:string;image?:string;imageAlt?:string;images?:Array<{url:string;alt:string}>;description?:string;brand?:string;createdAt?:string;specifications?:Record<string,string>;seoTitle?:string;seoDescription?:string;productType?:ProductType;options?:VariantOption[];variants?:Variant[];preview?:true;presentation?:import("../../commerce-api/src/product-presentation-contract").ProductPresentation;media?:Array<{url:string;alt:string;type:import("../../commerce-api/src/product-presentation-contract").ProductAssetKind;position:number;variantId?:string}> };
 export const products: Product[] = [

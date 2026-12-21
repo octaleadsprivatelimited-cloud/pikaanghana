@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { AppError } from "./errors.js";
+import { parseCallbackObject } from "./webhook-ingress.js";
 
 const trackingStatuses = new Map<number, string>([
   [6, "SHIPPED"], [7, "DELIVERED"], [8, "COURIER_CANCELLED"],
@@ -38,18 +39,13 @@ export type ShiprocketTrackingEvent = {
 };
 
 export function readShiprocketTracking(raw: Buffer): ShiprocketTrackingEvent | null {
-  let payload: Record<string, unknown>;
-  try {
-    const decoded: unknown = JSON.parse(raw.toString("utf8"));
-    if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) throw new Error();
-    payload = decoded as Record<string, unknown>;
-  } catch {
-    throw new AppError(400, "INVALID_WEBHOOK_BODY", "Webhook body must be a JSON object");
-  }
-  const awb = String(payload.awb || payload.awb_code || "");
+  const payload = parseCallbackObject(raw);
+  const suppliedAwb = payload.awb ?? payload.awb_code;
+  const awb = typeof suppliedAwb === "string" || typeof suppliedAwb === "number" && Number.isSafeInteger(suppliedAwb) ? String(suppliedAwb) : "";
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/i.test(awb))
     throw new AppError(400, "SHIPMENT_REFERENCE_REQUIRED", "A valid shipment AWB is required");
-  const code = Number(payload.shipment_status_id);
+  const suppliedCode = payload.shipment_status_id;
+  const code = typeof suppliedCode === "number" || typeof suppliedCode === "string" && /^\d{1,3}$/.test(suppliedCode) ? Number(suppliedCode) : NaN;
   const status = trackingStatuses.get(code);
   if (!status) return null;
   const occurredAt = trackingDate(payload.current_timestamp);

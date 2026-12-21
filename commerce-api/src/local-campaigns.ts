@@ -3,10 +3,11 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { capturedPaymentReference, indiaCalendarDate, moneyMinor } from "./store-performance.js";
-import { campaignAudiences, campaignKinds, type CampaignAttribution, type CampaignPreviewDto, type CampaignRow, type CampaignSpec } from "./local-campaigns-contract.js";
+import { campaignAudiences, campaignKinds, fixtureCampaignChannels, type CampaignAttribution, type CampaignPreviewDto, type CampaignRow, type CampaignSpec } from "./local-campaigns-contract.js";
 import { isStorefrontProduct, storefrontProductWhere } from "./catalog-publication.js";
 import { loadGst, publicCatalogGst } from "./gst.js";
 import type { GstPolicy } from "./gst-contract.js";
+import { socialCampaignChannels, type SocialCampaignChannel } from "./social-sharing-contract.js";
 
 const day = 86_400_000;
 const localHosts = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
@@ -20,13 +21,18 @@ const uuid = z.uuid();
 const tokenSchema = z.string().max(400).regex(/^[A-Za-z0-9._-]+$/);
 export const campaignParams = z.object({ id: uuid }).strict();
 export const campaignLinkBody = z.object({ token: tokenSchema }).strict();
-export const campaignVisitBody = z.object({ campaignId: uuid, visitorId: uuid, source: slug, medium: slug, tag: slug }).strict();
+export const campaignVisitBody = z.object({ campaignId: uuid, visitorId: uuid, source: slug, medium: slug, tag: slug, share: tokenSchema.optional() }).strict();
+export const campaignSocialRequest = z.object({ channel: z.enum(socialCampaignChannels) }).strict();
 export const campaignSpecSchema = z.object({
   name: shortText(2, 100), kind: z.enum(campaignKinds), audience: z.enum(campaignAudiences),
   subject: shortText(2, 160), body: cleanText(2, 3000), callToAction: shortText(2, 60),
   destination: z.string().trim().max(140).regex(routes), source: slug, medium: slug, tag: slug,
   partner: shortText(0, 100), startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
+  channels: z.array(z.enum(fixtureCampaignChannels)).min(1).max(fixtureCampaignChannels.length).optional(),
 }).strict().superRefine((input, ctx) => {
+  if (input.channels && new Set(input.channels).size !== input.channels.length) ctx.addIssue({ code: "custom", path: ["channels"], message: "Choose each channel once." });
+  if (input.channels?.includes("SMS") && input.body.length > 160) ctx.addIssue({ code: "custom", path: ["body"], message: "Use up to 160 characters for the SMS fixture." });
+  if (input.channels?.includes("PUSH") && (input.subject.length > 55 || input.body.length > 170)) ctx.addIssue({ code: "custom", path: ["body"], message: "Push previews support a 55-character subject and a 170-character body." });
   const span = Date.parse(input.endsAt) - Date.parse(input.startsAt);
   if (span <= 0 || span > 90 * day) ctx.addIssue({ code: "custom", path: ["endsAt"], message: "Schedule a window of up to 90 days." });
   if (input.kind === "PRODUCT_LAUNCH" && !productRoute.test(input.destination)) ctx.addIssue({ code: "custom", path: ["destination"], message: "Choose a product page for a launch." });
@@ -72,25 +78,48 @@ async function currentLiveCampaign(db: PrismaClient, id: string, now: Date) {
   return Date.parse(spec.startsAt) <= now.getTime() && now.getTime() < Date.parse(spec.endsAt) ? { row, spec } : null;
 }
 
+export async function previewSocialCampaign(db: PrismaClient, signer: string, id: string, channel: SocialCampaignChannel, now = new Date()) {
+  const live = await currentLiveCampaign(db, id, now);
+  if (!live || /^\/(?:checkout|cart)$/.test(live.spec.destination))
+    throw new AppError(409, "CAMPAIGN_NOT_SHAREABLE", "Share an active campaign with a public store destination.");
+  const { row, spec } = live;
+  const expires = Math.min(Date.parse(spec.endsAt), now.getTime() + 7 * day);
+  const claim = `${row.id}.${row.revision}.${channel}.${expires}`;
+  const share = `${claim}.${sign(signer, "social-link", claim)}`;
+  const query = new URLSearchParams({ utm_id: id, utm_source: channel, utm_medium: "social", utm_campaign: spec.tag, social: share });
+  return { destination: spec.destination, title: spec.subject, message: spec.callToAction, link: `${spec.destination}?${query}`, expiresAt: new Date(expires).toISOString() };
+}
+
+function socialVisit(key: string, token: string, campaign: { row: { id: string; revision: number }; spec: CampaignSpec }, now: Date) {
+  const value = verify(key, "social-link", token);
+  if (!value) return undefined;
+  const [id, revision, channel, expires] = value.split(".");
+  if (id !== campaign.row.id || revision !== String(campaign.row.revision) || !socialCampaignChannels.includes(channel as SocialCampaignChannel) ||
+      !/^\d+$/.test(expires || "") || Number(expires) <= now.getTime() || Number(expires) > Date.parse(campaign.spec.endsAt)) return undefined;
+  return channel as SocialCampaignChannel;
+}
+
 export async function registerCampaignVisit(db: PrismaClient, key: string, input: z.infer<typeof campaignVisitBody>, now = new Date()) {
   const live = await currentLiveCampaign(db, input.campaignId, now);
-  if (!live || input.source !== live.spec.source || input.medium !== live.spec.medium || input.tag !== live.spec.tag) return { token: null };
+  if (!live || input.tag !== live.spec.tag) return { token: null };
+  const channel = input.share && socialVisit(key, input.share, live, now);
+  if (input.share ? !channel || input.source !== channel || input.medium !== "social" : input.source !== live.spec.source || input.medium !== live.spec.medium) return { token: null };
   const visitorDayKey = createHmac("sha256", key).update(`campaign-visitor:${input.campaignId}:${indiaCalendarDate(now)}:${input.visitorId}`).digest("hex");
   await db.campaignVisit.createMany({ data: { campaignId: input.campaignId, visitorDayKey, createdAt: now }, skipDuplicates: true });
-  const value = `${input.campaignId}.${live.row.revision}.${now.getTime()}`;
+  const value = `${input.campaignId}.${live.row.revision}.${now.getTime()}${channel ? `.${channel}` : ""}`;
   return { token: `${value}.${sign(key, "checkout", value)}` };
 }
 
 export async function resolveCampaignAttribution(db: PrismaClient, key: string, token: string, now = new Date()): Promise<CampaignAttribution | undefined> {
   const value = verify(key, "checkout", token);
   if (!value) return undefined;
-  const [id, revision, issued] = value.split(".");
+  const [id, revision, issued, channel] = value.split(".");
   const signedAt = Number(issued);
   if (!id || !uuid.safeParse(id).success || !Number.isSafeInteger(signedAt) || signedAt > now.getTime() || now.getTime() - signedAt >= 7 * day) return undefined;
   const campaign = await currentLiveCampaign(db, id, now);
   if (!campaign || campaign.row.revision !== Number(revision)) return undefined;
   const { source, medium, tag, partner } = campaign.spec;
-  return { id, source, medium, tag, ...(partner ? { partner } : {}) };
+  return { id, source: channel || source, medium: channel ? "social" : medium, tag, ...(partner ? { partner } : {}) };
 }
 
 async function audit(tx: Prisma.TransactionClient, userId: string, id: string, event: string, info: Prisma.InputJsonObject) {
@@ -158,13 +187,11 @@ function audienceWhere(audience: CampaignSpec["audience"], now: Date): Prisma.Us
   return {};
 }
 
-type Event = { userId: string; key: string; cartId?: string; cartUpdatedAt?: string };
+type Event = { userId: string; key: string; fixtureContact: boolean; cartId?: string; cartUpdatedAt?: string };
 const cartCheckoutStarted = (cart: { checkoutStartedAt: Date | null; updatedAt: Date }) => !!cart.checkoutStartedAt && cart.checkoutStartedAt >= cart.updatedAt;
 async function eligibleEvents(tx: Prisma.TransactionClient, id: string, spec: CampaignSpec, now: Date, customerIds?: readonly string[]): Promise<Event[]> {
   const past = (days: number) => new Date(now.getTime() - days * day);
-  const scope: Prisma.UserWhereInput = {
-    ...(customerIds && { id: { in: [...customerIds] } }),
-    AND: [
+  const audienceFilters: Prisma.UserWhereInput[] = [
       customerConsent, audienceWhere(spec.audience, now),
       // One local preview per customer and campaign. A recurring scheduler may discover more eligible customers.
       { campaignPreviews: { none: { campaignId: id } } },
@@ -175,19 +202,21 @@ async function eligibleEvents(tx: Prisma.TransactionClient, id: string, spec: Ca
       ...(recoveryKinds.includes(spec.kind) ? [{
         carts: { some: { items: { some: {} }, updatedAt: { gte: past(14), lt: past(1) }, ...(spec.kind === "CHECKOUT_RECOVERY" && { checkoutStartedAt: { not: null } }) } },
       }] : []),
-    ],
-  };
+  ];
   const newsletter = spec.audience === "NEWSLETTER"
     ? new Set((await tx.newsletterSubscription.findMany({ select: { email: true }, take: 5001, orderBy: { id: "asc" } })).map(row => row.email)) : null;
   if (newsletter && newsletter.size > 5000) throw new AppError(422, "CAMPAIGN_AUDIENCE_LIMIT", "The local newsletter audience exceeds 5,000 contacts.");
-  const users = await tx.user.findMany({ where: { ...scope, ...(newsletter && { email: { in: [...newsletter] } }) },
-    take: 501, orderBy: { id: "asc" }, select: { id: true } });
+  const users = await tx.user.findMany({ where: { ...(customerIds && { id: { in: [...customerIds] } }), AND: [...audienceFilters,
+    ...(newsletter ? [{ email: { in: [...newsletter] } }] : []),
+    ...(spec.channels && !spec.channels.includes("EMAIL") ? [{ email: { endsWith: "@example.test" } }] : []),
+  ] }, take: 501, orderBy: { id: "asc" }, select: { id: true, email: true } });
   if (users.length > 500) throw new AppError(422, "CAMPAIGN_AUDIENCE_LIMIT", "Narrow the local preview audience to 500 customers or fewer.");
   const result: Event[] = [];
   for (const user of users) {
+    const fixtureContact = Boolean(user.email?.toLowerCase().endsWith("@example.test"));
     if (!recoveryKinds.includes(spec.kind)) {
       if (spec.audience === "REPEAT" && await tx.order.count({ where: { userId: user.id, ...fundedOrderWhere } }) < 2) continue;
-      result.push({ userId: user.id, key: spec.kind });
+      result.push({ userId: user.id, key: spec.kind, fixtureContact });
       continue;
     }
     const cart = await tx.cart.findFirst({ where: { userId: user.id, items: { some: {} } }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -195,7 +224,7 @@ async function eligibleEvents(tx: Prisma.TransactionClient, id: string, spec: Ca
     if (!cart || cart.updatedAt < past(14) || cart.updatedAt >= past(1)
       || (spec.kind === "CHECKOUT_RECOVERY") !== cartCheckoutStarted(cart)) continue;
     if (await tx.order.findFirst({ where: { userId: user.id, createdAt: { gte: cart.updatedAt }, status: { notIn: recoverableStatuses as ("CANCELLED" | "FAILED")[] } }, select: { id: true } })) continue;
-    result.push({ userId: user.id, key: `${spec.kind}:${cart.id}`, cartId: cart.id, cartUpdatedAt: cart.updatedAt.toISOString() });
+    result.push({ userId: user.id, key: `${spec.kind}:${cart.id}`, fixtureContact, cartId: cart.id, cartUpdatedAt: cart.updatedAt.toISOString() });
   }
   return result;
 }
@@ -214,11 +243,11 @@ function recoveryUrl(id: string, expiry: number, key: string) {
   const value = `${id}.${expiry}`;
   return `/cart#campaign-recovery=${value}.${sign(key, "recovery", value)}`;
 }
-type PreviewPayload = Pick<CampaignSpec, "subject" | "body" | "callToAction"> & { href: string; cartId?: string; cartUpdatedAt?: string; expiresAt: number };
+type PreviewPayload = Pick<CampaignSpec, "subject" | "body" | "callToAction"> & { href: string; cartId?: string; cartUpdatedAt?: string; expiresAt: number; channel?: CampaignPreviewDto["channel"] };
 type PreviewRow = { id: string; payload: Prisma.JsonValue; createdAt: Date; viewedAt: Date | null };
 function previewDto(row: PreviewRow): CampaignPreviewDto {
-  const { subject, body, callToAction, href } = row.payload as PreviewPayload;
-  return { id: row.id, subject, body, callToAction, href, date: row.createdAt.toISOString(), viewed: Boolean(row.viewedAt) };
+  const { subject, body, callToAction, href, channel = "EMAIL" } = row.payload as PreviewPayload;
+  return { id: row.id, subject, body, callToAction, href, channel, date: row.createdAt.toISOString(), viewed: Boolean(row.viewedAt) };
 }
 export async function listCustomerCampaignPreviews(db: PrismaClient, owner: string, now = new Date()) {
   const user = await db.user.findFirst({ where: { id: owner, ...previewConsent(now) }, select: { marketingConsentUpdatedAt: true } });
@@ -228,7 +257,13 @@ export async function listCustomerCampaignPreviews(db: PrismaClient, owner: stri
     take: 50, orderBy: [{ createdAt: "desc" }, { id: "desc" }] })).map(previewDto);
 }
 export async function listCampaignPreviewSamples(db: PrismaClient, campaignId: string) {
-  return (await db.campaignPreview.findMany({ where: { campaignId, user: customerConsent }, take: 5, orderBy: { createdAt: "desc" } })).map(row => ({ ...previewDto(row), href: "" }));
+  const rows = await db.campaignPreview.findMany({ where: { campaignId, user: customerConsent }, take: 40, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+  const previews = rows.map(previewDto);
+  const mostRecentByChannel = fixtureCampaignChannels.flatMap(channel => {
+    const preview = previews.find(row => row.channel === channel);
+    return preview ? [preview] : [];
+  });
+  return mostRecentByChannel.map(row => ({ ...row, href: "" }));
 }
 export async function viewCustomerPreview(db: PrismaClient, owner: string, id: string, now = new Date()) {
   const row = await db.campaignPreview.findFirst({ where: { userId: owner, id, user: previewConsent(now) }, include: { user: { select: { marketingConsentUpdatedAt: true } } } });
@@ -275,15 +310,16 @@ export async function runCampaignTick(db: PrismaClient, key: string, now = new D
         const expiry = Math.min(now.getTime() + 7 * day, end.getTime());
         const product = spec.kind === "PRODUCT_LAUNCH" ? await tx.product.findFirst({ where: { slug: spec.destination.slice(9), ...storefrontProductWhere(now) }, select: { id: true } }) : true;
         const events = product ? await eligibleEvents(tx, id, spec, now, scope?.customerIds) : [];
-        const rows = events.map(event => {
+        const rows = events.flatMap(event => (spec.channels ?? ["EMAIL"] as const).map(channel => {
+          if (channel !== "EMAIL" && !event.fixtureContact) return null;
           const previewId = randomUUID();
           const payload: PreviewPayload = {
-            subject: spec.subject, body: spec.body, callToAction: spec.callToAction, expiresAt: expiry,
+            subject: spec.subject, body: spec.body, callToAction: spec.callToAction, expiresAt: expiry, channel,
             href: event.cartId ? recoveryUrl(previewId, expiry, key) : trackedLink(id, spec),
             ...(event.cartId && { cartId: event.cartId, cartUpdatedAt: event.cartUpdatedAt }),
           };
-          return { id: previewId, campaignId: id, userId: event.userId, eventKey: event.key, payload, createdAt: now };
-        });
+          return { id: previewId, campaignId: id, userId: event.userId, eventKey: channel === "EMAIL" ? event.key : `${event.key}:${channel}`, payload, createdAt: now };
+        })).filter(row => row !== null);
         const created = rows.length ? await tx.campaignPreview.createMany({ data: rows, skipDuplicates: true }) : { count: 0 };
         await tx.campaignPlan.update({ where: { id }, data: { state: "ACTIVE", runAt: new Date(Math.min(end.getTime(), now.getTime() + 3_600_000)) } });
         return created.count;
@@ -336,7 +372,7 @@ export const productAlertInput = z.object({ variantId: uuid, kind: z.enum(["BACK
   .superRefine((input, ctx) => {
     if ((input.kind === "PRICE_DROP") !== Boolean(input.thresholdMinor)) ctx.addIssue({ code: "custom", path: ["thresholdMinor"], message: "Enter a target price for a price alert." });
   });
-const variantInfo = { id: true, price: true, title: true, product: { select: { slug: true, name: true, taxRate: true, hsnCode: true, status: true, storefrontEnabled: true, publishAt: true, deletedAt: true } }, inventory: { select: { onHand: true, reserved: true } } } as const;
+const variantInfo = { id: true, price: true, title: true, product: { select: { slug: true, name: true, taxRate: true, hsnCode: true, status: true, storefrontEnabled: true, publishAt: true, deletedAt: true } }, inventory: { select: { onHand: true, reserved: true, tracked: true } } } as const;
 function variantPrice(variant: { price: Prisma.Decimal; product: { taxRate: Prisma.Decimal; hsnCode: string | null } }, policy: GstPolicy) {
   const { rate, priceIncludesTax } = publicCatalogGst(policy, { taxRate: Number(variant.product.taxRate), hsnCode: variant.product.hsnCode });
   return Number(variant.price.mul(priceIncludesTax ? 100 : 100 + rate).toDecimalPlaces(0).toString());
@@ -347,7 +383,7 @@ export async function createProductAlert(db: PrismaClient, userId: string, input
     const variant = await tx.productVariant.findFirst({ where: { id: input.variantId, active: true, product: storefrontProductWhere() }, select: variantInfo });
     if (!variant) throw new AppError(404, "PRODUCT_NOT_FOUND", "This product option is unavailable.");
     const available = (variant.inventory?.onHand || 0) - (variant.inventory?.reserved || 0);
-    if (input.kind === "BACK_IN_STOCK" && available > 0) throw new AppError(422, "PRODUCT_ALREADY_IN_STOCK", "This option is already in stock.");
+    if (input.kind === "BACK_IN_STOCK" && (variant.inventory?.tracked === false || available > 0)) throw new AppError(422, "PRODUCT_ALREADY_IN_STOCK", "This option is already available.");
     const { variantId, kind, thresholdMinor } = input;
     const policy = (await loadGst(tx, hostname)).policy;
     if (thresholdMinor && thresholdMinor >= variantPrice(variant, policy)) throw new AppError(422, "ALERT_PRICE", "Choose a target below the current price including tax.");
@@ -384,7 +420,7 @@ export async function updateProductAlerts(db: PrismaClient, now = new Date(), ho
       AND variant.active = 1 AND product.status = 'ACTIVE' AND product.deletedAt IS NULL
       ${variantId ? Prisma.sql`AND variant.id = ${variantId}` : Prisma.empty}
       AND product.storefrontEnabled = 1 AND (product.publishAt IS NULL OR product.publishAt <= ${now})
-      AND inventory.onHand > inventory.reserved AND (alert.kind = 'BACK_IN_STOCK'
+      AND (inventory.tracked = FALSE OR inventory.onHand > inventory.reserved) AND (alert.kind = 'BACK_IN_STOCK'
         OR (alert.kind = 'PRICE_DROP' AND ${price} <= alert.thresholdMinor))
     ORDER BY alert.createdAt, alert.id LIMIT 100`;
   let triggered = 0;
@@ -392,7 +428,7 @@ export async function updateProductAlerts(db: PrismaClient, now = new Date(), ho
     triggered += await db.$transaction(async tx => {
       const current = await tx.productAlert.findFirst({ where: { id, triggeredAt: null, user: { disabledAt: null }, variant: { active: true, product: storefrontProductWhere(now) } },
         include: { variant: { select: variantInfo } } });
-      if (!current || !current.variant.inventory || current.variant.inventory.onHand <= current.variant.inventory.reserved) return 0;
+      if (!current || !current.variant.inventory || current.variant.inventory.tracked && current.variant.inventory.onHand <= current.variant.inventory.reserved) return 0;
       if (current.kind === "PRICE_DROP" && (!current.thresholdMinor || variantPrice(current.variant, policy) > current.thresholdMinor)) return 0;
       const result = await tx.productAlert.updateMany({ where: { id, triggeredAt: null, thresholdMinor: current.thresholdMinor }, data: { triggeredAt: now } });
       if (result.count) await tx.storeNotice.create({ data: { id: randomUUID(), userId: current.userId, template: current.kind === "PRICE_DROP" ? "product.price_drop" : "product.back_in_stock", reference: current.variant.product.slug } });

@@ -111,6 +111,7 @@ export const checkoutSchema = z.object({
   campaignToken: z.string().max(400).regex(/^[A-Za-z0-9._-]+$/).optional(),
   couponCode: z.string().max(40).optional(),
   giftCardId: z.string().uuid().optional(),
+  retailBackorderId: z.uuid().optional(),
   paymentProvider: z.string().min(2).max(40),
   shippingService: z.string().trim().min(1).max(120).optional(),
   expectedTotal: z.number().finite().min(0).max(100000000).optional(),
@@ -124,6 +125,7 @@ export const manualShipmentSchema = z.object({
 export const trackingSchema = z.object({ orderNumber: z.string().trim().min(3).max(40), contact: z.string().trim().min(3).max(254) }).strict();
 export const accountTrackingSchema = trackingSchema.pick({ orderNumber: true });
 export const checkoutQuoteSchema = checkoutSchema.pick({
+  retailBackorderId: true,
   giftCardId: true,
   gstin: true,
   lines: true,
@@ -275,7 +277,7 @@ export const addressSchema = z.object({
   label: z.string().trim().min(2).max(40), line1: z.string().trim().min(3).max(200), line2: z.string().trim().max(200).optional(), city: z.string().trim().min(2).max(100), state: z.string().trim().min(2).max(100), postalCode: z.string().regex(/^[1-9]\d{5}$/), country: z.string().length(2).default("IN"), isDefault: z.boolean().default(false), isBillingDefault: z.boolean().optional(),
 });
 export const supportTicketSchema = z.object({ subject: z.string().trim().min(3).max(160), message: z.string().trim().min(5).max(5000), priority: z.enum(["LOW", "NORMAL", "HIGH"]).default("NORMAL"), category: z.enum(["GENERAL", "ORDER", "PAYMENT", "RETURN", "COMPLAINT"]).optional(), orderId: z.string().uuid().optional() }).strict();
-export const supportReplySchema = z.object({ message: z.string().trim().min(1).max(5000), status: z.enum(["OPEN", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"]).optional() });
+export const supportReplySchema = z.object({ message: z.string().trim().min(1).max(5000), status: z.enum(["OPEN", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"]).optional(), testDelivery: z.object({ channel: z.enum(["EMAIL", "WHATSAPP"]), requestKey: z.uuid() }).strict().optional() });
 export const customerSupportReplySchema = z.object({
   message: z.string().trim().min(1).max(5000),
 }).strict();
@@ -332,7 +334,8 @@ export const accountDeletionSchema = z.object({
   confirmation: z.literal("DELETE"),
   googleCredential: z.string().min(100).max(10000).optional(),
   mobileCredential: z.string().min(100).max(10000).optional(),
-}).strict().refine(value => Boolean(value.googleCredential) !== Boolean(value.mobileCredential), { message: "Supply exactly one fresh sign-in credential" });
+  appleCredential: z.string().min(100).max(10000).optional(),
+}).strict().refine(value => [value.googleCredential, value.mobileCredential, value.appleCredential].filter(Boolean).length === 1, { message: "Supply exactly one fresh sign-in credential" });
 export { storefrontConfigSchema } from "./storefront-config.js";
 export { promotionConfigSchema, recommendationRequestSchema } from "./promotions.js";
 export { paymentClientEventSchema, paymentRetrySchema, paymentReconcileSchema } from "./payment-lifecycle.js";

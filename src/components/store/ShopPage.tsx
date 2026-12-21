@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { productRouteKey } from "@/lib/product-url";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -18,6 +19,7 @@ import { useCommerceCart } from "@/lib/commerce-cart";
 import { StorePage } from "./StoreHeader";
 import { CampaignSlot } from "@/lib/promotions";
 import { ProductCardImage } from "./ProductCardImage";
+import { AdditionalDisplayPrice } from "./DisplayPrices";
 import { ProductQuickAddDialog } from "./ProductQuickAddDialog";
 import { ProductComparison, comparisonLimit } from "./ProductComparison";
 import { notifyBagAdded } from "@/lib/store-notifications";
@@ -134,7 +136,7 @@ export function ShopPage() {
     const timer = window.setTimeout(() => trackLocalSearch(shown.length > 0), 700);
     return () => window.clearTimeout(timer);
   }, [query, shown.length]);
-  const recommendations = shown.length ? [] : products.filter(product => product.variants?.some(variant => variant.stock > 0))
+  const recommendations = shown.length ? [] : products.filter(product => product.variants?.some(isVariantAvailable))
     .sort((a, b) => Number(b.category === category) - Number(a.category === category)).slice(0, 4);
   useCommerceImpression("view_item_list", analyticsItemsForProducts(visible), "Shop");
   const clearFilters = () => { setCategory("All"); setQuery(""); setMin(""); setMax(""); setInStockOnly(false); setBrand(""); setSize(""); setColour(""); setRating(""); categoryFacets.clear(); };
@@ -303,14 +305,15 @@ export function ShopPage() {
                         {money(priceIncludingTax(p.price, p.taxRate, p.priceIncludesTax))}
                         {p.mrp > p.price && <s>{money(priceIncludingTax(p.mrp, p.taxRate, p.priceIncludesTax))}</s>}
                       </p>
+                      <AdditionalDisplayPrice variantId={p.variants?.find(variant => variant.price === p.price)?.id} />
                     </Link>
                     <ProductQuickAddDialog product={p} onAdd={async (product, variantId) => {
                       const saved = await cart.add(product.id, variantId);
                       if (saved) notifyBagAdded(product.name);
                       return saved;
                     }}>
-                      <button className="catalog-add-bag" type="button" disabled={!p.variants?.some(variant => variant.stock > 0)} onClick={() => selectProduct(p)}>
-                        <ShoppingBag /> {p.variants?.some(variant => variant.stock > 0) ? "Add to bag" : "Sold out"}
+                      <button className="catalog-add-bag" type="button" disabled={!p.variants?.some(isVariantAvailable)} onClick={() => selectProduct(p)}>
+                        <ShoppingBag /> {p.variants?.some(isVariantAvailable) ? "Add to bag" : "Sold out"}
                       </button>
                     </ProductQuickAddDialog>
                     <button className="catalog-compare-choice" type="button" aria-label={`Compare ${p.name}`} aria-pressed={comparedIds.includes(p.id)} disabled={compared.length >= comparisonLimit && !comparedIds.includes(p.id)} onClick={() => toggleCompared(p.id)}>

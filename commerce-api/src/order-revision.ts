@@ -111,15 +111,19 @@ async function proposal(tx: Reader, orderId: string, input: Revision, context: C
   const byVariant = new Map(variants.map(variant => [variant.id, variant]));
   const changes = ids.flatMap(variantId => {
     const variant = byVariant.get(variantId)!;
-    const prior = before.get(variantId)?.quantity || 0;
-    if ((committed.get(variant.inventory!.id) || 0) !== prior)
+    const previous = before.get(variantId);
+    const prior = previous?.quantity || 0;
+    const inventoryTracked = previous?.inventoryTracked ?? variant.inventory!.tracked;
+    if ((committed.get(variant.inventory!.id) || 0) !== (inventoryTracked ? prior : 0))
       throw new AppError(409, "ORDER_STOCK_NEEDS_REVIEW", "The existing order does not have a matching committed stock ledger.");
     const delta = (requested.get(variantId) || 0) - prior;
+    if (delta && inventoryTracked !== variant.inventory!.tracked)
+      throw new AppError(409, "ORDER_TRACKING_CHANGED", "Inventory tracking changed since this item was placed. Review its quantity separately.");
     if (delta > 0 && (!variant.active || variant.product.status !== "ACTIVE" || variant.product.deletedAt))
       throw new AppError(409, "PRODUCT_UNAVAILABLE", "A product option you selected is no longer available.");
-    if (delta > variant.inventory!.onHand - variant.inventory!.reserved)
+    if (inventoryTracked && delta > variant.inventory!.onHand - variant.inventory!.reserved)
       throw new AppError(409, "INSUFFICIENT_STOCK", `Insufficient stock for ${variant.sku}.`);
-    return delta ? [{ variantId, delta, inventoryId: variant.inventory!.id }] : [];
+    return delta ? [{ variantId, delta, inventoryId: inventoryTracked ? variant.inventory!.id : null }] : [];
   });
   if (order.couponId && changes.length && input.discountMinor === undefined)
     throw new AppError(409, "ORDER_COUPON_REVIEW_REQUIRED", "Review and set an explicit revised discount when editing items on an order with a coupon.");
@@ -134,6 +138,7 @@ async function proposal(tx: Reader, orderId: string, input: Revision, context: C
       : previous ? moneyMinor(previous.tax) / previous.quantity : unitMinor * Number(variant.product.taxRate) / 100;
     const taxMinor = previous?.quantity === quantity ? moneyMinor(previous.tax) : Math.round(taxMinorPerUnit * quantity);
     return { variantId, productId: variant.product.id, quantity, name: previous?.name ?? variant.product.name, title: variant.title, sku: previous?.sku ?? variant.sku, unitMinor, taxMinor, taxMinorPerUnit, unitCostSnapshot: variant.unitCost,
+      inventoryTracked: previous?.inventoryTracked ?? variant.inventory!.tracked,
       weightGrams: variant.weightGrams, packageLengthMm: variant.packageLengthMm, packageWidthMm: variant.packageWidthMm, packageHeightMm: variant.packageHeightMm,
     };
   });
@@ -199,7 +204,7 @@ function toQuote(context: Context, input: Revision, plan: Awaited<ReturnType<typ
   return {
     orderId: order.id, revision: order.workspaceRevision, shipping: selectedShipping, shippingOptions,
     oldTotal: Number(order.total), subtotal: subtotalMinor / 100, tax: taxMinor / 100, discount: discountMinor / 100,
-    total: totalMinor / 100, codFee: codFeeMinor / 100, stockChanges: changes.map(({ variantId, delta }) => ({ variantId, delta })),
+    total: totalMinor / 100, codFee: codFeeMinor / 100, stockChanges: changes.filter(change => change.inventoryId).map(({ variantId, delta }) => ({ variantId, delta })),
     fingerprint: sign(context, { orderId: order.id, status: order.status, updatedAt: order.updatedAt.toISOString(), input, nextLines, totalMinor, codFeeMinor, weightGrams, selectedShipping }),
   };
 }
@@ -219,13 +224,16 @@ export async function applyPlacedOrder(db: PrismaClient, orderId: string, actorI
         throw new AppError(409, "IDEMPOTENCY_CONFLICT", "This edit request was already used for another operation.");
       return { orderId, replayed: true };
     }
-    const inventoryIds = input.lines.map(line => line.variantId).sort();
+    const previousVariants = await tx.orderItem.findMany({ where: { orderId }, select: { variantId: true } });
+    const inventoryIds = [...new Set([...input.lines, ...previousVariants].map(line => line.variantId))].sort();
     await tx.$queryRaw`SELECT id FROM \`ProductVariant\` WHERE id IN (${Prisma.join(inventoryIds)}) ORDER BY id FOR SHARE`;
     await tx.$queryRaw`SELECT id FROM \`Product\` WHERE id IN (SELECT productId FROM \`ProductVariant\` WHERE id IN (${Prisma.join(inventoryIds)})) ORDER BY id FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM \`Inventory\` WHERE variantId IN (${Prisma.join(inventoryIds)}) ORDER BY variantId FOR UPDATE`;
     const plan = await proposal(tx, orderId, input, context);
     const quote = toQuote(context, input, plan);
     if (!timingSafeEqual(Buffer.from(quote.fingerprint, "hex"), Buffer.from(fingerprint, "hex"))) throw stale();
     for (const { variantId, delta, inventoryId } of plan.changes) {
+      if (!inventoryId) continue;
       const changed = delta > 0
         ? await tx.$executeRaw`UPDATE \`Inventory\` SET onHand = onHand - ${delta}, version = version + 1 WHERE id = ${inventoryId} AND onHand - reserved >= ${delta}`
         : await tx.$executeRaw`UPDATE \`Inventory\` SET onHand = onHand - ${delta}, version = version + 1 WHERE id = ${inventoryId}`;
@@ -245,7 +253,8 @@ export async function applyPlacedOrder(db: PrismaClient, orderId: string, actorI
           attributes: { ...attributes, historicalCostLots: reviseOrderCost(existing, quantity, unitCostSnapshot) },
         } });
       } else {
-        await tx.orderItem.create({ data: { orderId, variantId, sku, name, attributes, quantity, unitPrice: unitMinor / 100, unitCostSnapshot, tax: taxMinor / 100 } });
+        await tx.orderItem.create({ data: { orderId, variantId, sku, name, attributes, quantity, unitPrice: unitMinor / 100, unitCostSnapshot, tax: taxMinor / 100,
+          inventoryTracked: line.inventoryTracked } });
       }
     }
     if (plan.changes.length) await tx.orderPacking.updateMany({ where: { orderId }, data: { checks: {}, checkedAt: null, revision: { increment: 1 } } });

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { RefreshCw, Truck } from "lucide-react";
 import { money } from "@/data/commerce";
 import { commerceApi } from "@/lib/commerce-api";
+import { localCampaignHost } from "@/lib/local-campaign-tracking";
 import { codRemittanceMatchLabels, type CodRemittanceDetail, type CodRemittancePage, type CodRemittanceSummary } from "../../../commerce-api/src/cod-remittance-contract";
 import "./admin-payment-settlements.css";
 
@@ -9,6 +10,51 @@ const path = "/api/v1/admin/payments/cod-remittances";
 const formatMoney = (minor: number) => money(minor / 100);
 const statusLabel = (status: CodRemittanceSummary["status"]) => status === "RECONCILED" ? "Reconciled" : "Needs review";
 const bankStatus = (item: CodRemittanceSummary) => item.bankMatch ? "Bank matched" : item.requiresBankMatch ? "Awaiting bank match" : "Historical";
+type BankGroup = { reference: string; bookedDate: string; amountMinor: string; allocatedMinor: string; differenceMinor: string; matched: boolean;
+  statements: { id: string; reference: string; courier: string; remittedDate: string; amountMinor: string; revision: number }[] };
+
+function GroupedBankDeposit({ canUpdate, onMatched }: { canUpdate: boolean; onMatched: () => void }) {
+  const [local, setLocal] = useState(false);
+  const [reference, setReference] = useState("");
+  const [group, setGroup] = useState<BankGroup>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => { setLocal(localCampaignHost()); }, []);
+  const load = async () => {
+    setBusy(true); setGroup(undefined); setError(""); setConfirmed(false);
+    try { setGroup(await commerceApi<BankGroup>(`/api/v1/admin/payments/cod-bank-groups?${new URLSearchParams({ reference: reference.trim() })}`)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "The grouped COD deposit could not be loaded."); }
+    finally { setBusy(false); }
+  };
+  const match = async () => {
+    if (!group || !confirmed || busy || !canUpdate || group.matched) return;
+    setBusy(true); setError("");
+    try {
+      setGroup(await commerceApi<BankGroup>("/api/v1/admin/payments/cod-bank-groups", { method: "POST", body: JSON.stringify({ reference: group.reference, confirmed,
+        remittances: group.statements.map(({ id, revision }) => ({ id, revision })) }) }));
+      onMatched();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "The grouped COD evidence could not be matched."); }
+    finally { setBusy(false); }
+  };
+  if (!local) return null;
+  return <details className="settlement-review"><summary>Match one bank deposit to multiple COD statements</summary>
+    <form className="settlement-actions" onSubmit={event => { event.preventDefault(); if (!busy) void load(); }}>
+      <label>Shared bank reference<input value={reference} minLength={2} maxLength={100} required disabled={busy} onChange={event => { setReference(event.target.value); setGroup(undefined); setError(""); }} /></label>
+      <button type="submit" className="secondary" disabled={busy}>Review bank deposit</button>
+    </form>
+    {error && <p role="alert" className="settlement-error">{error}</p>}
+    {group && <div aria-busy={busy}>
+      <p role="status">{group.matched ? "Bank allocations matched. Review each statement to reconcile its shipments." : `Deposit ${group.reference}, ${formatMoney(Number(group.amountMinor))}, booked ${group.bookedDate}.`}</p>
+      <ul>{group.statements.map(statement => <li key={statement.id}>{statement.courier} · {statement.reference} · {statement.remittedDate} · {formatMoney(Number(statement.amountMinor))}</li>)}</ul>
+      <p>Total allocations {formatMoney(Number(group.allocatedMinor))} · Difference {formatMoney(Number(group.differenceMinor))}</p>
+      {!group.matched && canUpdate && <div className="settlement-actions">
+        <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} /> I verified the deposit and these statements</label>
+        <button type="button" className="primary" disabled={busy || !confirmed || group.differenceMinor !== "0"} onClick={() => void match()}>Allocate deposit</button>
+      </div>}
+    </div>}
+  </details>;
+}
 
 export function AdminCodRemittances({ canUpdate }: { canUpdate: boolean }) {
   const title = useId();
@@ -86,6 +132,7 @@ export function AdminCodRemittances({ canUpdate }: { canUpdate: boolean }) {
       <summary id={title}><Truck aria-hidden="true" />COD remittances</summary>
       <div className="admin-commerce-report-body">
         <p>Review cash collected for delivered orders and parcels. Reconciliation requires matching shipment amounts, courier fees and a separate bank transaction.</p>
+        {opened && <GroupedBankDeposit canUpdate={canUpdate} onMatched={() => { refreshList(); setPreview(undefined); }} />}
         <div className="settlement-actions settlement-list-controls">
           <label>Remittance status<select value={filter} disabled={Boolean(action)} onChange={event => {
             setFilter(event.target.value as typeof filter);
@@ -116,7 +163,7 @@ export function AdminCodRemittances({ canUpdate }: { canUpdate: boolean }) {
         {preview && <div className="settlement-review" aria-busy={Boolean(action)}>
           <h3>{preview.reference} · {statusLabel(preview.status)}</h3>
           <p>Statement ID <code>{preview.id}</code></p>
-          {preview.bankMatch ? <p role="status">Bank transaction {preview.bankMatch.reference} matched {formatMoney(preview.bankMatch.amountMinor)} on {preview.bankMatch.bookedDate}.</p>
+          {preview.bankMatch ? <p role="status">{preview.bankMatch.grouped ? "Grouped bank deposit" : "Bank transaction"} {preview.bankMatch.reference} allocated {formatMoney(preview.bankMatch.amountMinor)} on {preview.bankMatch.bookedDate}.</p>
             : preview.requiresBankMatch ? <p role="status">Awaiting bank transaction {preview.expectedBankReference}.</p> : <p>Historical reconciliation.</p>}
           <dl className="admin-commerce-report-metrics">
             <div><dt>Reported collections</dt><dd>{formatMoney(preview.collectedMinor)}</dd></div>

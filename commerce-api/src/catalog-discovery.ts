@@ -56,10 +56,21 @@ export type MerchantReport = {
   issues: Array<{ productId: string; variantId?: string; message: string; severity: "error" | "warning" }>;
 };
 
-/** No fake products, fallback imagery, invented identifiers, or private fields enter this feed. */
-export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: string, storeName = "pikaanghana", gstPolicy?: GstPolicy) {
+type MetaFeedItem = { id: string; title: string; description: string; availability: "in stock" | "out of stock"; condition: "new";
+  price: string; link: string; image_link: string; brand: string; item_group_id: string; gtin: string; mpn: string; color: string; size: string };
+const metaFeedColumns = ["id", "title", "description", "availability", "condition", "price", "link", "image_link", "brand", "item_group_id", "gtin", "mpn", "color", "size"] as const satisfies ReadonlyArray<keyof MetaFeedItem>;
+
+function tsvValue(value: string) {
+  // Strip control delimiters from exported attributes and protect spreadsheet viewers.
+  const safe = value.replace(/[\t\r\n\u0000-\u001f\u007f]/g, " ").trim();
+  return /^[=+\-@]/.test(safe) ? `'${safe}` : safe;
+}
+
+/** No fake products, fallback imagery, invented identifiers, or private fields enter the feeds. */
+export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: string, storeName = "pikaanghana", gstPolicy?: GstPolicy, channel: "google" | "meta" = "google") {
   const report: MerchantReport = { activeProducts: 0, eligibleItems: 0, excludedItems: 0, issues: [] };
   const items: string[] = [];
+  const metaItems: string[] = [];
   for (const product of products) {
     if (!isStorefrontProduct(product)) continue;
     report.activeProducts += 1;
@@ -92,24 +103,33 @@ export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: str
       if (!image || /\.(svg|gif)(\?|$)/i.test(image) || /(?:placeholder|favicon)/i.test(image)) errors.push("Add a public product photo in JPEG, PNG, WebP, BMP or TIFF format; avoid placeholders.");
       if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(tax.rate) || tax.rate < 0 || tax.rate > 100) errors.push("Add a valid positive price and GST rate.");
       if (brand.length > 70) errors.push("Brand must be at most 70 characters.");
-      if (!brand && !explicitlyNoIdentifiers) errors.push("Add the actual brand, or confirm Identifier exists = no in specifications only if no identifiers were assigned.");
+      if (!brand && (channel === "meta" || !explicitlyNoIdentifiers)) errors.push(channel === "meta" ? "Add the actual brand for the Meta catalog." : "Add the actual brand, or confirm Identifier exists = no in specifications only if no identifiers were assigned.");
       if (gtin && !validGtin(gtin)) errors.push("Correct the GTIN/barcode; use the manufacturer-assigned value with a valid check digit.");
       if (mpn && mpn.length > 70) errors.push("Manufacturer part number must be at most 70 characters.");
       if (explicitlyNoIdentifiers && (gtin || mpn)) errors.push("Identifier exists = no conflicts with the supplied GTIN or MPN.");
-      if (!gtin && !mpn && !explicitlyNoIdentifiers) warnings.push("Confirm manufacturer identifiers: add the assigned GTIN or MPN, or explicitly confirm none exist. Google may reject incomplete identifiers.");
-      if (!image?.startsWith("https:")) warnings.push("Use an HTTPS product image accessible to Googlebot.");
+      if (!gtin && !mpn && !explicitlyNoIdentifiers && channel === "google") warnings.push("Confirm manufacturer identifiers: add the assigned GTIN or MPN, or explicitly confirm none exist. Google may reject incomplete identifiers.");
+      if (!image?.startsWith("https:")) warnings.push("Use an HTTPS product image accessible to the catalog provider.");
       for (const message of errors) report.issues.push({ productId: product.id, variantId: variant.id, severity: "error", message });
       for (const message of warnings) report.issues.push({ productId: product.id, variantId: variant.id, severity: "warning", message });
       if (errors.length) { report.excludedItems += 1; continue; }
       const tag = (name: string, value: unknown) => `<g:${name}>${escapeXml(value)}</g:${name}>`;
       const size = Object.entries(variant.attributes).find(([key]) => /^size$/i.test(key.trim()))?.[1]?.trim();
       const color = Object.entries(variant.attributes).find(([key]) => /^colou?r$/i.test(key.trim()))?.[1]?.trim();
-      const additionalImages = product.media.filter((media) => media.type === "IMAGE" && (!media.variantId || media.variantId === variant.id)).map((media) => publicHttpUrl(media.url, origin)).filter((url): url is string => Boolean(url && url !== image)).slice(0, 10);
-      items.push(`<item>${tag("id", variant.id)}${tag("title", title)}${tag("description", description.slice(0, 5000))}${tag("link", link)}${tag("image_link", image)}${additionalImages.map((url) => tag("additional_image_link", url)).join("")}${tag("availability", variant.stock - variant.reserved > 0 ? "in_stock" : "out_of_stock")}${tag("price", `${price.toFixed(2)} INR`)}${tag("condition", "new")}${brand ? tag("brand", brand) : ""}${gtin ? tag("gtin", gtin) : ""}${mpn ? tag("mpn", mpn) : ""}${explicitlyNoIdentifiers ? tag("identifier_exists", "no") : ""}${tag("item_group_id", product.id)}${tag("product_type", product.category)}${size ? tag("size", size) : ""}${color ? tag("color", color) : ""}</item>`);
+      const available = variant.inventoryTracked === false || variant.stock - variant.reserved > 0;
+      const grossPrice = `${price.toFixed(2)} INR`;
+      if (channel === "meta") {
+        const row: MetaFeedItem = { id: variant.id, title, description: description.slice(0, 5000), availability: available ? "in stock" : "out of stock", condition: "new",
+          price: grossPrice, link: link!, image_link: image!, brand, item_group_id: product.id, gtin: gtin || "", mpn: mpn || "", color: color || "", size: size || "" };
+        metaItems.push(metaFeedColumns.map(column => tsvValue(row[column])).join("\t"));
+      } else {
+        const additionalImages = product.media.filter((media) => media.type === "IMAGE" && (!media.variantId || media.variantId === variant.id)).map((media) => publicHttpUrl(media.url, origin)).filter((url): url is string => Boolean(url && url !== image)).slice(0, 10);
+        items.push(`<item>${tag("id", variant.id)}${tag("title", title)}${tag("description", description.slice(0, 5000))}${tag("link", link)}${tag("image_link", image)}${additionalImages.map((url) => tag("additional_image_link", url)).join("")}${tag("availability", available ? "in_stock" : "out_of_stock")}${tag("price", grossPrice)}${tag("condition", "new")}${brand ? tag("brand", brand) : ""}${gtin ? tag("gtin", gtin) : ""}${mpn ? tag("mpn", mpn) : ""}${explicitlyNoIdentifiers ? tag("identifier_exists", "no") : ""}${tag("item_group_id", product.id)}${tag("product_type", product.category)}${size ? tag("size", size) : ""}${color ? tag("color", color) : ""}</item>`);
+      }
       report.eligibleItems += 1;
     }
   }
-  return { xml: `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${escapeXml(storeName)}</title><link>${escapeXml(origin)}</link><description>Current product options, prices and availability</description>${items.join("")}</channel></rss>`, report };
+  return { xml: `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${escapeXml(storeName)}</title><link>${escapeXml(origin)}</link><description>Current product options, prices and availability</description>${items.join("")}</channel></rss>`,
+    tsv: [metaFeedColumns.join("\t"), ...metaItems].join("\n") + "\n", report };
 }
 
 export function buildSitemap(products: Iterable<StoredProduct>, origin: string, path = "/sitemap.xml", contentPages: Array<{ path: string; updated: string }> = []) {

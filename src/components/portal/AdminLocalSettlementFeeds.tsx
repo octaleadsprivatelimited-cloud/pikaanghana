@@ -9,12 +9,15 @@ type FeedRun = {
   startedAt: string; completedAt: string; gateway: FeedCounts; bank: FeedCounts; cod: FeedCounts;
 };
 type FeedStatus = { enabled: boolean; running: boolean; intervalSeconds: number; lastRun: FeedRun | null; lastActivity: FeedRun | null };
-type BankRow = { id: string; reference: string; amountMinor: number; bookedDate: string; status: "MATCHED" | "REVIEW"; reason: keyof typeof bankReasons; payout?: { provider: string; reference: string }; remittance?: { courier: string; reference: string }; orderNumber?: string };
+type BankRow = { id: string; reference: string; amountMinor: number; bookedDate: string; status: "MATCHED" | "REVIEW"; reason: keyof typeof bankReasons;
+  payout?: { provider: string; reference: string }; remittance?: { courier: string; reference: string }; orderNumber?: string;
+  affiliatePayout?: { id: string }; groupedRemittances?: { reference: string }[] };
 type BankList = { items: BankRow[]; page: number; pages: number; total: number };
 
 const bankReasons = {
   MATCHED: "Matched",
   MANUAL_ORDER_RECEIPT: "Manual order payment",
+  AFFILIATE_PAYOUT: "Affiliate payout",
   REFERENCE_MISMATCH: "Reference differs",
   AMOUNT_MISMATCH: "Amount differs",
   DATE_MISMATCH: "Outside booking date range",
@@ -133,7 +136,9 @@ export function AdminLocalSettlementFeeds({ canUpdate }: { canUpdate: boolean })
         {banks && banks.items.length > 0 && <div className="table-wrap settlement-table" role="region" aria-label="Bank transactions" tabIndex={0}>
           <table><thead><tr><th scope="col">Reference</th><th scope="col">Booked date</th><th scope="col">Bank amount</th><th scope="col">Result</th><th scope="col">Statement</th></tr></thead>
             <tbody>{banks.items.map(transaction => <tr key={transaction.id}>
-              <th scope="row">{transaction.reference}</th><td>{transaction.bookedDate}</td><td>{money(transaction.amountMinor / 100)}</td><td>{bankReasons[transaction.reason]}</td><td>{transaction.orderNumber || (transaction.remittance ? `COD · ${transaction.remittance.reference}` : transaction.payout?.reference || "—")}
+              <th scope="row">{transaction.reference}</th><td>{transaction.bookedDate}</td><td>{money(transaction.amountMinor / 100)}</td><td>{bankReasons[transaction.reason]}</td><td>{transaction.orderNumber ||
+                (transaction.groupedRemittances ? `COD · ${transaction.groupedRemittances.map(item => item.reference).join(", ")}` : transaction.remittance ? `COD · ${transaction.remittance.reference}` :
+                  transaction.affiliatePayout ? `Affiliate payout ${transaction.affiliatePayout.id}` : transaction.payout?.reference || "—")}
                 {canUpdate && status?.enabled && transaction.status === "REVIEW" && <button className="secondary" type="button" disabled={pending} onClick={() => { setMatching(transaction); setError(""); }}>Review alternate reference</button>}</td>
             </tr>)}</tbody>
           </table>

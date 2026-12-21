@@ -1,18 +1,35 @@
 import { ChevronDown, Menu, Search, ShoppingBag, User, X } from "lucide-react";
-import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, useRouter } from "@tanstack/react-router";
+import { useId, useState, type MouseEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { useCommerceCartCount } from "@/lib/commerce-cart";
 import { FloatingProductSearch } from "./FloatingProductSearch";
 import { AccountLink } from "./AccountLink";
 import { openAnalyticsPreferences } from "@/lib/analytics";
+import { localJournalAvailable } from "@/lib/content-page";
+import { StorefrontLanguageSelector } from "./StorefrontLanguageSelector";
 import { additionalAnnouncement, deliveryAnnouncement } from "@/lib/delivery-policy";
 import { useStoreNavigation } from "./useStoreNavigation";
 import { CampaignAnnouncement } from "@/lib/promotions";
 import { storefrontPreview } from "@/lib/storefront-preview";
 import { storeThemeDesign, useStoreTheme } from "@/lib/store-theme";
 import { ThemeFooterLinks, ThemeMenuLinks } from "./ThemeNavigation";
+import { DisplayCurrencySelector } from "./DisplayPrices";
+import { StoreMarketSelector } from "./StoreMarketSelector";
+import "./storefront-accessibility.css";
+
+export function SkipToStoreContent() {
+  function focusContent(event: MouseEvent<HTMLAnchorElement>) {
+    const region = event.currentTarget.closest(".store-shell")?.querySelector("main");
+    if (!region) return;
+    event.preventDefault();
+    if (!region.hasAttribute("tabindex")) region.setAttribute("tabindex", "-1");
+    region.focus({ preventScroll: true });
+    region.scrollIntoView({ behavior: "instant", block: "start" });
+  }
+  return <a className="store-skip-link" href="#store-content" onClick={focusContent}>Skip to main content</a>;
+}
 
 export function StoreHeader() {
   const config = useStorefrontConfig();
@@ -118,6 +135,7 @@ export function StoreHeader() {
 export function StoreFooter() {
   const config = useStorefrontConfig();
   const theme = useStoreTheme();
+  const { hostname } = useRouter().options.context;
   return (
     <footer className="page-footer">
       <div>
@@ -149,7 +167,7 @@ export function StoreFooter() {
       </FooterSection>
       <FooterSection title="Company">
         <Link to="/" hash="values">Our promise</Link>
-        <Link to="/" hash="journal">Style journal</Link>
+        {localJournalAvailable(hostname) ? <Link to="/pages/$slug" params={{ slug: "journal" }}>Style journal</Link> : <Link to="/" hash="journal">Style journal</Link>}
         <Link to="/admin">Admin portal</Link>
         <a href="/pages/about">About</a>
         <a href="/pages/faq">FAQ</a>
@@ -157,6 +175,9 @@ export function StoreFooter() {
         <Link to="/terms">Terms</Link>
         <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
       </FooterSection></>}
+      <StorefrontLanguageSelector />
+      <DisplayCurrencySelector />
+      <StoreMarketSelector />
       <p className="developer-credit">
         <strong className="copyright-badge">
           © {new Date().getFullYear()} {(config.legalName || config.storeName).toUpperCase()}. All rights reserved.
@@ -174,14 +195,15 @@ export function StoreFooter() {
 
 function FooterSection({ title, children }: { title: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const content = useId();
 
   return (
     <section className="footer-section">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" aria-expanded={open} aria-controls={content} onClick={() => setOpen((value) => !value)}>
         <span>{title}</span>
         <ChevronDown />
       </button>
-      <div className={`footer-section-content${open ? " open" : ""}`}>{children}</div>
+      <div id={content} className={`footer-section-content${open ? " open" : ""}`}>{children}</div>
     </section>
   );
 }
@@ -190,7 +212,9 @@ export function StorePage({ children }: { children: React.ReactNode }) {
   const theme = useStoreTheme();
   return (
     <div className="store-shell" {...storeThemeDesign(theme)}>
+      <SkipToStoreContent />
       <StoreHeader />
+      <div id="store-content" className="store-skip-target" />
       {children}
       <StoreFooter />
     </div>

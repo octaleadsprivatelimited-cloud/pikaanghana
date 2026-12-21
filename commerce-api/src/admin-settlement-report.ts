@@ -56,7 +56,8 @@ async function readStatements(tx: Prisma.TransactionClient, query: SettlementRep
     query.kind === "GATEWAY" ? [] : tx.codRemittance.findMany({
       where: { remittedDate: dateFilter, reconciledAt }, take, orderBy: [{ remittedDate: "desc" }, { id: "desc" }],
       select: { id: true, courier: true, reference: true, remittedDate: true, receivedMinor: true,
-        requiresBankMatch: true, bankReference: true, reconciledAt: true, bankMatch: bankSelect },
+        requiresBankMatch: true, bankReference: true, reconciledAt: true, bankMatch: bankSelect,
+        bankAllocation: { select: { amountMinor: true, group: bankSelect } } },
     }),
   ]);
   if (gateway.length + cod.length > reportLimit) {
@@ -86,7 +87,8 @@ async function readStatements(tx: Prisma.TransactionClient, query: SettlementRep
     ...cod.map((row): Statement => {
       const sums = codById.get(row.id);
       return { id: row.id, kind: "COD", source: row.courier, reference: row.reference, date: row.remittedDate, reconciledAt: row.reconciledAt,
-        bankMatch: row.bankMatch, requiresBank: row.requiresBankMatch, expectedBankReference: row.bankReference ?? (row.requiresBankMatch ? row.reference : null),
+        bankMatch: row.bankAllocation ? { transaction: { ...row.bankAllocation.group.transaction, amountMinor: row.bankAllocation.amountMinor } } : row.bankMatch,
+        requiresBank: row.requiresBankMatch, expectedBankReference: row.bankReference ?? (row.requiresBankMatch ? row.reference : null),
         gross: sums?.collectedMinor ?? 0n, refund: 0n, fees: sums?.feeMinor ?? 0n, reported: row.receivedMinor,
       };
     }),
@@ -162,6 +164,10 @@ export function exportAdminSettlementReport(db: PrismaClient, query: SettlementR
     await tx.auditLog.create({ data: { userId: actorId, action: "settlements.report_exported", resource: "settlement_report", after: { ...query, count: report.total } } });
     return report;
   }, { isolationLevel: "RepeatableRead" });
+}
+
+export async function settlementSnapshotData(tx: Prisma.TransactionClient, query: SettlementReportExportQuery) {
+  return buildReport(await readStatements(tx, query), query, 1);
 }
 
 function csvText(value: string) {

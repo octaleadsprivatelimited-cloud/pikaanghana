@@ -1,0 +1,2 @@
+ALTER TABLE `Inventory` ADD COLUMN `tracked` BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE `OrderItem` ADD COLUMN `inventoryTracked` BOOLEAN NOT NULL DEFAULT true;

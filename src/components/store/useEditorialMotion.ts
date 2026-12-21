@@ -90,7 +90,7 @@ export function useEditorialMotion(rootRef: RefObject<HTMLDivElement | null>) {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         observer.unobserve(entry.target);
-        if (reducedMotion.matches) continue;
+        if (reducedMotion.matches || entry.target.matches("[data-theme-code-reveal='none'] .store-theme-block")) continue;
         const animation = entry.target.animate(
           [{ opacity: 0.25, transform: "translateY(26px)" }, { opacity: 1, transform: "translateY(0)" }],
           { duration: 700, easing: "cubic-bezier(.2,.65,.3,1)" },

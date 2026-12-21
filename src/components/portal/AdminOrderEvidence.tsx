@@ -13,7 +13,7 @@ type Approval = {
 };
 type Policy = { cancellation: boolean; refund: boolean; secondReviewAt: number };
 type Packing = { status: string; revision: number; canCheck: boolean; packedAt: string | null; dispatchRecorded: boolean; items: Array<{ id: string; name: string; sku: string; barcode: string | null; quantity: number; checked: number }> };
-type Stock = { canInspect: boolean; inspectionCount: number; items: Array<{ id: string; sku: string; name: string; quantity: number; restocked: number; damaged: number; remaining: number }> };
+type Stock = { canInspect: boolean; inspectionCount: number; items: Array<{ id: string; sku: string; name: string; quantity: number; restocked: number; damaged: number; remaining: number; inventoryTracked?: boolean; notRestocked?: number }> };
 
 export function OrderApprovalQueue({ finance = false }: { finance?: boolean }) {
   const { data, error, refresh } = useEvidence<Array<{ id: string; orderId: string; orderNumber: string; type: "REFUND" | "CANCEL"; status: "REQUESTED" | "APPROVED"; remainingReviews: number }>>(
@@ -202,7 +202,7 @@ export function AdminReturnStock({ returnId, canUpdate }: { returnId: string; ca
       } catch (reason) { setError(describeError(reason)); } finally { setBusy(false); }
     }}>
       {data.items.map(item => <fieldset disabled={busy || !canUpdate || !data.canInspect || !item.remaining} key={item.id}><legend>{item.name} · {item.sku}</legend>
-        <small>{item.remaining} to inspect · {item.restocked} restocked · {item.damaged} damaged</small>
+        <small>{item.remaining} to inspect · {item.inventoryTracked === false ? `${item.notRestocked ?? 0} sellable, stock tracking off for this order` : `${item.restocked} restocked`} · {item.damaged} damaged</small>
         {item.remaining > 0 && <><label>Sellable<input name={`sellable-${item.id}`} type="number" min={0} max={item.remaining} defaultValue={0} /></label>
           <label>Damaged or unsellable<input name={`damaged-${item.id}`} type="number" min={0} max={item.remaining} defaultValue={0} /></label></>}
       </fieldset>)}

@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { productPath } from "./product-url";
 import type { Product, Variant } from "@/data/commerce";
 import { priceIncludingTax } from "./catalog-price";
@@ -52,7 +53,7 @@ export function productSeo(product: Product) {
     offers: {
       "@type": "Offer", url: `${absoluteUrl(path)}?variant=${encodeURIComponent(variant.id)}`,
       priceCurrency: "INR", price: priceIncludingTax(variant.price, product.taxRate, product.priceIncludesTax).toFixed(2),
-      availability: variant.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      availability: isVariantAvailable(variant) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       itemCondition: "https://schema.org/NewCondition",
       seller: { "@type": "Organization", name: "pikaanghana", url: storeOrigin },
     },

@@ -7,7 +7,7 @@ import type { StoredProduct, StoredVariant } from "./store.js";
 
 export const catalogCsvImportRows = 200;
 export const catalogCsvImportBytes = 200 * 1024;
-const catalogCsvExportRows = 10_000;
+export const catalogCsvExportRows = 10_000;
 const catalogCsvExportBytes = 5 * 1024 * 1024;
 const csvHeader = [
   "handle", "name", "description", "category", "brand", "tax_rate", "hsn_code", "seo_title", "seo_description", "specifications",

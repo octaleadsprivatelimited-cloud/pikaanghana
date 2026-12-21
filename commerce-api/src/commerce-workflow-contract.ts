@@ -16,6 +16,7 @@ export const approvalOperations = {
   INVENTORY_COUNT: { method: "POST", path: "/api/v1/admin/inventory/:id/counts", permissions: ["inventory:read", "inventory:update"] },
   CAMPAIGN_STATE: { method: "POST", path: "/api/v1/admin/campaigns/:id/state", permissions: ["marketing:update"] },
   PAGE_PUBLICATION: { method: "PATCH", path: "/api/v1/admin/content/pages/:id/publication", permissions: ["content:read", "content:publish"] },
+  TRANSLATION_PUBLICATION: { method: "PATCH", path: "/api/v1/admin/content/translations/:kind/:key/:language/publication", permissions: ["content:read", "content:publish"] },
   THEME_PUBLICATION: { method: "PATCH", path: "/api/v1/admin/content/theme/publication", permissions: ["content:read", "content:publish"] },
 } as const;
 export type ApprovalOperation = keyof typeof approvalOperations;

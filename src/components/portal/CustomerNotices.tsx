@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { commerceApi } from "@/lib/commerce-api";
 import { toast } from "sonner";
+import { CustomerDesktopNotices } from "./CustomerDesktopNotices";
 import { CustomerCampaigns, CustomerProductAlerts } from "./CustomerCampaigns";
 
 type Preferences = { orders: boolean; returns: boolean; support: boolean };
@@ -12,7 +13,7 @@ type Notice = {
 const choices: Record<keyof Preferences, string> = { orders: "Orders and payments", returns: "Returns, refunds and replacements", support: "Support replies" };
 const sections = { orders: "My orders", returns: "Returns", support: "Support" };
 
-export function CustomerNotices() {
+export function CustomerNotices({ accountId }: { accountId: string }) {
   const [items, setItems] = useState<Notice[]>();
   const [preferences, setPreferences] = useState<Preferences>();
   const [error, setError] = useState("");
@@ -55,6 +56,7 @@ export function CustomerNotices() {
       {(Object.keys(choices) as Array<keyof Preferences>).map(topic => <label key={topic}><input type="checkbox" checked={preferences[topic]} disabled={busy === "preferences"} onChange={event => setPreferences({ ...preferences, [topic]: event.target.checked })} /> {choices[topic]}</label>)}
       <button className="secondary" disabled={!!busy}>Save preferences</button>
     </form>}
+    <CustomerDesktopNotices key={accountId} accountId={accountId} />
     <CustomerCampaigns />
     <CustomerProductAlerts />
   </section>;

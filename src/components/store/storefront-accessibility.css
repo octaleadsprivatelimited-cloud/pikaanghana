@@ -1,0 +1,23 @@
+.store-skip-link {
+  position: fixed;
+  z-index: 11000;
+  inset-block-start: .75rem;
+  inset-inline-start: .75rem;
+  padding: .75rem 1rem;
+  color: #fff;
+  background: #1c0710;
+  border-radius: .35rem;
+  text-decoration: underline;
+  transform: translateY(-160%);
+}
+.store-skip-link:focus {
+  transform: none;
+  outline: 3px solid #bfc3c7;
+  outline-offset: 3px;
+}
+.store-skip-target,
+.store-shell main { scroll-margin-top: 6.5rem; }
+.store-shell main[tabindex="-1"]:focus-visible {
+  outline: 2px solid #622f2e;
+  outline-offset: -2px;
+}

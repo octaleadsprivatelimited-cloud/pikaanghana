@@ -1,0 +1,12 @@
+.local-content-layout, .local-content-section { display: grid; gap: .65rem; min-width: 0; }
+.local-content-section { margin-block-start: .7rem; padding: .6rem .75rem; border: 1px solid var(--portal-line, #bbaa9f); border-radius: .5rem; }
+.local-content-controls { display: flex; align-items: end; gap: .55rem; flex-wrap: wrap; margin-block: .6rem; }
+.local-content-drag { cursor: grab; min-height: 2.7rem; display: inline-grid; align-items: center; user-select: none; }
+.local-content-list { display: grid; gap: .65rem; margin-block: .7rem; }
+.local-content-list article { border-bottom: 1px solid var(--portal-line, #bbaa9f); padding-block: .4rem .7rem; overflow-wrap: anywhere; }
+.store-content-blocks { display: grid; gap: clamp(.9rem, 2vw, 1.65rem); min-width: 0; margin-block: 1rem; }
+.store-content-blocks figure, .store-content-blocks blockquote { margin: 0; }
+.store-content-blocks img { width: 100%; max-height: 48rem; border-radius: .6rem; object-fit: contain; }
+.store-content-blocks blockquote { padding: .7rem 1rem; border-inline-start: 3px solid var(--store-accent, #622f2e); }
+.journal-page article { padding: 1.2rem 0; border-bottom: 1px solid var(--portal-line, #bbaa9f); }
+.journal-labels { text-transform: capitalize; }

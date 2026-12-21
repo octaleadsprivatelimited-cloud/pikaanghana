@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { StoredIntegration } from "./store.js";
+import { localAdAdapters, localAdProviderNames, type LocalAdProvider } from "./local-ad-preview-contract.js";
+import { delhiveryPinSchema } from "./local-delhivery-preview.js";
 
 export type IntegrationOutcome =
   | "CONNECTED"
@@ -41,6 +43,7 @@ export type IntegrationDefinition = {
   liveOperations: boolean;
   testConnection: boolean;
   webhooks: boolean;
+  testOnly?: boolean;
 };
 
 const optionalText = (maximum = 200) => z.string().trim().min(1).max(maximum).optional();
@@ -101,18 +104,19 @@ export const integrationDefinitions: IntegrationDefinition[] = [
     kind: "SHIPPING",
     provider: "delhivery",
     name: "Delhivery",
-    description: "Configuration storage for a future Delhivery adapter.",
-    credentialFields: [{ key: "token", label: "API token", required: true }],
+    description: "Preview PIN serviceability and estimated surface charges using local test data.",
+    credentialFields: [],
     publicFields: [
       { key: "pickupPostcode", label: "Pickup PIN", required: true },
     ],
     publicSchema: z
-      .object({ pickupPostcode: z.string().regex(/^\d{6}$/).optional() })
+      .object({ pickupPostcode: delhiveryPinSchema.optional() })
       .strict()
       .transform((value) => value as Record<string, unknown>),
     liveOperations: false,
     testConnection: false,
     webhooks: false,
+    testOnly: true,
   },
   {
     kind: "EMAIL",
@@ -204,6 +208,14 @@ export const integrationDefinitions: IntegrationDefinition[] = [
     liveOperations: true, testConnection: false, webhooks: false,
   },
   {
+    kind: "ANALYTICS", provider: "google-tag-manager", name: "Google Tag Manager",
+    description: "Consent-based storefront events in an isolated container. TEST records synthetic event signals without connecting to Google.",
+    credentialFields: [],
+    publicFields: [{ key: "containerId", label: "Container ID", required: true }],
+    publicSchema: z.object({ containerId: z.string().trim().regex(/^GTM-[A-Z0-9]{4,16}$/).optional() }).strict(),
+    liveOperations: true, testConnection: false, webhooks: false,
+  },
+  {
     kind: "ANALYTICS", provider: "microsoft-clarity", name: "Microsoft Clarity",
     description: "Consent-based masked storefront heatmaps and recordings. Account, admin, login, order tracking and checkout pages are excluded.",
     credentialFields: [],
@@ -211,6 +223,16 @@ export const integrationDefinitions: IntegrationDefinition[] = [
     publicSchema: z.object({ projectId: z.string().trim().regex(/^[a-z0-9]{5,20}$/).optional() }).strict(),
     liveOperations: true, testConnection: false, webhooks: false,
   },
+  ...localAdProviderNames.map((code): IntegrationDefinition => {
+    const entry = localAdAdapters[code];
+    return {
+      kind: "ANALYTICS", provider: entry.provider, name: entry.label,
+      description: "Local consent-gated payload preview. Uses a supplied fixture identifier and makes no provider requests.",
+      credentialFields: [], publicFields: [{ key: "fixtureId", label: "Fixture ID", required: true }],
+      publicSchema: z.object({ fixtureId: z.string().trim().regex(entry.id).optional() }).strict(),
+      liveOperations: false, testConnection: false, webhooks: false, testOnly: true,
+    };
+  }),
 ];
 
 const aliases: Record<string, string> = {
@@ -219,6 +241,7 @@ const aliases: Record<string, string> = {
   ga4: "google-analytics",
   "google-analytics-4": "google-analytics",
   "facebook-pixel": "meta-pixel",
+  gtm: "google-tag-manager",
   clarity: "microsoft-clarity",
 };
 
@@ -336,6 +359,10 @@ export function integrationDto(input: {
   );
   const status = !configured
     ? "NOT_CONFIGURED"
+    : definition.testOnly && record?.enabled
+      ? "LOCAL_PREVIEW_READY"
+      : definition.testOnly
+        ? "DISABLED"
     : !definition.liveOperations
       ? "UNSUPPORTED"
       : !record?.enabled
@@ -379,6 +406,7 @@ export function integrationDto(input: {
       testConnection: definition.testConnection,
       webhooks: definition.webhooks,
       disconnect: true,
+      ...(definition.testOnly && { localPreview: true }),
     },
     lastTest,
   };
@@ -416,11 +444,12 @@ export function selectRuntimeIntegration(
 /** Deliberately returns only public browser identifiers, never credential material. */
 export function publicAnalyticsConfig(records: Iterable<StoredIntegration>, nodeEnvironment: string) {
   const entries = [...records];
-  const output: { ga4MeasurementId?: string; metaPixelId?: string; clarityProjectId?: string } = {};
+  const output: { ga4MeasurementId?: string; metaPixelId?: string; clarityProjectId?: string; tagManagerContainerId?: string; localPreview?: true; localAdProviders?: LocalAdProvider[] } = {};
   const providers = [
     ["google-analytics", "measurementId", "ga4MeasurementId"],
     ["meta-pixel", "pixelId", "metaPixelId"],
     ["microsoft-clarity", "projectId", "clarityProjectId"],
+    ["google-tag-manager", "containerId", "tagManagerContainerId"],
   ] as const;
   for (const [provider, field, outputKey] of providers) {
     const record = selectRuntimeIntegration(entries, "ANALYTICS", provider, nodeEnvironment);
@@ -428,6 +457,16 @@ export function publicAnalyticsConfig(records: Iterable<StoredIntegration>, node
     if (record && integrationConfigured(definition, {}, record.publicConfig)) {
       output[outputKey] = String(record.publicConfig[field]).trim();
     }
+  }
+  if (nodeEnvironment !== "production") {
+    const local = localAdProviderNames.filter(code => {
+      const { provider } = localAdAdapters[code];
+      const record = selectRuntimeIntegration(entries, "ANALYTICS", provider, nodeEnvironment);
+      const definition = integrationDefinition("ANALYTICS", provider)!;
+      return record && integrationConfigured(definition, {}, record.publicConfig);
+    });
+    if (local.length) output.localAdProviders = local;
+    if (local.length || output.ga4MeasurementId || output.clarityProjectId || output.metaPixelId) output.localPreview = true;
   }
   return output;
 }

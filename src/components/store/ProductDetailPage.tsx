@@ -1,5 +1,6 @@
 import { productPath, productRouteKey } from "@/lib/product-url";
 import { ProductAlertControls } from "./ProductAlertControls";
+import { ProductRetailBackorder, useProductRetailBackorderOptions } from "./ProductRetailBackorder";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { productAnalyticsItem } from "@/lib/commerce-analytics";
@@ -11,7 +12,6 @@ import {
   Heart,
   Minus,
   Plus,
-  Share2,
   ShieldCheck,
   ShoppingBag,
   Truck,
@@ -20,7 +20,9 @@ import { money, products as fallbackProducts, type Product } from "@/data/commer
 import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { useCommerceCart } from "@/lib/commerce-cart";
 import { storefrontPreview } from "@/lib/storefront-preview";
+import { isVariantAvailable, variantPurchaseLimit } from "@/lib/variant-availability";
 import { useStoreProducts } from "@/lib/store-products";
+import { useStorefrontTranslation } from "@/lib/storefront-language";
 import { useStorefrontConfig } from "@/lib/storefront-config";
 import { deliveryAnnouncement, deliveryEstimate, hasManualDeliveryZones } from "@/lib/delivery-policy";
 import { StorePage } from "./StoreHeader";
@@ -30,18 +32,21 @@ import { Route } from "@/routes/product.$productId";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ProductImageZoom } from "./ProductImageZoom";
 import { RecentlyViewedProducts } from "./RecentlyViewedProducts";
+import { ProductCustomData } from "./ProductCustomData";
 import { ProductDescription } from "./ProductDescription";
 import { ProductRelationships } from "./ProductRelationships";
 import { ProductReviews } from "./ProductReviews";
+import { ProductShare } from "./ProductShare";
 import { ProductQuestions } from "./ProductQuestions";
 import { ProductDeliveryEstimate } from "./ProductDeliveryEstimate";
 import { ProductModelViewer } from "./ProductModelViewer";
+import { AdditionalDisplayPrice } from "./DisplayPrices";
 import "./product-discovery.css";
 function initialProductOptions(product: Product | undefined, requestedVariantId?: string) {
   const variants = product?.variants || [];
   const requested = variants.find((variant) => variant.id === requestedVariantId);
   const requiresChoice = variants.length > 1 || (product?.options || []).some((option) => option.values.length > 1);
-  return requested?.options || (!requiresChoice ? (variants.find((variant) => variant.stock > 0) || variants[0])?.options : undefined) || {};
+  return requested?.options || (!requiresChoice ? (variants.find(isVariantAvailable) || variants[0])?.options : undefined) || {};
 }
 
 export function ProductDetailPage() {
@@ -65,6 +70,8 @@ export function ProductDetailPage() {
   const product = catalogProduct && loadedProduct?.id === catalogProduct.id
     ? { ...catalogProduct, presentation: { ...catalogProduct.presentation, relationships: loadedProduct.presentation?.relationships } }
     : catalogProduct;
+  const translation = useStorefrontTranslation("PRODUCT", product?.id);
+  const backorderOptionIds = useProductRetailBackorderOptions(storefrontPreview ? undefined : product?.id);
   const [qty, setQty] = useState(1);
   const [selection, setSelection] = useState(() => ({ productId: product?.id, requestedVariantId, options: initialProductOptions(product, requestedVariantId) }));
   // Route changes must render the requested option immediately, including SSR.
@@ -76,7 +83,6 @@ export function ProductDetailPage() {
   const [gallerySelection, setGallerySelection] = useState({ key: "", url: "" });
   const [wishlistBusy, setWishlistBusy] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [manualShare, setManualShare] = useState({ productId: "", url: "" });
   useEffect(() => { setQty(1); }, [product?.id, requestedVariantId]);
   const selectedVariant = product?.variants?.find(
     (variant) =>
@@ -106,8 +112,8 @@ export function ProductDetailPage() {
   const baseMrp = selectedVariant?.mrp ?? product.mrp;
   const price = priceIncludingTax(basePrice, product.taxRate, product.priceIncludesTax);
   const mrp = priceIncludingTax(baseMrp, product.taxRate, product.priceIncludesTax);
-  const hasAvailableVariant = Boolean(product.variants?.some((variant) => variant.stock > 0));
-  const displayedInStock = selectedVariant ? selectedVariant.stock > 0 : hasAvailableVariant;
+  const hasAvailableVariant = Boolean(product.variants?.some(isVariantAvailable));
+  const displayedInStock = selectedVariant ? isVariantAvailable(selectedVariant) : hasAvailableVariant;
   const missingOptions = selectableOptions
     .map((option) => option.name)
     .filter((name) => !selected[name]);
@@ -125,7 +131,7 @@ export function ProductDetailPage() {
   const optionAvailable = (name: string, value: string) =>
     product.variants?.some(
       (variant) =>
-        variant.stock > 0 &&
+        (isVariantAvailable(variant) || backorderOptionIds.includes(variant.id)) &&
         variant.options[name] === value &&
         Object.entries(selected).every(
           ([selectedName, selectedValue]) =>
@@ -156,26 +162,9 @@ export function ProductDetailPage() {
       setWishlistBusy(false);
     }
   };
-  const shareProduct = async () => {
-    const url = new URL(productPath(product), window.location.origin).href;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: product.name, url });
-        return;
-      }
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Product link copied");
-    } catch {
-      setManualShare({ productId: product.id, url });
-    }
-  };
   const add = async () => {
     if (adding || cart.pending) return false;
-    if (!selectedVariant || selectedVariant.stock < 1) {
+    if (!selectedVariant || !isVariantAvailable(selectedVariant)) {
       toast.error(selectionPrompt);
       return false;
     }
@@ -194,7 +183,7 @@ export function ProductDetailPage() {
           <ChevronRight />
           <a href="/shop">Shop</a>
           <ChevronRight />
-          <span>{product.name}</span>
+          <span lang={translation.lang}>{translation.copy?.title || product.name}</span>
         </div>
         <section className={`product-detail${product.presentation?.template === "gallery" ? " product-detail-gallery-layout" : ""}`}>
           <div className="product-gallery" aria-label="Product media">
@@ -216,23 +205,20 @@ export function ProductDetailPage() {
           </div>
           <div className="buy-panel">
             <p className="eyebrow">{product.presentation?.typeLabel || product.category}</p>
-            <h1>{product.name}</h1>
+            <h1 lang={translation.lang}>{translation.copy?.title || product.name}</h1>
             <div className="detail-price">
               {money(price)} {baseMrp > basePrice && <s>{money(mrp)}</s>}
+              <AdditionalDisplayPrice variantId={selectedVariant?.id || (!requiresVariantSelection ? product.variants?.[0]?.id : undefined)} />
               {baseMrp > basePrice && mrp > price && (
                 <span>{Math.round((1 - price / mrp) * 100)}% off</span>
               )}
             </div>
             <p className="tax-note">Inclusive of all taxes</p>
-            <button className="product-share" type="button" onClick={() => void shareProduct()}><Share2 size={16} /> Share product</button>
-            {manualShare.productId === product.id && <label className="product-share-link">
-              Product link
-              <input type="url" readOnly value={manualShare.url} onFocus={event => event.currentTarget.select()} />
-            </label>}
+            <ProductShare path={`${productPath(product)}${selectedVariant ? `?variant=${encodeURIComponent(selectedVariant.id)}` : ""}`} title={translation.copy?.title || product.name} />
             <p className={`product-availability${displayedInStock ? " available" : ""}`}>
-              <span aria-hidden="true" />{displayedInStock ? "In stock" : "Currently sold out"}
+              <span aria-hidden="true" />{selectedVariant?.inventoryTracked === false ? "Available to order" : displayedInStock ? "In stock" : "Currently sold out"}
             </p>
-            <ProductDescription value={product.description || "Explore thoughtful silhouettes for everyday dressing."} formatted={product.presentation?.descriptionFormat === "formatted"} />
+            <div lang={translation.lang}><ProductDescription value={translation.copy?.description || product.description || "Explore thoughtful silhouettes for everyday dressing."} formatted={!translation.copy && product.presentation?.descriptionFormat === "formatted"} /></div>
             {selectableOptions.map((opt) => (
               <div className="option-picker" key={opt.name}>
                 <div>
@@ -268,10 +254,10 @@ export function ProductDetailPage() {
                   aria-label="Increase quantity"
                   onClick={() =>
                     setQty(
-                      Math.min(20, selectedVariant?.stock || 1, qty + 1),
+                      Math.min(variantPurchaseLimit(selectedVariant), qty + 1),
                     )
                   }
-                  disabled={!selectedVariant || qty >= selectedVariant.stock}
+                  disabled={!selectedVariant || qty >= variantPurchaseLimit(selectedVariant)}
                 >
                   <Plus />
                 </button>
@@ -279,7 +265,7 @@ export function ProductDetailPage() {
               <button
                 className="add-bag"
                 onClick={add}
-                disabled={adding || cart.pending || !selectedVariant || selectedVariant.stock < 1}
+                disabled={adding || cart.pending || !selectedVariant || !isVariantAvailable(selectedVariant)}
               >
                 <ShoppingBag />
                 {adding ? "Adding…" : !displayedInStock ? "Sold out" : selectionPending ? selectionPrompt : "Add to bag"}
@@ -291,7 +277,7 @@ export function ProductDetailPage() {
             <a
               className="buy-now"
               href="/checkout"
-              aria-disabled={adding || cart.pending || !storefrontPreview && (!selectedVariant || selectedVariant.stock < 1)}
+              aria-disabled={adding || cart.pending || !storefrontPreview && (!selectedVariant || !isVariantAvailable(selectedVariant))}
               onClick={(event) => {
                 if (storefrontPreview) return;
                 event.preventDefault();
@@ -324,7 +310,8 @@ export function ProductDetailPage() {
               </div>
             </div>
             {!storefrontPreview && <ProductDeliveryEstimate productId={product.id} variantId={selectedVariant?.id} quantity={qty} selectionRequired={selectionPending} />}
-            {!storefrontPreview && selectedVariant && <ProductAlertControls key={selectedVariant.id} variantId={selectedVariant.id} available={selectedVariant.stock > 0} currentPrice={priceIncludingTax(selectedVariant.price, product.taxRate, product.priceIncludesTax)} />}
+            {!storefrontPreview && selectedVariant && <ProductAlertControls key={selectedVariant.id} variantId={selectedVariant.id} available={isVariantAvailable(selectedVariant)} currentPrice={priceIncludingTax(selectedVariant.price, product.taxRate, product.priceIncludesTax)} />}
+            {!storefrontPreview && selectedVariant && !isVariantAvailable(selectedVariant) && <ProductRetailBackorder key={selectedVariant.id} variantId={selectedVariant.id} />}
             <section className="product-details-accordion" aria-label="Product information">
               <details open>
                 <summary>Product details<Plus aria-hidden="true" /></summary>
@@ -349,8 +336,9 @@ export function ProductDetailPage() {
             </section>
           </div>
         </section>
-        {!storefrontPreview && <ProductReviews key={product.id} id={product.id} />}
-        {!storefrontPreview && <ProductQuestions key={product.id} id={product.id} />}
+        {product.slug && !storefrontPreview && <ProductCustomData key={product.slug} slug={product.slug} />}
+        {!storefrontPreview && <ProductReviews key={`reviews:${product.id}`} id={product.id} />}
+        {!storefrontPreview && <ProductQuestions key={`questions:${product.id}`} id={product.id} />}
         <ProductRelationships product={product} catalog={products} />
         <RecentlyViewedProducts productId={product.id} products={products} />
       </main>

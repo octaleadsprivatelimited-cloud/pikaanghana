@@ -37,7 +37,8 @@ Set values in the application's private hosting settings, not Git or a public `V
 | `DATABASE_URL` | Dedicated hosted MySQL connection; local Docker ports are not production credentials |
 | `JWT_SECRET` | Fresh private random secret, at least 32 characters |
 | `JWT_REFRESH_SECRET` | A separate fresh private random secret, at least 32 characters |
-| `INTEGRATION_ENCRYPTION_KEY` | Fresh private integration encryption key, at least 32 characters |
+| `INTEGRATION_ENCRYPTION_KEY` | A third, distinct private encryption key, at least 32 characters. |
+| `INTEGRATION_ENCRYPTION_PREVIOUS_KEY` | Temporary decryption fallback during an encryption-key change. |
 | `PUBLIC_UPLOAD_BASE_URL` | `https://pikaanghana.com/uploads` for persistent local uploads |
 | `MEDIA_STORAGE_PROVIDER` | `local` for persistent Hostinger storage, or configured `s3` |
 | `VITE_COMMERCE_API_URL` | Empty; browsers use same-origin `/api/v1/*` |
@@ -58,6 +59,16 @@ The default production upload directory is `~/.local/share/pikaanghana/<hostname
 The optional S3-compatible adapter is documented in [README.md](./README.md). It requires a dedicated bucket, explicit credentials and a public image/CDN URL; selecting it does not create the bucket or verify connectivity. Previously published images are retained after references are removed.
 
 `hostinger.mjs` runs the notification worker in the same long-lived production process once MySQL is ready. A separate serverless scheduler is not required for this hosting path. Messages are still subject to the configured email provider and normal outbox processing.
+
+For a planned encryption-key change, keep a verified backup and retain its old key securely for restore. Deploy the new encryption key and set the old key as `INTEGRATION_ENCRYPTION_PREVIOUS_KEY` on all running application instances and workers. With the service environment loaded, run the compiled rotation check from `commerce-api`.
+
+```sh
+node dist/scripts/rotate-integration-encryption.js
+node dist/scripts/rotate-integration-encryption.js --apply
+node dist/scripts/rotate-integration-encryption.js
+```
+
+The initial run verifies both ciphertext generations and reports counts. Applying rewrites previous-key records and skips writes when another process changed the record. When a fresh verification reports zero pending records, remove the fallback from the running services. If validation fails, keep both keys configured and investigate the unreadable record before completing the rollover. These commands apply to integration encryption, separate from the signing and refresh keys.
 
 ## Returns, refunds and customer/admin wiring
 

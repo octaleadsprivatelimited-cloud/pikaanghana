@@ -1,3 +1,4 @@
+import { isVariantAvailable } from "@/lib/variant-availability";
 import type { Product } from "@/data/commerce";
 import { money } from "@/data/commerce";
 import { priceIncludingTax } from "@/lib/catalog-price";
@@ -36,7 +37,7 @@ export function ProductComparison({ products, onRemove, onClear }: {
               <div><dt>Price</dt><dd>{money(priceIncludingTax(product.price, product.taxRate, product.priceIncludesTax))}</dd></div>
               <div><dt>Category</dt><dd>{product.category}</dd></div>
               {product.brand && <div><dt>Brand</dt><dd>{product.brand}</dd></div>}
-              <div><dt>Stock</dt><dd>{product.variants?.some(variant => variant.stock > 0) ? "In stock" : "Sold out"}</dd></div>
+              <div><dt>Stock</dt><dd>{product.variants?.some(isVariantAvailable) ? "In stock" : "Sold out"}</dd></div>
               {product.options?.map(option => <div key={option.name}><dt>{option.name}</dt><dd>{option.values.join(", ")}</dd></div>)}
             </dl>
             <button className="catalog-compare-choice" type="button" onClick={() => onRemove(product.id)} aria-label={`Remove ${product.name} from comparison`}>Remove</button>

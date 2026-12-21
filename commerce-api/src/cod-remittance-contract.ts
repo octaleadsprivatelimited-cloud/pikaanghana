@@ -25,7 +25,7 @@ export type CodRemittanceSummary = {
   reconciledAt: string | null;
   expectedBankReference?: string;
   requiresBankMatch?: boolean;
-  bankMatch?: { reference: string; bookedDate: string; amountMinor: number; matchedAt: string } | null;
+  bankMatch?: { reference: string; bookedDate: string; amountMinor: number; matchedAt: string; grouped?: true } | null;
 };
 
 export type CodRemittanceLine = {

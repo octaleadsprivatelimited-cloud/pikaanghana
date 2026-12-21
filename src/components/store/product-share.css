@@ -1,0 +1,33 @@
+.product-share-dialog {
+  max-width: min(28rem, calc(100vw - 1.5rem));
+  max-height: 84dvh;
+  overflow: auto;
+  color: #1c0710;
+  background: #fffdf7;
+}
+.product-share-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .5rem;
+}
+.product-share-options :is(a, button), .product-share-copy-button {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  border: 1px solid #622f2e;
+  color: #622f2e;
+  border-radius: .4rem;
+  padding: .5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.product-share-copy-button { background: #622f2e; color: #fff; }
+.product-share-copy { display: grid; gap: .3rem; }
+.product-share-copy input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #bbaa9f;
+  padding: .4rem .5rem;
+}
+.product-share-dialog :is(a, button, input):focus-visible { outline: 2px solid #622f2e; outline-offset: 2px; }

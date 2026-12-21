@@ -80,3 +80,22 @@
 .store-theme-block :is(ul, ol) { padding-inline-start: 1.5rem; }
 .store-theme-block ul { list-style: disc; }
 .store-theme-block ol { list-style: decimal; }
+
+.store-shell[data-theme-code-radius] .store-theme-block { border-radius: var(--theme-block-radius); }
+.store-shell[data-theme-code-padding] .store-theme-block { padding: var(--theme-block-padding); }
+.store-shell[data-theme-code-reveal] .store-theme-block p {
+  line-height: var(--theme-block-leading, 1.65);
+  letter-spacing: var(--theme-block-tracking, normal);
+}
+.store-shell[data-theme-code-reveal] .store-theme-block blockquote {
+  border-inline-start-width: var(--theme-block-quote-width, 3px);
+}
+.store-shell[data-theme-code-images="cover"] .store-theme-block .theme-section-image {
+  width: min(100%, 760px);
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+.store-shell[data-theme-code-reveal="none"] .store-theme-block {
+  animation: none;
+  transition: none;
+}

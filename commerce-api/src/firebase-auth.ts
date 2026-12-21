@@ -32,6 +32,28 @@ export function createFirebaseGoogleVerifier(verify: Verify = verifyWithAdmin) {
 }
 export const verifyFirebaseGoogleToken = createFirebaseGoogleVerifier();
 
+export function createFirebaseAppleVerifier(verify: Verify = verifyWithAdmin) {
+  return async (token: string, projectId: string) => {
+    if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) || process.env.FIREBASE_AUTH_EMULATOR_HOST)
+      throw new AppError(503, "APPLE_AUTH_NOT_CONFIGURED", "Apple sign-in is unavailable.");
+    try {
+      const claims = await verify(token, projectId);
+      const identities = claims.firebase?.identities?.["apple.com"];
+      const now = Math.floor(Date.now() / 1000);
+      if (claims.aud !== projectId || claims.iss !== `https://securetoken.google.com/${projectId}` ||
+          claims.firebase?.sign_in_provider !== "apple.com" || claims.email_verified !== true ||
+          !Array.isArray(identities) || identities.length !== 1 || typeof identities[0] !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(identities[0]) ||
+          typeof claims.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(claims.email) || claims.email.length > 254 ||
+          !Number.isFinite(claims.exp) || claims.exp <= now || !Number.isFinite(claims.auth_time) || claims.auth_time < now - 300 || claims.auth_time > now + 30)
+        throw new Error("Invalid Firebase Apple identity");
+      return { subject: identities[0], email: claims.email.toLowerCase(), name: claims.name, audience: projectId, authTime: claims.auth_time };
+    } catch {
+      throw new AppError(401, "INVALID_APPLE_TOKEN", "Apple credential expired or could not be verified.");
+    }
+  };
+}
+export const verifyFirebaseAppleToken = createFirebaseAppleVerifier();
+
 export type PhoneClaims = {
   sub: string;
   phone: string;

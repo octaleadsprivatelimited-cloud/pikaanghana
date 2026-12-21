@@ -1,3 +1,8 @@
+import { cashfreeRefundReceipt, providerBodyDigest, shiprocketTrackingReceipt, signedEventId, webhookReplayConflict } from "./provider-webhook-receipts.js";
+import { parseCallbackObject, providerMoney, providerReference, readCallbackHeader, requireCallbackBody } from "./webhook-ingress.js";
+import { assertStandardOrder } from "./pos-order-boundary.js";
+import { registerLocalBuyButtons } from "./local-buy-buttons.js";
+import { registerReviewMedia } from "./review-media.js";
 import { z } from "zod";
 import { analysisExportQuery, analysisQuery, analysisScheduleInput, readCommerceAnalysis } from "./commerce-analysis.js";
 import { renderCommerceAnalysis } from "./commerce-analysis-export.js";
@@ -15,7 +20,36 @@ import { privateErrorLog, privateRequestLog, privateResponseLog } from "./http-s
 import { checkoutOrderDto, customerOrderHistory, customerOrderParcels, estimatedOrderDelivery, paymentAttemptDto, publicCourierTrackingLink, splitFulfilmentTotals, trackingContactMatches } from "./customer-safe-dto.js";
 import { registerLocalCampaignRoutes } from "./local-campaign-routes.js";
 import { registerWarehouseRoutes } from "./warehouse-routes.js";
+import { registerRetailBackorderRoutes } from "./retail-backorder-routes.js";
+import { backorderMethodAllowed, readyRetailBackorder } from "./retail-backorders.js";
+import { registerLocalVendorPortal } from "./vendor-portal-routes.js";
 import { registerLocalReturnCarrier } from "./local-reverse-logistics.js";
+import { registerLocalRetention, applyLocalRetention } from "./local-retention.js";
+import { localAppsAllowed } from "./local-apps.js";
+import { createLocalOperationsMonitor } from "./local-operations-monitor.js";
+import { registerLocalRecordHistory } from "./local-record-history.js";
+import { registerLocalCatalogJobs } from "./local-catalog-jobs.js";
+import { registerLocalTranslations } from "./local-translations.js";
+import { registerTagManagerFrame } from "./tag-manager-frame.js";
+import { registerLocalStaffPasskeyRoutes } from "./local-staff-passkey-routes.js";
+import { isLocalPasswordRequest } from "./local-password.js";
+import { registerLocalPasswordRoutes } from "./local-password-routes.js";
+import { assertLocalStaffPasskey } from "./local-staff-passkeys.js";
+import { localStaffSessionExpiry } from "./local-staff-session.js";
+import { registerAffiliatePayoutRoutes } from "./local-affiliate-payouts.js";
+import { registerLocalMembershipRoutes } from "./local-membership-routes.js";
+import { registerLocalPriceBook } from "./local-price-book.js";
+import { assertLocalMarketOrder, localMarketCatalogRules, registerLocalMarkets } from "./local-markets.js";
+import { registerLocalGiftPurchase } from "./local-gift-purchase.js";
+import { registerLocalWebhookEvidence } from "./local-webhook-evidence.js";
+import { registerLocalCheckoutPayments } from "./local-checkout-payments.js";
+import { registerGroupedCodRoutes } from "./grouped-cod-bank.js";
+import { registerLocalAppRoutes } from "./local-apps.js";
+import { registerLocalPosRoutes } from "./local-pos-routes.js";
+import { registerLocalFinanceSnapshots } from "./local-finance-snapshots.js";
+import { registerLocalCustomData } from "./local-custom-data.js";
+import { registerLocalStoreAccess } from "./local-store-access.js";
+import { registerTradeRoutes } from "./trade-routes.js";
 import { registerAdminEmailQueue } from "./admin-notification-queue.js";
 import { checkCommerceApproval, registerCommerceApprovals, type WorkflowAccess } from "./commerce-workflow-approval.js";
 import { registerMerchantWorkflows } from "./merchant-workflows.js";
@@ -68,6 +102,7 @@ import { registerLocalStaffRoutes } from "./local-staff-routes.js";
 import { emailTemplateCatalog, renderEmailTemplatePreview } from "./email-templates.js";
 import { AppError, errorHandler, notFound } from "./errors.js";
 import { ContentPages, createPageSchema, editPageSchema, pageListQuerySchema, pagePublicationSchema, pageSlugSchema } from "./content-pages.js";
+import { registerLocalContentWorkspace } from "./local-content-workspace.js";
 import {
   authenticate,
   authorize,
@@ -136,9 +171,12 @@ import { assertCustomerCancellation, assertOrderTransition, canCustomerCancelOrd
 import { assertCancellationPayment, assertFulfillablePayment, classifyGatewayFailure } from "./payment-lifecycle.js";
 import { assertConfirmedCod, codConfirmationParams, codConfirmationQuery, codConfirmationRequest, confirmCodOrder, readCodConfirmation } from "./cod-confirmation.js";
 import { localPaymentsAllowed, manualReceiptInput, manualReceiptQuery, readManualPayment, recordManualPayment } from "./manual-bank-payment.js";
+import { assertFixtureChoice, createFixtureCheckoutOrder, localCheckoutOption, localCheckoutRequest } from "./local-checkout-payments.js";
+import { simulatedPaymentMethod, simulatedPaymentMethods } from "./local-checkout-payment-contract.js";
 import { financeLedger, financeLedgerCsv, financeLedgerExportQuery, financeLedgerQuery } from "./finance-ledger.js";
 import { disputeEvidenceInput, paymentRiskQuery, readDisputeEvidence, recordDisputeEvidence, scanPaymentRisk } from "./payment-risk-monitor.js";
 import { buildMerchantFeed, buildRobots, buildSitemap } from "./catalog-discovery.js";
+import { registerLocalCommerceAssistant } from "./local-commerce-assistant.js";
 import {
   defaultStorefrontConfig,
   normalizeHostname,
@@ -150,7 +188,7 @@ import {
   publicPromotionConfig,
   type PromotionConfig,
 } from "./promotions.js";
-import { verifyFirebaseGoogleToken, verifyFirebasePhoneToken } from "./firebase-auth.js";
+import { verifyFirebaseAppleToken, verifyFirebaseGoogleToken, verifyFirebasePhoneToken } from "./firebase-auth.js";
 import {
   convertProductImage,
   productImageUpload,
@@ -183,10 +221,10 @@ import { createCatalogCategoryHierarchy, hierarchyCreate, hierarchyParams, hiera
 import { categoryFacetParams, categoryFacetSchema, listPublicCategoryFacets, readCategoryFacets, saveCategoryFacets } from "./category-facets.js";
 import { performanceQuery, readStorePerformance } from "./store-performance.js";
 import { readStoreTraffic, recordStoreTraffic, trafficEventSchema, trafficQuery } from "./store-traffic.js";
-import { auditEvidenceQuery, dashboardLayoutSchema, exportStaffAuditEvidence, readDashboardLayout, readStaffAudit, readStoreOperations, saveDashboardLayout, staffAuditCsv, staffAuditQuery } from "./store-operations.js";
+import { auditEventKind, auditEvidenceQuery, dashboardLayoutSchema, exportStaffAuditEvidence, readDashboardLayout, readStaffAudit, readStoreOperations, saveDashboardLayout, staffAuditCsv, staffAuditQuery } from "./store-operations.js";
 import { saveSupportFeedback, supportFeedbackParams, supportFeedbackSchema } from "./support-feedback.js";
 import { readProductSignals } from "./public-product-signals.js";
-import { deleteUnusedVariant, exportInventoryValuation, inventoryCountRequest, inventoryCountsQuery, inventoryRecord, inventoryThresholdRequest, inventoryValuation, inventoryValuationPageQuery, inventoryValuationQuery, inventoryVariantParams, listInventoryCounts, recordInventoryCount, updateInventoryThreshold, variantDeleteParams, variantDeleteRequest } from "./inventory-operations.js";
+import { deleteUnusedVariant, exportInventoryValuation, inventoryCountRequest, inventoryCountsQuery, inventoryRecord, inventoryThresholdRequest, inventoryTrackingRequest, inventoryValuation, inventoryValuationPageQuery, inventoryValuationQuery, inventoryVariantParams, listInventoryCounts, recordInventoryCount, updateInventoryThreshold, updateInventoryTracking, variantDeleteParams, variantDeleteRequest } from "./inventory-operations.js";
 import { exportInventoryDiscrepancies, inventoryDiscrepancies, inventoryDiscrepancyPageQuery, inventoryDiscrepancyQuery } from "./inventory-operations.js";
 import {
   adminProductDetailDto,
@@ -215,6 +253,7 @@ import {
   testIntegrationConnection,
   type IntegrationOutcome,
 } from "./integrations.js";
+import { delhiveryPinSchema, delhiveryPreviewSchema, previewDelhiverySurfaceRate } from "./local-delhivery-preview.js";
 import {
   adminCustomerDetail,
   adminReturnDetail,
@@ -293,8 +332,11 @@ export async function createApp(overrides?: {
   store?: CommerceStore;
   persistence?: PrismaPersistence | null;
   googleVerifier?: typeof verifyFirebaseGoogleToken;
+  appleVerifier?: typeof verifyFirebaseAppleToken;
   phoneVerifier?: typeof verifyFirebasePhoneToken;
   providerRequest?: typeof fetch;
+  delhiveryPreviewRequest?: typeof fetch;
+  localAssistantRequest?: typeof fetch;
   logDestination?: DestinationStream;
   mediaStorage?: MediaStorage;
 }) {
@@ -306,10 +348,11 @@ export async function createApp(overrides?: {
           ? new PrismaPersistence(undefined, config.DATABASE_URL)
           : null
         : overrides.persistence,
-    vault = new SecretVault(config.INTEGRATION_ENCRYPTION_KEY),
+    vault = new SecretVault(config.INTEGRATION_ENCRYPTION_KEY, config.INTEGRATION_ENCRYPTION_PREVIOUS_KEY),
     developmentPayments = new DevelopmentPaymentProvider(),
     developmentShipping = new DevelopmentShippingProvider();
   const googleVerifier = overrides?.googleVerifier || verifyFirebaseGoogleToken,
+    appleVerifier = overrides?.appleVerifier || verifyFirebaseAppleToken,
     phoneVerifier = overrides?.phoneVerifier || verifyFirebasePhoneToken,
     providerRequest = overrides?.providerRequest || fetch,
     googleIdentities = new Map<
@@ -369,9 +412,11 @@ export async function createApp(overrides?: {
   const existingCheckoutResponse = (res: express.Response, order: import("./store.js").StoredOrder, expectedKey: string) => {
     if (order.idempotencyKey !== expectedKey)
       throw new AppError(409, "IDEMPOTENCY_CONFLICT", "This idempotency key was already used for a different checkout request");
+    const fixture = simulatedPaymentMethod(order.payment?.provider || "");
     return ok(res, {
-      order: checkoutOrderDto(order), payment: paymentAttemptDto(order.payment),
-      paymentAttemptToken: order.payment && !["manual_bank", "gift_card"].includes(order.payment.provider || "") ? issuePaymentAttemptToken(order.id, order.number, order.payment.externalId) : null,
+      order: checkoutOrderDto(order), payment: fixture ? null : paymentAttemptDto(order.payment),
+      paymentAttemptToken: order.payment && !fixture && !["manual_bank", "gift_card"].includes(order.payment.provider || "") ? issuePaymentAttemptToken(order.id, order.number, order.payment.externalId) : null,
+      ...(fixture && { localPayment: { mode: order.payment?.externalId?.startsWith("test_pay_fixture_MANUAL_") ? "MANUAL" : "AUTO" } }),
       ...(order.invoiceSnapshot?.paymentMethod === "manual_bank" && { manualPayment: { instructions: order.invoiceSnapshot.manualPaymentInstructions ?? "" } }),
     }, "Existing order returned");
   };
@@ -421,7 +466,7 @@ export async function createApp(overrides?: {
     const integration = selectRuntimeIntegration(
       store.integrations.values(),
       "SHIPPING",
-      requestedProvider,
+      requestedProvider || "shiprocket",
       config.NODE_ENV,
     );
     if (integration && normalizeProvider(integration.provider) === "shiprocket") {
@@ -476,6 +521,10 @@ export async function createApp(overrides?: {
       : !firebase.configured ? "FIREBASE_NOT_CONFIGURED" : !firebase.secure ? "FIREBASE_EMULATOR_FORBIDDEN" : null;
     return { enabled: reason === null, reason };
   };
+  const appleAvailable = () => {
+    const settings = googleAuthConfiguration();
+    return config.NODE_ENV !== "production" && config.APPLE_AUTH_ENABLED === "true" && Boolean(persistence?.db) && settings.configured && settings.secure;
+  };
   const phoneIdentityForUser = async (userId: string) => {
     if (persistence) return persistence.getUserAuthIdentity(userId, "firebase-phone");
     for (const [subject, identity] of phoneIdentities)
@@ -508,6 +557,7 @@ export async function createApp(overrides?: {
   };
   const accountAuthMethods = async (user: StoredUser) => ({
     ...(await googleAuthMethods(user.id)),
+    ...(appleAvailable() && { apple: { enabled: true, linked: Boolean(await persistence?.getUserAuthIdentity(user.id, "apple")) } }),
     mobileOtp: { linked: Boolean(await phoneIdentityForUser(user.id)), enabled: mobileAuthConfiguration().enabled, available: mobileAuthConfiguration().enabled, mobile: (await phoneIdentityForUser(user.id))?.mobile || null },
   });
   const app = express();
@@ -543,6 +593,7 @@ export async function createApp(overrides?: {
         "req.body.credential",
         "req.body.mobileOtp",
         "req.body.googleCredential",
+        "req.body.appleCredential",
         "req.body.mobileCredential",
         "req.body.credentials",
         "res.headers.set-cookie",
@@ -550,6 +601,8 @@ export async function createApp(overrides?: {
     }, overrides?.logDestination),
   );
   app.use(helmet());
+  const operationsMonitor = createLocalOperationsMonitor({ db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL });
+  app.use(operationsMonitor.middleware);
   app.use("/api", (_req, res, next) => {
     // Account, cart and checkout responses must never be reused for another
     // request or customer, including cached authentication failures.
@@ -574,28 +627,38 @@ export async function createApp(overrides?: {
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     }),
   );
+  const memoryWebhookReceipts = new Map<string, string>();
+  const knownWebhook = (key: string, digest: string) => {
+    const recorded = memoryWebhookReceipts.get(key);
+    if (recorded && recorded !== digest) throw webhookReplayConflict();
+    return Boolean(recorded);
+  };
+  const noteWebhook = (key: string, digest: string) => {
+    if (memoryWebhookReceipts.size >= 5000) memoryWebhookReceipts.delete(memoryWebhookReceipts.keys().next().value!);
+    memoryWebhookReceipts.set(key, digest);
+  };
   app.post(
     "/webhooks/delivery",
-    express.raw({ type: "application/json", limit: "1mb" }),
+    express.raw({ type: "application/json", limit: "1mb", inflate: false }),
     async (req, res) => {
       const integration = selectRuntimeIntegration(store.integrations.values(), "SHIPPING", "shiprocket", config.NODE_ENV);
       const credentials = integration ? vault.decrypt<Record<string, string>>(integration.encryptedCredentials) : undefined;
-      if (!integration || !verifyShiprocketToken(req.headers["x-api-key"], credentials?.webhookSecret))
+      if (!integration || !verifyShiprocketToken(readCallbackHeader(req, "x-api-key"), credentials?.webhookSecret))
         throw new AppError(401, "INVALID_WEBHOOK_SIGNATURE", "Webhook security token is invalid");
-      if (!Buffer.isBuffer(req.body))
-        throw new AppError(400, "INVALID_WEBHOOK_BODY", "Webhook body must be JSON");
-      const event = readShiprocketTracking(req.body);
+      const raw = requireCallbackBody(req);
+      const event = readShiprocketTracking(raw);
       if (!event) return ok(res, { received: true });
 
       if (persistence) {
-        await persistence.applyShiprocketTracking(event);
+        await persistence.applyShiprocketTracking(event, shiprocketTrackingReceipt(raw, event.eventId));
         return ok(res, { received: true });
       }
       const order = [...store.orders.values()].find(candidate => candidate.shipment?.provider === "shiprocket" && candidate.shipment.awb === event.awb);
       const shipment = order?.shipment;
       if (!order || !shipment) throw new AppError(404, "SHIPMENT_NOT_FOUND", "Webhook shipment was not found");
-      const eventKey = `shiprocket:${event.eventId}`;
-      if (store.webhookIds.has(eventKey)) return ok(res, { received: true });
+      const eventKey = `shiprocket:tracking:${event.eventId}`;
+      const payloadHash = providerBodyDigest(raw);
+      if (knownWebhook(eventKey, payloadHash)) return ok(res, { received: true });
       const occurredAt = event.occurredAt.toISOString();
       const latest = shipment.events.at(-1);
       shipment.events.push({ status: event.status, occurredAt });
@@ -605,125 +668,95 @@ export async function createApp(overrides?: {
         shipment.status = event.status;
         if (target) store.transitionOrder(order.id, target, undefined, "shiprocket");
       }
-      store.webhookIds.add(eventKey);
+      noteWebhook(eventKey, payloadHash);
       return ok(res, { received: true });
     },
   );
   app.post(
     "/webhooks/:provider",
-    express.raw({ type: "application/json", limit: "1mb" }),
+    (req, _res, next) => {
+      if (!["razorpay", "cashfree", "shiprocket"].includes(String(req.params.provider)))
+        return next(new AppError(404, "WEBHOOK_PROVIDER_UNKNOWN", "Webhook provider is unavailable."));
+      next();
+    },
+    express.raw({ type: "application/json", limit: "1mb", inflate: false }),
     async (req, res, next) => {
       try {
         const provider = String(req.params.provider),
-          raw = req.body as Buffer,
-          integration =
-            selectRuntimeIntegration(
-              store.integrations.values(),
-              "PAYMENT",
-              provider,
-              config.NODE_ENV,
-            ) ||
-            selectRuntimeIntegration(
-              store.integrations.values(),
-              "SHIPPING",
-              provider,
-              config.NODE_ENV,
-            ),
+          raw = requireCallbackBody(req),
+          integrationKind = provider === "shiprocket" ? "SHIPPING" : "PAYMENT",
+          integration = selectRuntimeIntegration(store.integrations.values(), integrationKind, provider, config.NODE_ENV),
           integrationSecrets = integration
             ? vault.decrypt<Record<string, string>>(
                 integration.encryptedCredentials,
               )
             : undefined,
-          signature = String(
-            req.headers["x-webhook-signature"] ||
-              req.headers["x-razorpay-signature"] ||
-              "",
-          ),
+          signature = readCallbackHeader(req, provider === "razorpay" ? "x-razorpay-signature" : "x-webhook-signature"),
           secret =
             integrationSecrets?.webhookSecret ||
             integrationSecrets?.webhook_secret ||
             process.env[`${provider.toUpperCase()}_WEBHOOK_SECRET`];
         if (provider === "cashfree"
-          ? !verifyCashfreeSignature(raw, signature, String(req.headers["x-webhook-timestamp"] || ""), integrationSecrets?.clientSecret || process.env.CASHFREE_CLIENT_SECRET || "")
-          : !secret || !verifyHmac(req.body as Buffer, signature, secret))
+          ? !verifyCashfreeSignature(raw, signature, readCallbackHeader(req, "x-webhook-timestamp"), integrationSecrets?.clientSecret || process.env.CASHFREE_CLIENT_SECRET || "")
+          : !secret || !verifyHmac(raw, signature, secret))
           throw new AppError(
             401,
             "INVALID_WEBHOOK_SIGNATURE",
             "Webhook signature is invalid",
           );
-        let payload: ProviderWebhookPayload;
-        try {
-          payload = JSON.parse(raw.toString("utf8")) as ProviderWebhookPayload;
-        } catch {
-          throw new AppError(
-            400,
-            "INVALID_WEBHOOK_BODY",
-            "Webhook body must be valid JSON",
-          );
-        }
+        let payload = parseCallbackObject(raw) as ProviderWebhookPayload;
+        const payloadHash = providerBodyDigest(raw);
         if (provider === "cashfree") {
           if (payload.type === "REFUND_STATUS_WEBHOOK") {
             const refundData = payload.data?.refund;
-            const reference = String(refundData?.refund_id || "");
-            const externalOrder = String(refundData?.order_id || "");
-            const status = String(refundData?.refund_status || "");
+            const reference = providerReference(refundData?.refund_id);
+            const externalOrder = providerReference(refundData?.order_id);
+            const status = refundData?.refund_status;
+            if (!reference || !externalOrder || typeof status !== "string" || !["SUCCESS", "FAILED", "CANCELLED", "PENDING", "ONHOLD"].includes(status))
+              throw new AppError(422, "REFUND_REFERENCE_REQUIRED", "A valid provider refund, order, and status are required.");
             const persistedRefund = persistence ? await persistence.db.refund.findUnique({ where: { externalId: reference }, include: { payment: true } }) : null;
             const order = persistence ? undefined : [...store.orders.values()].find(o => o.payment?.externalId === externalOrder && o.payment.refunds?.some(r => r.externalId === reference));
             const payment = persistedRefund?.payment ?? order?.payment;
             const refund = persistedRefund ?? order?.payment?.refunds?.find(r => r.externalId === reference);
             if (!refund || payment?.externalId !== externalOrder || payment.provider !== "cashfree") throw new AppError(404, "REFUND_NOT_FOUND", "Refund reference was not found");
-            if (Number(refund.amount) !== Number(refundData!.refund_amount)) throw new AppError(422, "REFUND_VALUE_MISMATCH", "Refund amount does not match");
+            if (providerMoney(refund.amount.toString(), 100) !== providerMoney(refundData?.refund_amount, 100))
+              throw new AppError(422, "REFUND_VALUE_MISMATCH", "Refund amount does not match");
+            const receipt = cashfreeRefundReceipt(raw, reference, status);
+            const receiptKey = `cashfree:${receipt.eventId}`;
+            if (!persistence && knownWebhook(receiptKey, receipt.payloadHash)) return ok(res, { received: true });
             if (status === "SUCCESS") {
-              if (persistence && persistedRefund) { await persistence.completeRefund(refund.id, reference); await persistence.refreshOrder(store, persistedRefund.payment.orderId); }
+              if (persistence && persistedRefund) { await persistence.completeRefund(refund.id, reference, undefined, receipt); await persistence.refreshOrder(store, persistedRefund.payment.orderId); }
               else if (order) store.completeRefund(order.id, refund.id, reference);
-            } else if (["FAILED", "CANCELLED"].includes(status) && refund.status === "PENDING") {
-              if (persistence && persistedRefund) { await persistence.failRefund(refund.id); await persistence.refreshOrder(store, persistedRefund.payment.orderId); }
-              else if (order) store.failRefund(order.id, refund.id);
+            } else if (["FAILED", "CANCELLED"].includes(status)) {
+              if (persistence && persistedRefund) { await persistence.failRefund(refund.id, receipt); await persistence.refreshOrder(store, persistedRefund.payment.orderId); }
+              else if (order && refund.status === "PENDING") store.failRefund(order.id, refund.id);
+            } else if (persistence) {
+              await persistence.recordIgnoredProviderReceipt(receipt);
             }
+            if (!persistence) noteWebhook(receiptKey, receipt.payloadHash);
             return ok(res, { received: true });
           }
           // Failed attempts do not fail an entire Cashfree order: customers can retry.
           if (["PAYMENT_FAILED_WEBHOOK", "PAYMENT_USER_DROPPED_WEBHOOK"].includes(payload.type!)) return ok(res, { received: true });
           if (payload.type !== "PAYMENT_SUCCESS_WEBHOOK" || payload.data?.payment?.payment_status !== "SUCCESS") throw new AppError(422, "WEBHOOK_EVENT_NOT_SUPPORTED", "Unsupported Cashfree event");
-          payload = { event: "payment.captured", payload: { payment: { entity: { id: String(payload.data.payment.cf_payment_id || ""), order_id: payload.data.order?.order_id, amount: Math.round(Number(payload.data.payment.payment_amount) * 100), currency: payload.data.payment.payment_currency } } } };
+          payload = { event: "payment.captured", payload: { payment: { entity: { id: payload.data.payment.cf_payment_id, order_id: payload.data.order?.order_id, amount: providerMoney(payload.data.payment.payment_amount, 100), currency: payload.data.payment.payment_currency } } } };
         }
-        const eventType = String(payload.type || payload.event || ""),
-          integrationKind =
-            integration?.kind ||
-            (["razorpay", "cashfree"].includes(provider.toLowerCase())
-              ? "PAYMENT"
-              : provider.toLowerCase() === "shiprocket"
-                ? "SHIPPING"
-                : undefined),
+        const eventType = providerReference(payload.type ?? payload.event),
           paymentEvent = eventType.startsWith("payment."),
           shippingEvent = eventType.startsWith("shipment."),
-          suppliedOrderId = String(
-            payload.orderId ||
-              payload.payload?.payment?.entity?.notes?.internalOrderId ||
-              payload.payload?.order?.entity?.notes?.internalOrderId ||
-              "",
-          ),
-          externalOrderId = String(
-            payload.payload?.payment?.entity?.order_id ||
-              payload.payload?.order?.entity?.id ||
-              "",
-          ),
-          externalPaymentId = String(
-            payload.payload?.payment?.entity?.id || "",
-          ),
+          suppliedOrder = payload.orderId ?? payload.payload?.payment?.entity?.notes?.internalOrderId ?? payload.payload?.order?.entity?.notes?.internalOrderId,
+          suppliedOrderId = providerReference(suppliedOrder),
+          externalOrderId = providerReference(payload.payload?.payment?.entity?.order_id ?? payload.payload?.order?.entity?.id),
+          externalPaymentId = providerReference(payload.payload?.payment?.entity?.id),
           // Only use identifiers covered by the verified raw-body signature.
           // Caller-controlled headers must never alter replay identity.
-          explicitEventId = String(payload.id || ""),
-          eventId =
-            explicitEventId ||
-            crypto
-              .createHash("sha256")
-              .update(
-                `${eventType}:${externalOrderId}:${externalPaymentId}:${String(
-                  payload.created_at || payload.payload?.payment?.entity?.created_at || "",
-                )}`,
-              )
-              .digest("hex");
+          eventId = signedEventId(payload.id, () => crypto.createHash("sha256").update(paymentEvent
+            ? `${eventType}:${externalOrderId}:${externalPaymentId}:${providerReference(payload.created_at ?? payload.payload?.payment?.entity?.created_at)}`
+            : JSON.stringify([eventType, payload.awb || payload.awb_code || "", payload.current_timestamp || payload.created_at || ""]),
+          ).digest("hex")),
+          eventKey = `${provider}:${eventId}`;
+        if (suppliedOrder !== undefined && suppliedOrder !== null && !suppliedOrderId)
+          throw new AppError(422, "WEBHOOK_RESOURCE_MISMATCH", "Provider order reference is invalid.");
         if (!externalPaymentId && paymentEvent)
           throw new AppError(
             400,
@@ -740,7 +773,7 @@ export async function createApp(overrides?: {
             "WEBHOOK_EVENT_NOT_ALLOWED",
             "This provider is not authorized for the event type",
           );
-        if (store.webhookIds.has(`${provider}:${eventId}`))
+        if (!persistence && knownWebhook(eventKey, payloadHash))
           return ok(res, { duplicate: true }, "Already processed");
         let orderId = suppliedOrderId,
           paymentId: string | undefined,
@@ -765,12 +798,8 @@ export async function createApp(overrides?: {
           orderId = bound.orderId;
           paymentId = bound.paymentId;
           if (eventType === "payment.captured") {
-            const amountMinor = Number(
-                payload.payload?.payment?.entity?.amount,
-              ),
-              currency = String(
-                payload.payload?.payment?.entity?.currency || "",
-              ).toUpperCase();
+            const amountMinor = providerMoney(payload.payload?.payment?.entity?.amount, 1),
+              currency = providerReference(payload.payload?.payment?.entity?.currency).toUpperCase();
             if (
               !Number.isSafeInteger(amountMinor) ||
               amountMinor !== Math.round(bound.amount * 100) ||
@@ -810,10 +839,8 @@ export async function createApp(overrides?: {
             );
           orderId = boundOrder.id;
           if (eventType === "payment.captured") {
-            const amountMinor = Number(payload.payload?.payment?.entity?.amount),
-              currency = String(
-                payload.payload?.payment?.entity?.currency || "",
-              ).toUpperCase();
+            const amountMinor = providerMoney(payload.payload?.payment?.entity?.amount, 1),
+              currency = providerReference(payload.payload?.payment?.entity?.currency).toUpperCase();
             if (
               !Number.isSafeInteger(amountMinor) ||
               amountMinor !== Math.round((boundOrder.payment.amount || boundOrder.total) * 100) ||
@@ -826,23 +853,23 @@ export async function createApp(overrides?: {
               );
           }
         }
-        if (persistence && shippingEvent) {
-          const awb = String(payload.awb || payload.awb_code || "");
-          if (!awb)
-            throw new AppError(
-              400,
-              "SHIPMENT_REFERENCE_REQUIRED",
-              "Shipment AWB is required",
-            );
-          const bound = await persistence.resolveShipmentWebhook(provider, awb);
-          if (suppliedOrderId && suppliedOrderId !== bound.orderId)
-            throw new AppError(
-              422,
-              "WEBHOOK_RESOURCE_MISMATCH",
-              "Shipment does not belong to the supplied order",
-            );
-          orderId = bound.orderId;
-          shipmentId = bound.shipmentId;
+        const shipmentAwb = shippingEvent ? providerReference(payload.awb ?? payload.awb_code) : undefined;
+        if (shippingEvent) {
+          if (!shipmentAwb) throw new AppError(400, "SHIPMENT_REFERENCE_REQUIRED", "Shipment AWB is required.");
+          if (persistence) {
+            const bound = await persistence.resolveShipmentWebhook(provider, shipmentAwb);
+            if (suppliedOrderId && suppliedOrderId !== bound.orderId)
+              throw new AppError(422, "WEBHOOK_RESOURCE_MISMATCH", "Shipment does not belong to the supplied order.");
+            orderId = bound.orderId;
+            shipmentId = bound.shipmentId;
+          } else {
+            const shipmentOrder = [...store.orders.values()].find(candidate =>
+              candidate.shipment?.awb === shipmentAwb && normalizeProvider(candidate.shipment.provider || "") === provider);
+            if (!shipmentOrder) throw new AppError(404, "SHIPMENT_NOT_FOUND", "Webhook shipment was not found.");
+            if (suppliedOrderId && suppliedOrderId !== shipmentOrder.id)
+              throw new AppError(422, "WEBHOOK_RESOURCE_MISMATCH", "Shipment does not belong to the supplied order.");
+            orderId = shipmentOrder.id;
+          }
         }
         if (persistence && orderId) await persistence.refreshOrder(store, orderId);
         const target =
@@ -870,15 +897,15 @@ export async function createApp(overrides?: {
             "ORDER_NOT_FOUND",
             "Webhook order was not found",
           );
-        if (target && order?.status === target) {
-          store.webhookIds.add(`${provider}:${eventId}`);
+        if (!persistence && target && order?.status === target) {
+          noteWebhook(eventKey, payloadHash);
           return ok(res, { duplicate: true }, "Already processed");
         }
-        if (target && order) assertOrderTransition(order.status, target);
+        if (!persistence && target && order) assertOrderTransition(order.status, target);
         const persisted = await persistence?.processWebhook({
           provider,
           eventId,
-          payloadHash: crypto.createHash("sha256").update(raw).digest("hex"),
+          payloadHash,
           orderId: order?.id,
           from: order?.status,
           to: target,
@@ -900,7 +927,9 @@ export async function createApp(overrides?: {
             undefined,
           externalPaymentId:
             externalPaymentId || undefined,
+          externalOrderId: externalOrderId || undefined,
           shipmentId,
+          shipmentAwb,
           shipmentStatus: shipmentId ? target : undefined,
           location:
             typeof payload.location === "string" ? payload.location : undefined,
@@ -913,7 +942,6 @@ export async function createApp(overrides?: {
           return ok(res, { duplicate: true }, "Already processed");
         if (persistence && order) {
           await persistence.refreshOrder(store, order.id);
-          store.webhookIds.add(`${provider}:${eventId}`);
           return ok(res, { accepted: true }, "Accepted", 202);
         }
         if (target && order) {
@@ -940,7 +968,7 @@ export async function createApp(overrides?: {
           }
           store.transitionOrder(order.id, target, undefined, provider);
         }
-        store.webhookIds.add(`${provider}:${eventId}`);
+        noteWebhook(eventKey, payloadHash);
         return ok(res, { accepted: true }, "Accepted", 202);
       } catch (e) {
         next(e);
@@ -953,6 +981,8 @@ export async function createApp(overrides?: {
     next(new AppError(404, "MOBILE_OTP_DISABLED", "Use the configured sign-in provider"));
   });
   app.use(express.json({ limit: "1mb" }));
+  registerLocalStoreAccess(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL,
+    secret: config.JWT_SECRET, auth: (req, res, next) => auth(req, res, next), limiter });
   const contentPages = new ContentPages(persistence?.db, entry => store.auditLogs.unshift(entry));
   const readContentPage = (slug: string) => contentPages.getPublic(slug);
   const contentSlug = (value: unknown) => {
@@ -1006,6 +1036,12 @@ export async function createApp(overrides?: {
   app.get("/merchant-feed.xml", async (req, res) => res.type("application/xml")
     .set("Cache-Control", "public, max-age=300").set("X-Robots-Tag", "noindex")
     .send(buildMerchantFeed(await readCatalog(), discoveryOrigin(), undefined, (await loadGst(persistence?.db, requestHostname(req))).policy).xml));
+  app.get("/meta-catalog.tsv", limiter(20, 60_000), async (req, res) => {
+    const catalog = await readCatalog();
+    const policy = (await loadGst(persistence?.db, requestHostname(req))).policy;
+    return res.type("text/tab-separated-values").set("Cache-Control", "public, max-age=300").set("X-Robots-Tag", "noindex")
+      .send(buildMerchantFeed(catalog, discoveryOrigin(), undefined, policy, "meta").tsv);
+  });
   app.use(
     "/uploads",
     express.static(config.UPLOAD_DIR, {
@@ -1059,8 +1095,10 @@ export async function createApp(overrides?: {
     } : {}), ...(tax.policy.enabled && { gstPricing: tax.policy.pricing }) };
   };
   const readCatalogTaxPolicy = async (req: express.Request) => (await loadGst(persistence?.db, requestHostname(req))).policy;
+  const marketRules = (req: express.Request) => localMarketCatalogRules(persistence?.db, config.NODE_ENV, config.DATABASE_URL, req);
+  const checkoutMarketEnabled = Boolean(persistence?.db) && localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL);
   const accessed = async (req: express.Request, resource: string, id?: string) => {
-    if (!persistence?.db || !req.principal || !localPaymentsAllowed(config.NODE_ENV, config.DATABASE_URL)) return;
+    if (!persistence?.db || !req.principal) return;
     await persistence.db.auditLog.create({ data: { userId: req.principal.sub, action: `data.access.${resource}`, resource, resourceId: id } });
   };
   app.get("/api/v1/storefront/config", async (req, res) =>
@@ -1088,6 +1126,8 @@ export async function createApp(overrides?: {
     res.setHeader("Cache-Control", "no-store");
     return ok(res, publicAnalyticsConfig(store.integrations.values(), config.NODE_ENV));
   });
+  registerTagManagerFrame(app, { container: () => publicAnalyticsConfig(store.integrations.values(), config.NODE_ENV).tagManagerContainerId,
+    environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, limit: limiter });
   const promotionKey = (hostname: string) =>
     `promotions:${normalizeHostname(hostname)}`;
   const readPromotions = async (hostname: string) =>
@@ -1110,9 +1150,9 @@ export async function createApp(overrides?: {
     res.setHeader("Cache-Control", "no-store");
     const visible = publicPromotionConfig(settings, returning);
     if (visible.popups.some(popup => popup.couponCode)) {
-      const coupons = persistence ? await persistence.readCoupons() : [...store.coupons.values()];
+      const [coupons, market] = await Promise.all([persistence ? persistence.readCoupons() : [...store.coupons.values()], marketRules(req)]);
       const now = Date.now(), usable = new Set(coupons.filter(coupon => coupon.enabled && coupon.startsAt <= now && coupon.endsAt >= now && (coupon.usageLimit === undefined || coupon.used < coupon.usageLimit)).map(coupon => coupon.code));
-      visible.popups = visible.popups.filter(popup => !popup.couponCode || usable.has(popup.couponCode));
+      visible.popups = visible.popups.filter(popup => !popup.couponCode || usable.has(popup.couponCode) && market.couponAllowed(popup.couponCode));
     }
     return ok(res, visible);
   });
@@ -1120,10 +1160,10 @@ export async function createApp(overrides?: {
     "/api/v1/storefront/recommendations",
     validate(recommendationRequestSchema),
     async (req, res) => {
-      const gstPolicy = await readCatalogTaxPolicy(req);
+      const [gstPolicy, { hiddenProducts }] = await Promise.all([readCatalogTaxPolicy(req), marketRules(req)]);
       const { viewedProductIds, cartProductIds, categories, limit } = req.body,
         products = (await readCatalog())
-          .filter((product) => product.status === "ACTIVE"),
+          .filter((product) => product.status === "ACTIVE" && !hiddenProducts.has(product.id)),
         affinity = new Map<string, number>();
       for (const id of [...viewedProductIds, ...cartProductIds]) {
         const product = products.find((candidate) => candidate.id === id || candidate.slug === id);
@@ -1138,7 +1178,7 @@ export async function createApp(overrides?: {
         affinity.set(category, (affinity.get(category) || 0) + 1);
       const excluded = new Set(cartProductIds),
         ranked = products
-          .filter((product) => !excluded.has(product.id) && !excluded.has(product.slug) && product.variants.some(variant => variant.active && variant.stock > variant.reserved))
+          .filter((product) => !excluded.has(product.id) && !excluded.has(product.slug) && product.variants.some(variant => variant.active && (variant.inventoryTracked === false || variant.stock > variant.reserved)))
           .map((product) => ({
             product: storefrontProductDto(product, gstPolicy),
             score:
@@ -1192,7 +1232,7 @@ export async function createApp(overrides?: {
       if (current.role === "ADMIN" && isStoreAdminEmail(current.email)) user.permissions = current.permissions;
       else {
         const db = req && localStaffDatabase(req);
-        const permissions = current.role === "STAFF" && db ? await staffPermissionsForRequest(db, current.id, current.email) : null;
+        const permissions = current.role === "STAFF" && db ? await staffPermissionsForRequest(db, current.id, current.email, req?.socket.remoteAddress) : null;
         if (!permissions?.length) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
         user.permissions = permissions;
       }
@@ -1304,8 +1344,13 @@ export async function createApp(overrides?: {
     user: StoredUser,
     res: express.Response,
     authTime?: number,
+    authMethod?: Principal["authMethod"],
+    expectedAuthVersion?: number,
   ) => {
-    const authVersion = await assertAccountActive(user, undefined, res.req);
+    const authVersion = await assertAccountActive(user, expectedAuthVersion, res.req);
+    const now = Date.now();
+    const expiresAt = user.role === "STAFF" ? localStaffSessionExpiry(authTime, now) : now + 604800000;
+    if (expiresAt <= now) throw new AppError(401, "STAFF_IDENTITY_EXPIRED", "Sign in again to open a fresh staff session.");
     const familyId = crypto.randomUUID();
     const device = clientDevice(res.req.get("user-agent"));
       const principal: Principal = {
@@ -1315,6 +1360,7 @@ export async function createApp(overrides?: {
         authVersion,
         sessionFamily: familyId,
         ...(authTime === undefined ? {} : { authTime }),
+        ...(authMethod && { authMethod }),
       },
       accessToken = signAccessToken(principal, config.JWT_SECRET),
       sessionId = crypto.randomUUID(),
@@ -1323,23 +1369,28 @@ export async function createApp(overrides?: {
         config.JWT_REFRESH_SECRET,
         {
           algorithm: "HS256",
-          expiresIn: "7d",
+          expiresIn: Math.ceil((expiresAt - now) / 1000),
           issuer: "pikaanghana-commerce",
           audience: "store-refresh",
         },
       );
-    store.sessions.set(sessionId, {
-      userId: user.id,
-      expiresAt: Date.now() + 604800000,
-      familyId, device,
-    });
-    await persistence?.saveSession(sessionId, user.id, Date.now() + 604800000, familyId, device);
+    if (authMethod === "PASSWORD" && persistence?.db) {
+      await persistence.db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM User WHERE id = ${user.id} FOR UPDATE`;
+        const current = await tx.user.findUnique({ where: { id: user.id }, select: { authVersion: true, disabledAt: true, role: true } });
+        if (!current || current.disabledAt || current.role !== user.role || current.authVersion !== expectedAuthVersion)
+          throw new AppError(401, "INVALID_TOKEN", "Sign in again to continue.");
+        await tx.session.create({ data: { userId: user.id, tokenHash: crypto.createHash("sha256").update(sessionId).digest("hex"),
+          expiresAt: new Date(expiresAt), familyId, userAgent: device } });
+      }, { isolationLevel: "ReadCommitted" });
+    } else await persistence?.saveSession(sessionId, user.id, expiresAt, familyId, device);
+    store.sessions.set(sessionId, { userId: user.id, expiresAt, familyId, device });
     res.cookie(refreshCookieName, refreshToken, {
       httpOnly: true,
       secure: config.NODE_ENV === "production",
       sameSite: "strict",
       path: "/api/v1/auth",
-      maxAge: 604800000,
+      maxAge: Math.max(0, expiresAt - Date.now()),
     });
     return {
       accessToken,
@@ -1352,16 +1403,28 @@ export async function createApp(overrides?: {
       },
     };
   };
-  app.get("/api/v1/auth/providers", (_req, res) => {
+  app.get("/api/v1/auth/providers", (req, res) => {
     const google = googleAuthConfiguration();
     const mobile = mobileAuthConfiguration();
+    const apple = appleAvailable() && localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req);
     return ok(res, {
       mobileOtp: { ...mobile, provider: "firebase" },
       google: {
         enabled: google.enabled,
       },
-      firebase: { enabled: google.enabled || mobile.enabled, projectId: google.projectId, apiKey: google.apiKey, authDomain: google.authDomain, ...(google.appId ? { appId: google.appId } : {}) },
+      ...(persistence?.db && isLocalPasswordRequest(config, req) ? { password: { enabled: true } } : {}),
+      ...(apple && { apple: { enabled: true } }),
+      firebase: { enabled: google.enabled || mobile.enabled || apple, projectId: google.projectId, apiKey: google.apiKey, authDomain: google.authDomain, ...(google.appId ? { appId: google.appId } : {}) },
     });
+  });
+  app.post("/api/v1/auth/apple", limiter(10, 60_000), validate(googleLoginSchema), async (req, res) => {
+    if (!appleAvailable() || !persistence || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req))
+      throw new AppError(404, "APPLE_AUTH_NOT_CONFIGURED", "Local Apple sign-in is unavailable.");
+    const claims = await appleVerifier(req.body.credential, googleAuthConfiguration().projectId);
+    if (isStoreAdminEmail(claims.email)) throw new AppError(403, "APPLE_CUSTOMER_ONLY", "Use the designated Google sign-in for administrator access.");
+    const user = await persistence.signInAppleCustomer(claims);
+    store.users.set(user.id, user);
+    return ok(res, await issueCustomerSession(user, res, claims.authTime, "APPLE"));
   });
   const verifyMobileCredential = async (credential: string) => {
     const configuration = mobileAuthConfiguration();
@@ -1425,14 +1488,14 @@ export async function createApp(overrides?: {
         );
       const staffDb = localStaffDatabase(req);
       if (staffDb && persistence) {
-        const id = await acceptLocalStaffGoogle(staffDb, email, subject, google.projectId, claims).catch(async error => {
+        const id = await acceptLocalStaffGoogle(staffDb, email, subject, google.projectId, claims, req.socket.remoteAddress).catch(async error => {
           await auditStaffSignin(req, "STAFF_DENIED");
           throw error;
         });
         if (id) {
           const staff = await persistence.findAuthUser({ id });
           if (!staff) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
-          const session = await issueCustomerSession(staff, res, claims.auth_time);
+          const session = await issueCustomerSession(staff, res, claims.auth_time, "GOOGLE");
           store.users.set(staff.id, staff);
           await auditStaffSignin(req, "SUCCESS", staff.id);
           return ok(res, session, "Staff account verified");
@@ -1475,7 +1538,7 @@ export async function createApp(overrides?: {
           if (persistence) await persistence.linkAuthIdentity({ userId: emailOwner.id, provider: "google", subject, audience: google.projectId, email });
           else googleIdentities.set(subject, { userId: emailOwner.id, audience: google.projectId, email });
           const connected = await reconcileGoogleRole(emailOwner, email);
-          const session = await issueCustomerSession(connected, res, claims.auth_time);
+          const session = await issueCustomerSession(connected, res, claims.auth_time, "GOOGLE");
           if (connected.role === "ADMIN") await auditStaffSignin(req, "SUCCESS", connected.id);
           return ok(res, session, "Google account connected");
         }
@@ -1523,7 +1586,7 @@ export async function createApp(overrides?: {
       }
       await assertAccountActiveBeforeGoogle(user);
       user = await reconcileGoogleRole(user, email);
-      const session = await issueCustomerSession(user, res, claims.auth_time);
+      const session = await issueCustomerSession(user, res, claims.auth_time, "GOOGLE");
       if (user.role === "ADMIN") await auditStaffSignin(req, "SUCCESS", user.id);
       return ok(res, session, "Google account verified");
     },
@@ -1550,6 +1613,9 @@ export async function createApp(overrides?: {
           issuer: "pikaanghana-commerce",
           audience: "store-refresh",
         }) as Principal & { jti?: string };
+        if (decoded.authMethod === "PASSWORD" && !isLocalPasswordRequest(config, req) ||
+            decoded.authMethod === "APPLE" && (!appleAvailable() || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)))
+          throw new AppError(401, "INVALID_TOKEN", "This test sign-in session is unavailable.");
         const session = decoded.jti
           ? persistence
             ? await persistence.getSession(decoded.jti)
@@ -1577,7 +1643,9 @@ export async function createApp(overrides?: {
           );
         await assertAccountActive(user, decoded.authVersion || 0, req);
         const familyId = session.familyId || crypto.randomUUID();
-        const nextSessionId = crypto.randomUUID(), expiresAt = Date.now() + 604800000;
+        const now = Date.now();
+        const nextSessionId = crypto.randomUUID(), expiresAt = user.role === "STAFF" ? localStaffSessionExpiry(decoded.authTime, now) : now + 604800000;
+        if (expiresAt <= now) throw new AppError(401, "STAFF_IDENTITY_EXPIRED", "Sign in again to open a fresh staff session.");
         const device = clientDevice(req.get("user-agent"));
         if (persistence?.db && persistence.rotateDeviceSession) {
           if (!await persistence.rotateDeviceSession(user.id, decoded.jti, { jti: nextSessionId, expiresAt: new Date(expiresAt), familyId, userAgent: device }))
@@ -1604,6 +1672,7 @@ export async function createApp(overrides?: {
           authVersion: user.authVersion || 0,
           sessionFamily: familyId,
           ...(decoded.authTime === undefined ? {} : { authTime: decoded.authTime }),
+          ...(decoded.authMethod && { authMethod: decoded.authMethod }),
         };
         store.sessions.delete(decoded.jti);
         store.sessions.set(nextSessionId, { userId: user.id, expiresAt, familyId, device });
@@ -1612,7 +1681,7 @@ export async function createApp(overrides?: {
           config.JWT_REFRESH_SECRET,
           {
             algorithm: "HS256",
-            expiresIn: "7d",
+            expiresIn: Math.ceil((expiresAt - now) / 1000),
             issuer: "pikaanghana-commerce",
             audience: "store-refresh",
           },
@@ -1622,7 +1691,7 @@ export async function createApp(overrides?: {
           secure: config.NODE_ENV === "production",
           sameSite: "strict",
           path: "/api/v1/auth",
-          maxAge: 604800000,
+          maxAge: Math.max(0, expiresAt - Date.now()),
         });
         return ok(res, {
           accessToken: signAccessToken(principal, config.JWT_SECRET),
@@ -1663,10 +1732,13 @@ export async function createApp(overrides?: {
     return ok(res, { loggedOut: true }, "Logged out");
   });
   const tokenAuth = authenticate(config.JWT_SECRET);
-  const auth: express.RequestHandler = (req, res, next) =>
+  const authorizeIdentity = (requirePasskey: boolean): express.RequestHandler => (req, res, next) =>
     tokenAuth(req, res, (error) => {
       if (error) return next(error);
       const check = async () => {
+        if (req.principal?.authMethod === "PASSWORD" && !isLocalPasswordRequest(config, req) ||
+            req.principal?.authMethod === "APPLE" && (!appleAvailable() || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)))
+          throw new AppError(401, "INVALID_TOKEN", "This test sign-in session is unavailable.");
         if (req.principal?.sessionFamily) {
           const { sub, sessionFamily } = req.principal;
           const active = persistence?.db?.session ? await persistence.db.session.findFirst({
@@ -1682,6 +1754,8 @@ export async function createApp(overrides?: {
             throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
           await assertAccountActive(user, req.principal!.authVersion || 0, req);
           req.principal!.permissions = user.permissions;
+          if (requirePasskey && config.NODE_ENV !== "production" && config.LOCAL_STAFF_ACCESS === "true" && persistence?.db)
+            await assertLocalStaffPasskey(persistence.db, req.principal!);
           store.users.set(user.id, user);
           return;
         }
@@ -1691,11 +1765,37 @@ export async function createApp(overrides?: {
       };
       void check().then(() => next(), next);
     });
+  const auth = authorizeIdentity(true), identityAuth = authorizeIdentity(false);
+  registerLocalPasswordRoutes(app, { auth, limiter, config, db: persistence?.db, vault, issueSession: async (result, res) => {
+    const user = await persistence?.findAuthUser({ id: result.id });
+    if (!user) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired.");
+    return issueCustomerSession(user, res, Math.floor(Date.now() / 1000), "PASSWORD", result.authVersion);
+  } });
+  operationsMonitor.register(app, auth, limiter);
+  registerLocalWebhookEvidence(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalRetention(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  const runLocalRetention = () => persistence?.db && localAppsAllowed(config.NODE_ENV, config.DATABASE_URL)
+    ? applyLocalRetention(persistence.db, new Date()) : Promise.resolve(null);
   const accountRateLimitKey = (req: express.Request) =>
     req.principal?.sub ? `account:${req.principal.sub}` : undefined;
   const optionalAuth: express.RequestHandler = (req, res, next) =>
     req.headers.authorization ? auth(req, res, next) : next();
   registerLocalStaffRoutes(app, { auth, databaseFor: localStaffDatabase, limiter });
+  registerLocalStaffPasskeyRoutes(app, { identityAuth, databaseFor: localStaffDatabase, limiter, origins: config.CORS_ORIGINS });
+  registerLocalCustomData(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalRecordHistory(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalFinanceSnapshots(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalPosRoutes(app, { auth, limiter, vault, databaseFor: localStaffDatabase, readStorefront: req => readStorefront(requestHostname(req)) });
+  registerTradeRoutes(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter,
+    readStorefront: req => readStorefront(requestHostname(req)), hostname: requestHostname });
+  registerLocalAppRoutes(app, { auth, limiter, db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL,
+    key: config.INTEGRATION_ENCRYPTION_KEY, previousKey: config.INTEGRATION_ENCRYPTION_PREVIOUS_KEY,
+    exportFinance: async (db, range) => localFinanceCsv(await readLocalFinanceSummary(db, range)) });
+  registerAffiliatePayoutRoutes(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalMembershipRoutes(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalPriceBook(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalMarkets(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalGiftPurchase(app, { db: persistence?.db, vault, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
   registerLocalCampaignRoutes(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, key: config.JWT_SECRET, auth, limiter,
     analyticsAllowed: async req => (await readStorefront(requestHostname(req))).analyticsPromptEnabled,
     storefrontHost: requestHostname,
@@ -1730,7 +1830,7 @@ export async function createApp(overrides?: {
   app.post("/api/v1/admin/gift-cards", auth, authorize("payments:read", "orders:refund"), limiter(8, 60_000, accountRateLimitKey), validate(giftIssue), async (req, res) =>
     ok(res, await issueGiftCard(giftDb(), req.principal!.sub, req.body), "Gift card issued.", 201));
   app.get("/api/v1/account/rewards", auth, customerGiftAccess, limiter(30, 60_000, accountRateLimitKey), async (req, res) =>
-    ok(res, await accountRewards(giftDb(), req.principal!.sub)));
+    ok(res, await accountRewards(giftDb(), req.principal!.sub, localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req))));
   app.post("/api/v1/account/rewards/enroll", auth, customerGiftAccess, limiter(8, 60_000, accountRateLimitKey), async (req, res) =>
     ok(res, await enrollRewards(giftDb(), req.principal!.sub)));
   app.post("/api/v1/account/rewards/referral", auth, customerGiftAccess, limiter(8, 60_000, accountRateLimitKey), validate(referralInput), async (req, res) =>
@@ -1738,12 +1838,21 @@ export async function createApp(overrides?: {
   app.post("/api/v1/account/rewards/refresh", auth, customerGiftAccess, limiter(6, 60_000, accountRateLimitKey), async (req, res) =>
     ok(res, await refreshRewards(giftDb(), req.principal!.sub)));
   app.post("/api/v1/account/rewards/redeem", auth, customerGiftAccess, limiter(8, 60_000, accountRateLimitKey), validate(redeemInput), async (req, res) =>
-    ok(res, await redeemRewards(giftDb(), req.principal!.sub, req.body), "Rewards converted to a gift card.", 201));
+    ok(res, await redeemRewards(giftDb(), req.principal!.sub, req.body, localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)), "Rewards converted to a gift card.", 201));
   app.get("/api/v1/admin/rewards", auth, authorize("marketing:update", "payments:read"), async (_req, res) => ok(res, await readRewardsPolicy(giftDb())));
   app.put("/api/v1/admin/rewards", auth, authorize("marketing:update", "payments:read"), limiter(10, 60_000, accountRateLimitKey), validate(rewardConfig), async (req, res) =>
     ok(res, await saveRewardsPolicy(giftDb(), req.principal!.sub, req.body)));
   const { readStoreTheme } = registerStoreTheme(app, { auth, ok, db: persistence?.db, mediaStorage, readVisibleProducts: readCatalog,
-    approvePublication: commerceApproval("THEME_PUBLICATION") });
+    approvePublication: commerceApproval("THEME_PUBLICATION"), localAccess: req => localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname) });
+  registerLocalCommerceAssistant(app, { environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, model: config.LOCAL_COMMERCE_ASSISTANT_MODEL,
+    request: overrides?.localAssistantRequest, auth, catalog: readCatalog, limiter });
+  registerLocalContentWorkspace(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, pages: contentPages, auth, limit: limiter, ok });
+  registerLocalTranslations(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limit: limiter,
+    approvePublication: commerceApproval("TRANSLATION_PUBLICATION") });
+  const processCatalogJobs = registerLocalCatalogJobs(app, { persistence, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL,
+    secret: config.JWT_SECRET, auth, limiter, approval: commerceApproval("IMPORT_PRODUCTS"), isOwner: isStoreAdminEmail });
+  registerLocalBuyButtons(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, secret: config.JWT_SECRET,
+    storefrontUrl: process.env.APP_URL ?? "http://localhost:5190", auth, limit: limiter, ok });
   app.get("/api/v1/admin/content/pages", auth, authorize("content:read"), validate(pageListQuerySchema, "query"), async (req, res) =>
     ok(res, await contentPages.list(Number(req.query.page))));
   app.get("/api/v1/admin/content/pages/:slug", auth, authorize("content:read"), async (req, res) =>
@@ -1773,7 +1882,11 @@ export async function createApp(overrides?: {
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
   app.get("/api/v1/admin/newsletter/subscriptions", auth, authorize("marketing:update"), validate(newsletterQuerySchema, "query"), async (req, res) => {
     const query = req.query as unknown as NewsletterQuery;
-    if (persistence) return ok(res, await persistence.listNewsletterSubscriptions(query));
+    if (persistence) {
+      const data = await persistence.listNewsletterSubscriptions(query);
+      await accessed(req, "newsletter");
+      return ok(res, data);
+    }
     const matches = matchingDevelopmentSubscribers(query.search);
     return ok(res, newsletterPage(matches.slice((query.page - 1) * query.limit, query.page * query.limit), matches.length, query));
   });
@@ -1782,11 +1895,13 @@ export async function createApp(overrides?: {
     const items = persistence ? await persistence.exportNewsletterSubscriptions(search) : matchingDevelopmentSubscribers(search);
     if (items.length > newsletterExportLimit)
       throw new AppError(422, "NEWSLETTER_EXPORT_LIMIT", `Filter the subscriber list to ${newsletterExportLimit.toLocaleString("en-IN")} addresses or fewer before exporting.`);
+    if (persistence?.db) await persistence.db.auditLog.create({ data: { userId: req.principal!.sub,
+      action: "newsletter.subscribers_exported", resource: "newsletter", after: { count: items.length, filtered: Boolean(search) } } });
     return res.attachment("pikaanghana-newsletter.csv").type("text/csv").send(newsletterCsv(items));
   });
   app.delete("/api/v1/admin/newsletter/subscriptions/:id", auth, authorize("marketing:update"), async (req, res) => {
     const id = String(req.params.id);
-    if (persistence) await persistence.removeNewsletterSubscription(id);
+    if (persistence) await persistence.removeNewsletterSubscription(id, req.principal!.sub);
     else for (const [email, entry] of developmentNewsletter) if (entry.id === id) developmentNewsletter.delete(email);
     return ok(res, { removed: true }, "Newsletter subscription removed");
   });
@@ -1923,7 +2038,7 @@ export async function createApp(overrides?: {
     return typeof value === "number" && Number.isFinite(value) && value >= now - 300 && value <= now + 30;
   };
   const requireFreshSourceAuthentication: express.RequestHandler = (req, _res, next) => {
-    if (!freshAuthentication(req.principal?.authTime))
+    if (!freshAuthentication(req.principal?.authTime) || req.principal?.authMethod === "PASSWORD" || req.principal?.authMethod === "APPLE")
       return next(new AppError(401, "REAUTHENTICATION_REQUIRED", "Sign out and sign in again before connecting a sign-in method"));
     next();
   };
@@ -2085,6 +2200,11 @@ export async function createApp(overrides?: {
         const { claims, subject } = await verifyMobileCredential(req.body.mobileCredential);
         reauthenticated = identity.subject === subject && identity.audience === claims.aud && identity.mobile === claims.phone;
       }
+      if (req.body.appleCredential && appleAvailable() && localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)) {
+        const identity = await persistence?.getUserAuthIdentity(user.id, "apple");
+        const claims = await appleVerifier(req.body.appleCredential, googleAuthConfiguration().projectId);
+        reauthenticated = Boolean(identity && identity.subject === claims.subject && identity.audience === claims.audience && freshAuthentication(claims.authTime));
+      }
       if (!reauthenticated)
         throw new AppError(
           401,
@@ -2204,13 +2324,13 @@ export async function createApp(overrides?: {
     return ok(res, { deleted: true }, "Address removed");
   });
   app.get("/api/v1/products", async (req, res) => {
-    const gstPolicy = await readCatalogTaxPolicy(req);
+    const [gstPolicy, { hiddenProducts: exclusions }] = await Promise.all([readCatalogTaxPolicy(req), marketRules(req)]);
     const q = String(req.query.q || "").toLowerCase(),
       category = String(req.query.category || "");
     const data = (await readCatalog())
       .filter(
         (x) =>
-          x.status === "ACTIVE" &&
+          x.status === "ACTIVE" && !exclusions.has(x.id) &&
           (!q ||
             `${x.name} ${x.description} ${x.category} ${x.brand ?? ""} ${x.presentation?.typeLabel ?? ""} ${x.presentation?.tags?.join(" ") ?? ""}`
               .toLowerCase()
@@ -2226,11 +2346,11 @@ export async function createApp(overrides?: {
       throw new AppError(400, "INVALID_SEARCH", "Search must be 80 characters or fewer");
     if (query.length < 2) return ok(res, []);
 
-    const [{ rules }, gstPolicy] = await Promise.all([loadSearchRules(persistence?.db), readCatalogTaxPolicy(req)]);
+    const [{ rules }, gstPolicy, { hiddenProducts: exclusions }] = await Promise.all([loadSearchRules(persistence?.db), readCatalogTaxPolicy(req), marketRules(req)]);
     const terms = termsForSearch(rules, query);
     const featured = rules.featured.find(row => row.term === normalizeStoreSearch(query))?.products || [];
     const data = (await readCatalog())
-      .filter((product) => product.status === "ACTIVE")
+      .filter((product) => product.status === "ACTIVE" && !exclusions.has(product.id))
       .map((product) => {
         const name = String(product.name || "").toLowerCase();
         const category = String(product.category || "").toLowerCase();
@@ -2271,7 +2391,7 @@ export async function createApp(overrides?: {
     return ok(res, rules);
   });
   app.post("/api/v1/storefront/search-activity", limiter(20, 60_000), validate(recordedSearch), async (req, res) => {
-    if (!persistence?.db || req.get("sec-fetch-site") === "cross-site" || !localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname) || !(await readStorefront(requestHostname(req))).analyticsPromptEnabled)
+    if (!persistence?.db || req.get("sec-gpc") === "1" || req.get("sec-fetch-site") === "cross-site" || !localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname) || !(await readStorefront(requestHostname(req))).analyticsPromptEnabled)
       return ok(res, { recorded: false });
     return ok(res, { recorded: await recordCatalogSearch(persistence.db, config.JWT_SECRET, req.body) });
   });
@@ -2282,6 +2402,7 @@ export async function createApp(overrides?: {
     return persistence.db;
   };
   const reviewsAvailable: express.RequestHandler = (_req, _res, next) => { reviewsDb(); next(); };
+  registerReviewMedia(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, customerAccess: customerGiftAccess, limit: limiter, ok });
   const qaPath = "/api/v1/catalog/products/:id/questions";
   app.get(qaPath, reviewsAvailable, limiter(40, 60_000), validate(questionPath, "params"), validate(questionPage, "query"), async (req, res) =>
     ok(res, await productQuestions(reviewsDb(), String(req.params.id), questionPage.parse(req.query).page)));
@@ -2326,7 +2447,7 @@ export async function createApp(overrides?: {
     if (!product || !isStorefrontProduct(product)) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
     const variant = variantId ? product.variants.find(candidate => candidate.id === variantId) : product.variants.find(candidate => candidate.active && candidate.stock > candidate.reserved);
     if (variantId && !variant) throw new AppError(404, "VARIANT_NOT_FOUND", "Product option not found");
-    if (!variant?.active || variant.stock - variant.reserved < quantity) return ok(res.set("Cache-Control", "no-store"), { available: false, rates: [] });
+    if (!variant?.active || (variant.inventoryTracked !== false && variant.stock - variant.reserved < quantity)) return ok(res.set("Cache-Control", "no-store"), { available: false, rates: [] });
     const settings = await readStorefront(requestHostname(req));
     const shipping = resolveShippingProvider(undefined, settings);
     const rates = await (shipping.provider instanceof ManualShippingProvider
@@ -2337,14 +2458,16 @@ export async function createApp(overrides?: {
   });
   app.get("/api/v1/products/:id", async (req, res) => {
     const key = String(req.params.id);
+    const { hiddenProducts: exclusions } = await marketRules(req);
     const product = persistence ? await persistence.readStorefrontProduct(key) : store.products.get(key) || store.listProducts().find((candidate) => candidate.slug === key);
-    if (!product || !isStorefrontProduct(product))
+    if (!product || !isStorefrontProduct(product) || exclusions.has(product.id))
       throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
     const gstPolicy = await readCatalogTaxPolicy(req);
     const detail = storefrontProductDto(product, gstPolicy);
     const ids = productRelationshipIds(product.presentation);
     if (!ids.length) return ok(res, detail);
-    const approved = new Set((persistence ? await persistence.readStorefrontProducts(ids) : store.listProducts().filter(candidate => ids.includes(candidate.id) && isStorefrontProduct(candidate))).map(candidate => candidate.id));
+    const approved = new Set((persistence ? await persistence.readStorefrontProducts(ids) : store.listProducts().filter(candidate => ids.includes(candidate.id) && isStorefrontProduct(candidate)))
+      .map(candidate => candidate.id).filter(id => !exclusions.has(id)));
     return ok(res, storefrontProductDetailDto(product, approved, gstPolicy));
   });
   app.get(
@@ -2361,18 +2484,17 @@ export async function createApp(overrides?: {
       const sortOrder = String(req.query.sortOrder || "desc").toLowerCase();
       if (!["asc", "desc"].includes(sortOrder))
         throw new AppError(400, "INVALID_QUERY", "Unknown product sort order");
-      return ok(
-        res,
-        listAdminProducts(await readAdminCatalog(), {
-          search: String(req.query.search || "").slice(0, 200),
-          status: status as "ALL" | "DRAFT" | "ACTIVE" | "ARCHIVED",
-          category: String(req.query.category || "").slice(0, 100),
-          sortBy: sortBy as "updatedAt" | "name" | "inventory",
-          sortOrder: sortOrder as "asc" | "desc",
-          page: queryInteger(req.query.page, 1, 1, 1000),
-          limit: queryInteger(req.query.limit, 25, 1, 100),
-        }),
-      );
+      const query = {
+        search: String(req.query.search || "").slice(0, 200),
+        status: status as "ALL" | "DRAFT" | "ACTIVE" | "ARCHIVED",
+        category: String(req.query.category || "").slice(0, 100),
+        sortBy: sortBy as "updatedAt" | "name" | "inventory",
+        sortOrder: sortOrder as "asc" | "desc",
+        page: queryInteger(req.query.page, 1, 1, 1000),
+        limit: queryInteger(req.query.limit, 25, 1, 100),
+      };
+      return ok(res, persistence?.readAdminCatalogPage ? await persistence.readAdminCatalogPage(query)
+        : listAdminProducts(await readAdminCatalog(), query));
     },
   );
   app.get(
@@ -2414,9 +2536,12 @@ export async function createApp(overrides?: {
   app.get("/api/v1/admin/products/csv", auth, authorize("products:read"), limiter(10, 60_000, accountRateLimitKey), validate(catalogCsvQuery, "query"), async (req, res) => {
     const query = catalogCsvQuery.parse(req.query);
     const template = query.template === "true";
-    const products = template ? [] : catalogProductsForExport(await readAdminCatalog(), query);
+    const products = template ? [] : persistence ? await persistence.readAdminCatalogExport(query) : catalogProductsForExport(await readAdminCatalog(), query);
+    const csv = exportCatalogCsv(products);
+    if (!template && persistence?.db) await persistence.db.auditLog.create({ data: { userId: req.principal!.sub,
+      action: "catalog.csv_exported", resource: "catalog", after: { count: products.length, status: query.status, filtered: Boolean(query.search || query.category) } } });
     res.setHeader("Cache-Control", "private, no-store");
-    return res.attachment(template ? "pikaanghana-catalog-template.csv" : "pikaanghana-catalog.csv").type("text/csv").send(exportCatalogCsv(products));
+    return res.attachment(template ? "pikaanghana-catalog-template.csv" : "pikaanghana-catalog.csv").type("text/csv").send(csv);
   });
   app.post("/api/v1/admin/products/csv/import", auth, authorize("products:read"), limiter(20, 60_000, accountRateLimitKey), validate(catalogCsvRequest), commerceApproval("IMPORT_PRODUCTS"), async (req, res) => {
     const { csv, previewToken } = catalogCsvRequest.parse(req.body);
@@ -2621,7 +2746,7 @@ export async function createApp(overrides?: {
       if (!persistence) validateProductRelationships(productRelationshipIds(fields.presentation), new Set(store.products.keys()));
       const product = store.saveProduct({ ...fields, media, variants });
       try {
-        await persistence?.saveProduct(product);
+        await persistence?.saveProduct(product, undefined, req.principal!.sub);
       } catch (error) {
         store.products.delete(product.id);
         throw error;
@@ -2882,7 +3007,7 @@ export async function createApp(overrides?: {
         String(req.params.id),
       );
       try {
-        await persistence?.saveProduct(product, existing.updatedAt);
+        await persistence?.saveProduct(product, existing.updatedAt, req.principal!.sub);
       } catch (error) {
         store.products.set(existing.id, existing);
         throw error;
@@ -2962,7 +3087,7 @@ export async function createApp(overrides?: {
           "PRODUCT_UNAVAILABLE",
           `${product.name} is no longer available`,
         );
-      if (req.body.quantity > variant.stock - variant.reserved)
+      if (variant.inventoryTracked !== false && req.body.quantity > variant.stock - variant.reserved)
         throw new AppError(
           409,
           "INSUFFICIENT_STOCK",
@@ -3057,7 +3182,7 @@ export async function createApp(overrides?: {
       const { product, variant } = catalog.getVariant(line.variantId);
       if (!isStorefrontProduct(product) || !variant.active)
         throw new AppError(409, "PRODUCT_UNAVAILABLE", `${product.name} is no longer available`);
-      if (variant.stock - variant.reserved < quantities.get(variant.id)!)
+      if (variant.inventoryTracked !== false && variant.stock - variant.reserved < quantities.get(variant.id)!)
         throw new AppError(409, "INSUFFICIENT_STOCK", `Insufficient stock for ${variant.sku}`);
       return { productId: product.id, unitPrice: variant.price, quantity: line.quantity };
     });
@@ -3081,9 +3206,11 @@ export async function createApp(overrides?: {
       throw new AppError(422, "COUPON_USER_LIMIT_REACHED", "You have already used this coupon");
   };
   app.post("/api/v1/coupons/validate", optionalAuth, validate(couponValidationSchema), async (req, res) => {
-    const code = String(req.body?.code || "").toUpperCase(),
-      coupon = await readCoupon(code);
-    const benefit = await evaluateCoupon(persistence?.db, coupon, couponCartLines(req.body.lines, await readCheckoutCatalog(req.body.lines)));
+    const code = String(req.body?.code || "").toUpperCase();
+    const lines = couponCartLines(req.body.lines, await readCheckoutCatalog(req.body.lines));
+    if (checkoutMarketEnabled) await assertLocalMarketOrder(persistence!.db, "IN", lines.map(line => line.productId), code);
+    const coupon = await readCoupon(code);
+    const benefit = await evaluateCoupon(persistence?.db, coupon, lines);
     if (coupon) await assertAccountCouponAvailable(coupon, req.principal?.sub);
     const { lineDiscounts: _internal, ...publicBenefit } = benefit;
     return ok(
@@ -3151,6 +3278,15 @@ export async function createApp(overrides?: {
       return ok(res, archived, "Coupon archived");
     },
   );
+  const fixtureCheckout = (request: express.Request) => localCheckoutOption(request, persistence?.db, config.NODE_ENV, config.DATABASE_URL);
+  const localBackorderBuyer = (request: express.Request) => {
+    if (!persistence?.db || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, request) || request.principal?.role !== "CUSTOMER")
+      throw new AppError(404, "RETAIL_BACKORDER_NOT_FOUND", "The local backorder is unavailable.");
+    return request.principal.sub;
+  };
+  const checkBackorderPayment = (provider: string) => {
+    if (!backorderMethodAllowed(provider)) throw new AppError(422, "BACKORDER_PAYMENT_REQUIRED", "Choose COD, manual bank transfer or a test payment method for this local backorder.");
+  };
   const calculateCheckoutQuote = async (
     input: {
       lines: Array<{ variantId: string; quantity: number }>;
@@ -3167,6 +3303,7 @@ export async function createApp(overrides?: {
     userId?: string,
     manualOrder = false,
     hostname = "localhost",
+    fixture: Awaited<ReturnType<typeof fixtureCheckout>> = null,
   ) => {
     // Keep a request-local catalog/inventory ledger in durable mode. A fresh
     // read must not overwrite an admin save or another checkout's shared map.
@@ -3182,7 +3319,8 @@ export async function createApp(overrides?: {
     const isManualBank = input.paymentProvider.toLowerCase() === "manual_bank";
     if (isManualBank && (!localPaymentsAllowed(config.NODE_ENV, config.DATABASE_URL) || !persistence?.db || !deliverySettings.manualBankTransferEnabled || !deliverySettings.manualBankInstructions))
       throw new AppError(409, "MANUAL_BANK_UNAVAILABLE", "Manual bank transfer is currently unavailable.");
-    const paymentProvider = isCod || isManualBank || isGift ? null : resolvePaymentProvider(input.paymentProvider);
+    const simulated = assertFixtureChoice(input.paymentProvider, fixture);
+    const paymentProvider = isCod || isManualBank || isGift || simulated ? null : resolvePaymentProvider(input.paymentProvider);
     const codFee = isCod && !manualOrder ? deliverySettings.codFee : 0;
     const onlineOfferEligible = paymentProvider instanceof CashfreePaymentProvider || paymentProvider instanceof RazorpayPaymentProvider;
     const quantities = new Map<string, number>();
@@ -3210,7 +3348,7 @@ export async function createApp(overrides?: {
           `${product.name} is no longer available`,
         );
       if (
-        variant.stock - variant.reserved <
+        variant.inventoryTracked !== false && variant.stock - variant.reserved <
         (quantities.get(variant.id) || line.quantity)
       )
         throw new AppError(
@@ -3230,6 +3368,7 @@ export async function createApp(overrides?: {
         quantity: line.quantity,
         unitPrice: variant.price,
         tax: lineTax,
+        ...(variant.inventoryTracked === false && { inventoryTracked: false }),
       };
     });
 
@@ -3262,6 +3401,11 @@ export async function createApp(overrides?: {
         "The selected delivery service is no longer available",
       );
 
+    if (checkoutMarketEnabled) {
+      const country = input.shippingAddress?.country?.toUpperCase() || "IN";
+      if (country !== "IN") throw new AppError(422, "DELIVERY_COUNTRY_NOT_SUPPORTED", "Delivery is available within India.");
+      await assertLocalMarketOrder(persistence!.db, country, lines.map(line => inventory.getVariant(line.variantId).product.id), input.couponCode);
+    }
     const coupon = input.couponCode
         ? await readCoupon(input.couponCode.trim().toUpperCase())
         : undefined;
@@ -3455,7 +3599,7 @@ export async function createApp(overrides?: {
     };
     const guard = { id, revision: draft.revision, actorId };
     if (persistence) {
-      const saved = await persistence.saveOrderAndReservations({ ...order, invoiceSnapshot: snapshot }, snapshot, "cod", input.couponCode, undefined, storefront, guard);
+      const saved = await persistence.saveOrderAndReservations({ ...order, invoiceSnapshot: snapshot }, snapshot, "cod", input.couponCode, undefined, storefront, guard, undefined, checkoutMarketEnabled);
       return result(saved.id, saved.duplicate);
     }
     const placedOrderId = drafts.finalizeMemory(guard, () => {
@@ -3481,12 +3625,14 @@ export async function createApp(overrides?: {
       Boolean(persistence?.db && settings.manualBankTransferEnabled && settings.manualBankInstructions);
     const giftEnabled = shippingEnabled && req.principal?.role === "CUSTOMER" && persistence?.db && localPaymentsAllowed(config.NODE_ENV, config.DATABASE_URL)
       ? Boolean(await persistence.db.storeGiftCard.findFirst({ where: { userId: req.principal.sub, disabledAt: null, expiresAt: { gt: new Date() }, balanceMinor: { gt: 0 } }, select: { id: true } })) : false;
+    const fixture = shippingEnabled ? await fixtureCheckout(req) : null;
     return ok(res, {
       cashfree: { enabled: enabled && shippingEnabled },
       cod: { enabled: shippingEnabled && settings.codEnabled },
       manualBank: { enabled: manualBankEnabled },
       giftCard: { enabled: giftEnabled },
-      checkout: { enabled: shippingEnabled && (settings.codEnabled || enabled || manualBankEnabled || giftEnabled) },
+      ...(fixture && { testPayment: { ...fixture, methods: Object.keys(simulatedPaymentMethods) } }),
+      checkout: { enabled: shippingEnabled && (settings.codEnabled || enabled || manualBankEnabled || giftEnabled || Boolean(fixture)) },
     });
   });
   app.post(
@@ -3495,8 +3641,14 @@ export async function createApp(overrides?: {
     optionalAuth,
     validate(checkoutQuoteSchema),
     async (req, res) => {
+      if (req.body.retailBackorderId) {
+        const userId = localBackorderBuyer(req);
+        checkBackorderPayment(req.body.paymentProvider);
+        await readyRetailBackorder(persistence!.db, req.body.retailBackorderId, userId, req.body.lines);
+      }
       const storefront = await readStorefront(requestHostname(req));
-      const quote = await calculateCheckoutQuote(req.body, storefront, req.principal?.sub, false, requestHostname(req));
+      const fixture = simulatedPaymentMethod(req.body.paymentProvider) ? await fixtureCheckout(req) : null;
+      const quote = await calculateCheckoutQuote(req.body, storefront, req.principal?.sub, false, requestHostname(req), fixture);
       const publicQuote: Omit<typeof quote, "lines" | "weightGrams" | "coupon" | "inventory" | "automaticShippingBasis" | "gst" | "orderPrefix"> & { gst?: ReturnType<typeof publicGstQuote> } = {
         provider: quote.provider,
         rates: quote.rates,
@@ -3526,6 +3678,7 @@ export async function createApp(overrides?: {
     validate(checkoutSchema),
     async (req, res, next) => {
       let reserved = false,
+        reservedLines: import("./store.js").StoredOrder["lines"] = [],
         accepted = false,
         reservedCouponCode: string | undefined,
         createdOrderId: string | undefined,
@@ -3533,6 +3686,8 @@ export async function createApp(overrides?: {
         replayPrefix: string | undefined,
         replayKey: string | undefined;
       try {
+        const backorderUser = req.body.retailBackorderId ? localBackorderBuyer(req) : undefined;
+        if (backorderUser) checkBackorderPayment(req.body.paymentProvider);
         const key = String(req.headers["idempotency-key"] || "");
         if (key.length < 8 || key.length > 100)
           throw new AppError(
@@ -3551,6 +3706,12 @@ export async function createApp(overrides?: {
           .createHash("sha256")
           .update(`${checkoutScope}:${key}`)
           .digest("hex");
+        const simulated = simulatedPaymentMethod(req.body.paymentProvider);
+        if (simulated) {
+          if (!localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req) || req.principal?.role !== "CUSTOMER")
+            throw new AppError(404, "FIXTURE_CHECKOUT_UNAVAILABLE", "Local payment simulation is unavailable.");
+          req.body.paymentProvider = simulated;
+        }
         const { campaignToken, ...checkoutInput } = req.body;
         const requestHash = crypto
           .createHash("sha256")
@@ -3562,11 +3723,13 @@ export async function createApp(overrides?: {
         if (duplicate) {
           return existingCheckoutResponse(res, duplicate, replayKey);
         }
+        if (backorderUser) await readyRetailBackorder(persistence!.db, req.body.retailBackorderId, backorderUser, req.body.lines);
         if (!req.body.acceptedTerms) throw new AppError(422, "CHECKOUT_TERMS_REQUIRED", "Accept the current store terms and returns policy before placing your order.");
         const storefront = await readStorefront(requestHostname(req));
         if (storefront.requireCheckoutAccount && req.principal?.role !== "CUSTOMER")
           throw new AppError(403, "CHECKOUT_ACCOUNT_REQUIRED", "Sign in as a customer to place this order.");
-        const campaign = campaignToken && persistence?.db && storefront.analyticsPromptEnabled && localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname)
+        const fixture = simulated ? await fixtureCheckout(req) : null;
+        const campaign = !fixture && req.get("sec-gpc") !== "1" && campaignToken && persistence?.db && storefront.analyticsPromptEnabled && localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname)
           ? await resolveCampaignAttribution(persistence.db, config.JWT_SECRET, campaignToken)
           : undefined;
         const quote = await calculateCheckoutQuote(
@@ -3575,6 +3738,7 @@ export async function createApp(overrides?: {
           req.principal?.sub,
           false,
           requestHostname(req),
+          fixture,
         );
         if (quote.selectedShipping.fulfillment === "PICKUP" && !req.body.shippingService)
           throw new AppError(422, "PICKUP_SERVICE_REQUIRED", "Choose a pickup location before placing your order.");
@@ -3611,7 +3775,8 @@ export async function createApp(overrides?: {
           coupon.used++;
           reservedCouponCode = coupon.code;
         }
-        inventory.reserveMany(req.body.lines);
+        inventory.reserveMany(lines);
+        reservedLines = lines;
         reserved = true;
         const isCod = req.body.paymentProvider.toLowerCase() === "cod";
         const isGift = req.body.paymentProvider.toLowerCase() === "gift_card";
@@ -3678,7 +3843,7 @@ export async function createApp(overrides?: {
             | undefined;
         if (!isCod && !isManualBank && !isGift)
           try {
-            payment = await resolvePaymentProvider(
+            payment = fixture ? createFixtureCheckoutOrder(keyPrefix, fixture.mode) : await resolvePaymentProvider(
               req.body.paymentProvider,
             ).createOrder({
               orderId: order.id,
@@ -3768,6 +3933,9 @@ export async function createApp(overrides?: {
           req.body.couponCode,
           payment?.externalId,
           await readStorefront(requestHostname(req)),
+          undefined,
+          req.body.retailBackorderId,
+          checkoutMarketEnabled,
         );
         accepted = true;
         // Durable inventory belongs to the database, not this worker's startup
@@ -3777,8 +3945,8 @@ export async function createApp(overrides?: {
           res,
           {
             order: checkoutOrderDto(order),
-            payment,
-            paymentAttemptToken: !isCod && !isManualBank && !isGift
+            payment: fixture ? null : payment,
+            paymentAttemptToken: !isCod && !isManualBank && !isGift && !fixture
               ? issuePaymentAttemptToken(
                   order.id,
                   order.number,
@@ -3786,6 +3954,7 @@ export async function createApp(overrides?: {
                 )
               : null,
             paymentFailure,
+            ...(fixture && { localPayment: { mode: fixture.mode } }),
             ...(isManualBank && { manualPayment: { instructions: storefront.manualBankInstructions } }),
             fallbackOptions: paymentFailure?.fallbackOptions || [],
             shipping: selectedShipping,
@@ -3815,7 +3984,7 @@ export async function createApp(overrides?: {
           // COD has already committed its reservation in memory. Restore those
           // units only when checkout failed before durable acceptance.
           if (failedOrder) inventory.cancelOrderInventory(failedOrder);
-          else if (reserved) inventory.releaseMany(req.body.lines);
+          else if (reserved) inventory.releaseMany(reservedLines);
           if (createdOrderId) store.orders.delete(createdOrderId);
           if (persistence && createdOrderId && replayPrefix && replayKey) {
             // A competing worker may have accepted this exact checkout while
@@ -4225,6 +4394,7 @@ export async function createApp(overrides?: {
           snapshot: order.invoiceSnapshot,
         },
       });
+    if (persistence?.db && req.principal) await auditDocument(persistence.db, req.principal.sub, "order", order.id, "invoice");
     res.setHeader("content-type", "application/pdf");
     res.setHeader(
       "content-disposition",
@@ -4259,6 +4429,7 @@ export async function createApp(overrides?: {
     const staff = req.principal!.permissions.some(permission => permission === "*" || permission === "orders:read");
     const { note, snapshot } = await getGstCreditPdf(creditDb(), String(req.params.id), String(req.params.refundId), staff ? undefined : req.principal!.sub);
     const pdf = await generateCreditNotePdf(note, snapshot);
+    await auditDocument(creditDb(), req.principal!.sub, "order", String(req.params.id), "gst_credit_note");
     return res.type("pdf").set("Cache-Control", "private, no-store").attachment(creditFilename(note.number)).send(pdf);
   });
   const orderMessagePath = "/api/v1/admin/orders/:id/email";
@@ -4600,13 +4771,13 @@ export async function createApp(overrides?: {
         return ok(
           res,
           customerSupportDto(
-            await persistence.replySupportTicket(
+              await persistence.replySupportTicket(
               String(req.params.id),
               req.principal!.sub,
               req.body.message,
               undefined,
               req.principal!.sub,
-            ),
+              ),
           ),
           "Reply added",
           201,
@@ -4648,6 +4819,7 @@ export async function createApp(overrides?: {
       const order = await readAdminOrder(String(req.params.id));
       const storefront = await readStorefront(requestHostname(req));
       const pdf = await generatePackingSlipPdf(storefront.storeName, order);
+      if (persistence?.db) await auditDocument(persistence.db, req.principal!.sub, "order", order.id, "packing_slip");
       const number = order.number.replace(/[^A-Za-z0-9_-]/g, "");
       return res.set("Cache-Control", "private, no-store")
         .attachment(`packing-slip-${number}.pdf`).send(pdf);
@@ -5012,6 +5184,8 @@ export async function createApp(overrides?: {
     assertLocalManualBank();
     return ok(res, await manuallyMatchLocalPayout(settlementDatabase(), String(req.params.id), req.body, req.principal!.sub), "Bank reference linked for reconciliation");
   });
+  registerGroupedCodRoutes(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalCheckoutPayments(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
   const codRemittancePath = "/api/v1/admin/payments/cod-remittances";
   app.get(codRemittancePath, auth, authorize("payments:read"), limiter(40, 60_000, accountRateLimitKey), validate(codRemittanceQuery, "query"), async (req, res) =>
     ok(res, await listCodRemittances(settlementDatabase(), req.query as unknown as Parameters<typeof listCodRemittances>[1])),
@@ -5286,6 +5460,8 @@ export async function createApp(overrides?: {
     },
   );
   registerWarehouseRoutes(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerRetailBackorderRoutes(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
+  registerLocalVendorPortal(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
   const inventoryDb = () => {
     if (!persistence) throw new AppError(503, "DATABASE_REQUIRED", "Inventory operations require the database.");
     return persistence.db;
@@ -5305,6 +5481,12 @@ export async function createApp(overrides?: {
   app.patch("/api/v1/admin/inventory/:variantId/threshold", auth, authorize("inventory:read", "inventory:update"), limiter(20, 60_000, accountRateLimitKey), validate(inventoryVariantParams, "params"), validate(inventoryThresholdRequest), async (req, res) =>
     ok(res, await updateInventoryThreshold(inventoryDb(), String(req.params.variantId), req.body, req.principal!.sub), "Low-stock threshold saved"),
   );
+  app.patch("/api/v1/admin/inventory/:variantId/tracking", auth, authorize("inventory:read", "inventory:update"), limiter(20, 60_000, accountRateLimitKey), validate(inventoryVariantParams, "params"), validate(inventoryTrackingRequest), async (req, res) => {
+    const current = await updateInventoryTracking(inventoryDb(), String(req.params.variantId), req.body, req.principal!.sub);
+    const cached = [...store.products.values()].flatMap(product => product.variants).find(variant => variant.id === current.variantId);
+    if (cached) Object.assign(cached, { inventoryTracked: current.inventoryTracked, inventoryVersion: current.version });
+    return ok(res, current, "Inventory tracking saved");
+  });
   app.get("/api/v1/admin/inventory/:variantId/counts", auth, authorize("inventory:read"), validate(inventoryVariantParams, "params"), validate(inventoryCountsQuery, "query"), async (req, res) =>
     ok(res, await listInventoryCounts(inventoryDb(), String(req.params.variantId), Number(req.query.page))),
   );
@@ -5488,7 +5670,7 @@ export async function createApp(overrides?: {
     ok(res, await readStoreTraffic(insightDb(), req.query as unknown as Parameters<typeof readStoreTraffic>[1])),
   );
   app.post("/api/v1/storefront/traffic", limiter(60, 60_000), validate(trafficEventSchema), async (req, res) => {
-    if (req.get("Sec-Fetch-Site") === "cross-site" || config.NODE_ENV === "production" || !persistence) return res.status(204).end();
+    if (req.get("Sec-GPC") === "1" || req.get("Sec-Fetch-Site") === "cross-site" || config.NODE_ENV === "production" || !persistence) return res.status(204).end();
     const storefront = await readStorefront(requestHostname(req));
     if (storefront.analyticsPromptEnabled) await recordStoreTraffic(persistence.db, config.JWT_SECRET, req.body);
     return res.status(204).end();
@@ -5516,7 +5698,9 @@ export async function createApp(overrides?: {
     async (req, res) => {
       const storefront = await readStorefront(requestHostname(req));
       const origin = new URL(process.env.APP_URL || (storefront.primaryDomain ? `https://${storefront.primaryDomain}` : "http://localhost:5190")).origin;
-      const { report } = buildMerchantFeed(await readCatalog(), origin, storefront.storeName, await readCatalogTaxPolicy(req));
+      const [catalog, policy] = await Promise.all([readCatalog(), readCatalogTaxPolicy(req)]);
+      const { report } = buildMerchantFeed(catalog, origin, storefront.storeName, policy);
+      const { report: metaFeed } = buildMerchantFeed(catalog, origin, storefront.storeName, policy, "meta");
       const businessMissing = [
         !storefront.legalName && "legal business name",
         !storefront.businessAddress && "business postal address",
@@ -5527,6 +5711,7 @@ export async function createApp(overrides?: {
       return ok(res, {
         analytics: publicAnalyticsConfig(store.integrations.values(), config.NODE_ENV),
         feed: report,
+        metaFeed,
         businessMissing,
       });
     },
@@ -5754,7 +5939,7 @@ export async function createApp(overrides?: {
     authorize("support:read"),
     async (req, res) => {
       const id = String(req.params.id);
-      const data = persistence ? await persistence.getAdminSupportDetail(id) : adminSupportDetail(store, id);
+      const data = persistence ? await persistence.getAdminSupportDetail(id, localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)) : adminSupportDetail(store, id);
       await accessed(req, "support_ticket", id);
       return ok(res, data);
     },
@@ -5766,17 +5951,22 @@ export async function createApp(overrides?: {
     validate(supportReplySchema),
     async (req, res) => {
       const id = String(req.params.id);
+      if (req.body.testDelivery && (!persistence || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)))
+        throw new AppError(404, "SUPPORT_PREVIEW_UNAVAILABLE", "Local support delivery previews are unavailable.");
       if (persistence) {
         await persistence.replySupportTicket(
           id,
           req.principal!.sub,
           req.body.message,
           req.body.status,
+          undefined,
+          false,
+          req.body.testDelivery,
         );
         return ok(
           res,
-          await persistence.getAdminSupportDetail(id),
-          "Reply added",
+          await persistence.getAdminSupportDetail(id, localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)),
+          req.body.testDelivery ? "Reply and local delivery preview saved" : "Reply added",
           201,
         );
       }
@@ -6011,6 +6201,7 @@ export async function createApp(overrides?: {
     async (req, res) => {
       const orderId = String(req.params.id);
       const order = await readAdminOrder(orderId);
+      if (persistence?.db) await assertStandardOrder(persistence.db, order.id);
       if (order.payment?.provider === "gift_card") giftDb();
       if (order.payment?.provider === "manual_bank")
         throw new AppError(422, "MANUAL_BANK_REFUND_EXTERNAL", "Record refunds for offline test transfers outside the gateway refund workflow.");
@@ -6148,6 +6339,7 @@ export async function createApp(overrides?: {
     async (req, res) => {
       const id = String(req.params.id),
         order = await readAdminOrder(id);
+      if (persistence?.db) await assertStandardOrder(persistence.db, order.id);
       if (["PAYMENT_PENDING", "PAID", "FAILED", "REFUND_PENDING", "REFUNDED"].includes(req.body.status))
         throw new AppError(
           409,
@@ -6215,6 +6407,7 @@ export async function createApp(overrides?: {
       if (!shipment) throw new AppError(404, "SHIPMENT_NOT_FOUND", "Shipment not found.");
       const { storeName } = await readStorefront(requestHostname(req));
       const label = await generateShippingLabel(storeName, order, shipment);
+      if (persistence?.db) await auditDocument(persistence.db, req.principal!.sub, "shipment", shipment.id, "shipping_label");
       return res.set("Cache-Control", "private, no-store").attachment(`shipping-${shipmentId}.pdf`).type("application/pdf").send(label);
     });
   app.post("/api/v1/admin/orders/:id/shipping/:shipmentId/exception", auth, authorize("orders:read", "shipping:create"),
@@ -6231,6 +6424,7 @@ export async function createApp(overrides?: {
     limiter(30, 60_000, accountRateLimitKey), validate(pickupAction), async (req, res) => {
       if (!persistence?.db) throw new AppError(503, "DATABASE_REQUIRED", "Store pickup requires the database.");
       const id = String(req.params.id);
+      await assertStandardOrder(persistence.db, id);
       await recordStorePickup(persistence.db, id, req.principal!.sub, req.body.action);
       return ok(res, adminOrderDto(await readAdminOrder(id)), "Store pickup updated");
     });
@@ -6238,6 +6432,7 @@ export async function createApp(overrides?: {
     limiter(30, 60_000, accountRateLimitKey), validate(splitDispatchSchema), async (req, res) => {
       if (!persistence) throw new AppError(503, "DATABASE_REQUIRED", "Split fulfilment requires the database");
       const id = String(req.params.id);
+      await assertStandardOrder(persistence.db, id);
       const result = await persistence.recordParcelDispatch(id, req.principal!.sub, String(req.headers["idempotency-key"] || ""), req.body);
       const order = await readAdminOrder(id);
       return ok(res, { shipmentId: result.shipmentId, order: adminOrderDto(order) }, result.duplicate ? "Parcel already recorded" : "Parcel dispatched", result.duplicate ? 200 : 201);
@@ -6262,6 +6457,7 @@ export async function createApp(overrides?: {
       shipmentInFlight.add(id);
       try {
         const order = await readAdminOrder(id);
+        if (persistence?.db) await assertStandardOrder(persistence.db, order.id);
         if (order.shippingSelection?.fulfillment === "PICKUP")
           throw new AppError(409, "PICKUP_REQUIRES_HANDOFF", "Use the store pickup handoff to fulfill this order.");
         if (order.parcels?.length) throw new AppError(409, "PARCEL_FULFILLMENT_REQUIRED", "Record dispatch or delivery from the order’s Parcels section.");
@@ -6335,7 +6531,16 @@ export async function createApp(overrides?: {
     "/api/v1/admin/audit-logs",
     auth,
     authorize("audit:read"),
-    (_req, res) => ok(res, store.auditLogs),
+    limiter(30, 60_000, accountRateLimitKey),
+    validate(staffAuditQuery, "query"),
+    async (req, res) => {
+      const query = staffAuditQuery.parse(req.query);
+      if (persistence?.db) return ok(res, (await readStaffAudit(persistence.db, query)).items);
+      const rows = store.auditLogs.filter(row => typeof row.action === "string" && typeof row.resource === "string" &&
+        (!query.resource || row.resource === query.resource) && (!query.kind || query.kind === auditEventKind(row.action)))
+        .slice((query.page - 1) * 25, query.page * 25);
+      return ok(res, rows.map(row => ({ id: row.id, action: row.action, resource: row.resource, date: row.createdAt })));
+    },
   );
   const integrationMatches = (
     kind: string,
@@ -6412,6 +6617,8 @@ export async function createApp(overrides?: {
       after,
       createdAt: new Date().toISOString(),
     });
+  const delhiveryPreviewAllowed = (req: express.Request) =>
+    req.get("Sec-Fetch-Site") !== "cross-site" && localAppsAllowed(config.NODE_ENV, config.DATABASE_URL, req);
   app.get(
     "/api/v1/admin/integrations",
     auth,
@@ -6443,7 +6650,9 @@ export async function createApp(overrides?: {
         );
       const items = integrationDefinitions
         .filter(
-          (definition) => !requestedKind || definition.kind === requestedKind,
+          (definition) => (!requestedKind || definition.kind === requestedKind) &&
+            (!definition.testOnly || environment === "TEST" && config.NODE_ENV !== "production") &&
+            (definition.provider !== "delhivery" || delhiveryPreviewAllowed(req)),
         )
         .map((definition) => {
           const record = integrationMatches(
@@ -6451,7 +6660,7 @@ export async function createApp(overrides?: {
             definition.provider,
             environment,
           )[0];
-          const { credentials } = decryptIntegration(record);
+          const credentials = definition.provider === "delhivery" ? {} : decryptIntegration(record).credentials;
           return integrationDto({
             definition,
             environment,
@@ -6478,6 +6687,9 @@ export async function createApp(overrides?: {
           "This provider is not supported for the selected integration kind",
         );
       const environment = req.body.environment as "TEST" | "LIVE";
+      if (definition.testOnly && (environment !== "TEST" || config.NODE_ENV === "production" ||
+        (provider === "delhivery" && !delhiveryPreviewAllowed(req))))
+        throw new AppError(404, "INTEGRATION_PROVIDER_UNSUPPORTED", "This test integration is unavailable in the current environment.");
       const matches = integrationMatches(
         definition.kind,
         provider,
@@ -6511,6 +6723,7 @@ export async function createApp(overrides?: {
         .filter((field) => field.required)
         .every((field) => Boolean(usableSuppliedCredentials[field.key]));
       if (
+        provider !== "delhivery" &&
         existingState.unreadable &&
         !suppliedRequiredCredentials
       )
@@ -6519,7 +6732,7 @@ export async function createApp(overrides?: {
           "INTEGRATION_CREDENTIALS_UNREADABLE",
           "Stored credentials cannot be preserved; disconnect or replace all required credentials",
         );
-      const credentials = {
+      const credentials = provider === "delhivery" ? {} : {
         ...(existingState.unreadable ? {} : existingState.credentials),
         ...usableSuppliedCredentials,
       };
@@ -6562,7 +6775,7 @@ export async function createApp(overrides?: {
             : undefined,
         );
       }
-      if (req.body.enabled && !definition.liveOperations)
+      if (req.body.enabled && !definition.liveOperations && !definition.testOnly)
         throw new AppError(
           422,
           "INTEGRATION_PROVIDER_UNAVAILABLE",
@@ -6643,6 +6856,26 @@ export async function createApp(overrides?: {
     },
   );
   app.post(
+    "/api/v1/admin/integrations/delhivery/rate-preview",
+    auth,
+    authorize("settings:update"),
+    (req, _res, next) => {
+      if (!delhiveryPreviewAllowed(req)) throw new AppError(404, "NOT_FOUND", "Resource not found");
+      next();
+    },
+    limiter(10, 60_000),
+    validate(delhiveryPreviewSchema),
+    async (req, res) => {
+      const integration = integrationMatches("SHIPPING", "delhivery", "TEST")[0];
+      const pickupPin = delhiveryPinSchema.safeParse(integration?.publicConfig.pickupPostcode);
+      if (!integration?.enabled || !pickupPin.success)
+        throw new AppError(409, "DELHIVERY_PREVIEW_UNCONFIGURED", "Save an enabled Delhivery test configuration with a pickup PIN.");
+      const result = await previewDelhiverySurfaceRate({ originPin: pickupPin.data, ...req.body }, overrides?.delhiveryPreviewRequest);
+      res.setHeader("Cache-Control", "private, no-store");
+      return ok(res, result);
+    },
+  );
+  app.post(
     "/api/v1/admin/integrations/:id/test",
     auth,
     authorize("settings:update"),
@@ -6665,7 +6898,9 @@ export async function createApp(overrides?: {
           "INTEGRATION_PROVIDER_UNSUPPORTED",
           "This provider is not supported for a connection test",
         );
-      const { credentials } = decryptIntegration(existing);
+      if (definition.provider === "delhivery" && (existing.environment !== "TEST" || !delhiveryPreviewAllowed(req)))
+        throw new AppError(404, "INTEGRATION_NOT_FOUND", "Integration configuration was not found");
+      const credentials = definition.provider === "delhivery" ? {} : decryptIntegration(existing).credentials;
       const result = await testIntegrationConnection({
         definition,
         credentials,
@@ -6744,6 +6979,8 @@ export async function createApp(overrides?: {
           "INTEGRATION_PROVIDER_UNSUPPORTED",
           "This provider is not supported",
         );
+      if (definition.provider === "delhivery" && (existing.environment !== "TEST" || !delhiveryPreviewAllowed(req)))
+        throw new AppError(404, "INTEGRATION_NOT_FOUND", "Integration configuration was not found");
       const testedAt = new Date().toISOString();
       const record: StoredIntegration = {
         ...existing,
@@ -6794,7 +7031,7 @@ export async function createApp(overrides?: {
   );
   app.use(notFound);
   app.use(errorHandler);
-  return { app, store, config, persistence, readStorefront: readPublicStorefront, readContentPage, readCollections, readStoreTheme, localSettlementSync };
+  return { app, store, config, persistence, readStorefront: readPublicStorefront, readContentPage, readCollections, readStoreTheme, localSettlementSync, processCatalogJobs, checkLocalHealth: operationsMonitor.check, runLocalRetention };
 }
 
 // Default export for Vercel's Express entrypoint detection. The named factory

@@ -109,6 +109,7 @@ export function adminOrderDto(order: StoredOrder, customer?: StoredUser) {
     manualReimbursement: order.invoiceSnapshot?.manualReimbursement || null,
     payment: payment
       ? {
+          id: payment.id,
           provider: payment.provider || "payment-provider",
           status: payment.status || "CREATED",
           transactionReference: payment.gatewayTransactionId || null,

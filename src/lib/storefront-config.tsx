@@ -3,10 +3,16 @@ import { Link } from "@tanstack/react-router";
 import { commerceApi } from "./commerce-api";
 import type { ManualDeliveryZone } from "../../commerce-api/src/delivery-policy";
 import type { ConfiguredDelivery } from "../../commerce-api/src/delivery-service-contract";
+import type { StoreDateFormat, StoreLengthUnit, StoreTimeZone } from "../../commerce-api/src/locale-presentation";
+import type { StorefrontLanguage } from "../../commerce-api/src/local-translation-contract";
 
 export type StorefrontConfig = {
   gstPricing?: "INCLUSIVE" | "EXCLUSIVE";
   weightUnit?: "g" | "kg";
+  lengthUnit?: StoreLengthUnit;
+  timeZone?: StoreTimeZone;
+  dateFormat?: StoreDateFormat;
+  defaultLanguage?: StorefrontLanguage;
   storeName: string; legalName: string; businessGstin: string; businessAddress: string;
   logoUrl: string; footerLogoUrl: string; faviconUrl: string;
   analyticsPromptEnabled: boolean; assetCleanupPending?: boolean;
@@ -26,6 +32,7 @@ export type StorefrontConfig = {
 };
 export const defaultStorefrontConfig: StorefrontConfig = {
   weightUnit: "g",
+  lengthUnit: "mm", timeZone: "Asia/Kolkata", dateFormat: "written", defaultLanguage: "en",
   storeName: "pikaanghana", legalName: "", businessGstin: "", businessAddress: "",
   logoUrl: "", footerLogoUrl: "", faviconUrl: "/favicon.svg",
   analyticsPromptEnabled: false, primaryColor: "#1C0710", accentColor: "#622F2E", backgroundColor: "#F4F0E8",

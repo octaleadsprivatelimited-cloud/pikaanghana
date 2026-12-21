@@ -26,10 +26,15 @@ async function requireSites(tx: Prisma.TransactionClient, actor: Principal, ids:
 }
 const canOperateVariant = (variantId: string): Prisma.ProductVariantWhereInput => ({ id: variantId, active: true, product: { deletedAt: null, status: { not: "ARCHIVED" } } });
 
+async function lockWarehouseInventory(tx: Prisma.TransactionClient, ids: string[]) {
+  const inventory = await tx.$queryRaw<Array<{ variantId: string; tracked: boolean }>>`SELECT variantId, tracked FROM \`Inventory\` WHERE variantId IN (${Prisma.join(ids.sort())}) ORDER BY variantId FOR UPDATE`;
+  if (inventory.some(row => !row.tracked)) throw invalid("Choose variants with inventory tracking enabled for warehouse operations.");
+}
+
 async function changeStock(tx: Prisma.TransactionClient, siteId: string, variantId: string, quantity: number) {
+  await lockWarehouseInventory(tx, [variantId]);
   const site = await tx.warehouseSite.findUniqueOrThrow({ where: { id: siteId }, select: { kind: true } });
   if (site.kind === "PRIMARY") {
-    await tx.$queryRaw`SELECT id FROM \`Inventory\` WHERE variantId = ${variantId} FOR UPDATE`;
     const inventory = await tx.inventory.findUnique({ where: { variantId } });
     if (!inventory) throw invalid("This variant has no storefront inventory record.");
     const next = inventory.onHand + quantity;
@@ -131,6 +136,7 @@ async function applyWarehouseAction(tx: Prisma.TransactionClient, actor: Princip
       if (!supplier) throw invalid("Select an active supplier.");
       const count = await tx.productVariant.count({ where: { ...canOperateVariant(""), id: { in: input.lines.map(line => line.variantId) } } });
       if (count !== input.lines.length) throw invalid("Choose active inventory variants for the purchase order.");
+      await lockWarehouseInventory(tx, input.lines.map(line => line.variantId));
       return (await tx.warehousePurchase.create({ data: { siteId: input.siteId, supplierId: supplier.id, reference: input.reference, status: "EXPECTED",
         expectedAt: new Date(`${input.expectedAt}T00:00:00Z`), lines: { create: input.lines } }, select: { id: true } })).id;
     }
@@ -194,7 +200,7 @@ export async function warehouseMutation(db: PrismaClient, actor: Principal, inpu
 
 export async function findWarehouseVariants(db: PrismaClient, actor: Principal, siteId: string, search: string) {
   if (!await db.warehouseSite.findFirst({ where: siteWhere(siteId, actor), select: { id: true } })) throw warehouseDenied();
-  return db.productVariant.findMany({ where: { active: true, product: { deletedAt: null, status: { not: "ARCHIVED" } },
+  return db.productVariant.findMany({ where: { active: true, NOT: { inventory: { is: { tracked: false } } }, product: { deletedAt: null, status: { not: "ARCHIVED" } },
     OR: [{ sku: { contains: search } }, { barcode: search }, { title: { contains: search } }, { product: { name: { contains: search } } }],
   }, select: variantSelect, take: 24, orderBy: [{ sku: "asc" }, { id: "asc" }] });
 }
@@ -209,7 +215,7 @@ function variantsAtSite(actor: Principal, siteId: string, primary: boolean, sear
     { warehouseTransfers: { some: { toId: siteId, status: "IN_TRANSIT" } } },
   ] });
   if (!canManage(actor) && !primary) filters.push({ product: { deletedAt: null } });
-  return { AND: filters };
+  return { AND: filters, NOT: { inventory: { is: { tracked: false } } } };
 }
 
 async function stockAtSite(db: Prisma.TransactionClient, actor: Principal, siteId: string, primary: boolean, query: WarehouseQuery) {
@@ -228,7 +234,7 @@ async function stockAtSite(db: Prisma.TransactionClient, actor: Principal, siteI
       WHERE item.orderItemId = line.id AND parcel.status NOT IN ('AWAITING_AWB', 'FAILED', 'CANCELLED', 'COURIER_CANCELLED')
     ), 0))) AS SIGNED) AS committed
     FROM OrderItem line JOIN \`Order\` orders ON orders.id = line.orderId
-    WHERE line.variantId IN (${Prisma.join(ids)}) AND orders.status IN ('CONFIRMED','PAID','PROCESSING','PACKED')
+    WHERE line.variantId IN (${Prisma.join(ids)}) AND line.inventoryTracked = TRUE AND orders.status IN ('CONFIRMED','PAID','PROCESSING','PACKED')
     GROUP BY line.variantId` : [];
   const committed = new Map(committedRows.map(row => [row.variantId, Number(row.committed)]));
   const [purchaseLines, transferLines] = ids.length ? await Promise.all([

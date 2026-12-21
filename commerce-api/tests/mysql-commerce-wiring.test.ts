@@ -77,7 +77,8 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
   async function order(status: "DELIVERED" | "CONFIRMED" | "PACKED" = "DELIVERED", quantity = 2, small = false) {
     const subtotal = small ? 0.15 : 100 * quantity, tax = small ? 0 : 5 * quantity, shipping = small ? 1 : 20, discount = small ? 0.01 : 10 * quantity;
     return persistence.db.order.create({ data: { number: `WIRE-${crypto.randomUUID()}`, userId: ownerId, status, subtotal, tax, shipping, discount, total: Math.round((subtotal + tax + shipping - discount) * 100) / 100,
-      idempotencyKey: `wiring-${crypto.randomUUID()}`, addressSnapshot: { contact: { name: "DB wiring buyer", email, phone: "+919876543210" }, paymentMethod: "cod",
+      idempotencyKey: `wiring-${crypto.randomUUID()}`, addressSnapshot: { shipping: { line1: "Synthetic fulfilment lane", city: "Hyderabad", state: "Telangana", country: "IN", postalCode: "500081" },
+        contact: { name: "DB wiring buyer", email, phone: "+919876543210" }, paymentMethod: "cod",
         shippingSelection: { provider: "manual", service: "MANUAL", label: "Standard delivery", etaDays: 5, chargedAmount: shipping, quotedAmount: shipping, currency: "INR", quotedAt: new Date().toISOString() } },
       items: { create: { variantId, name: "Database wiring kurta", sku: `WIRE-${variantId}`, quantity, unitPrice: small ? 0.05 : 100, tax, attributes: {} } },
       history: { create: { toStatus: status, source: "TEST_FIXTURE" } } } });
@@ -218,6 +219,14 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
     expect(dispatch.map(response => response.status).sort()).toEqual([200, 201]);
     const parcelId = dispatch[0]!.body.data.shipmentId;
     expect(dispatch[1]!.body.data.shipmentId).toBe(parcelId);
+    const shippingLabelPath = `/api/v1/admin/orders/${placed.id}/shipping/${parcelId}/label`;
+    expect((await first(shippingLabelPath, "GET", undefined, "owner")).status).toBe(403);
+    const shippingLabel = await first(shippingLabelPath);
+    expect(shippingLabel.status).toBe(200);
+    expect(shippingLabel.text).toMatch(/^%PDF/);
+    const audit = await persistence.db.auditLog.findMany({ where: { resource: "shipment", resourceId: parcelId, action: "commerce.document_downloaded" },
+      select: { userId: true, after: true } });
+    expect(audit).toEqual([{ userId: adminId, after: { document: "shipping_label" } }]);
     expect(dispatch[0]!.body.data.order).toMatchObject({ status: "PACKED", shipping: { fulfillment: { total: 3, dispatched: 2, delivered: 0 } } });
     expect((await first(path, "POST", { ...firstParcel, courier: "Changed" }, "admin", sameKey)).body.error.code).toBe("IDEMPOTENCY_CONFLICT");
     expect((await second(path, "POST", { ...firstParcel, awb: undefined })).body.error.code).toBe("PARCEL_QUANTITY_UNAVAILABLE");
@@ -461,6 +470,14 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
     expect((await first(`/api/v1/orders/${created.id}/invoice`, "GET", undefined, "admin")).status).toBe(200);
     expect((await second(`/api/v1/orders/${created.id}/invoice`, "GET", undefined, "owner")).status).toBe(200);
     expect((await first(`/api/v1/orders/${created.id}/invoice`, "GET", undefined, "other")).status).toBe(404);
+    expect((await first(`/api/v1/admin/orders/${created.id}/packing-slip`)).status).toBe(200);
+    const downloads = await persistence.db.auditLog.findMany({ where: { resourceId: created.id, action: "commerce.document_downloaded" },
+      select: { userId: true, after: true } });
+    expect(downloads).toHaveLength(3);
+    expect(downloads).toEqual(expect.arrayContaining([
+      { userId: adminId, after: { document: "invoice" } }, { userId: ownerId, after: { document: "invoice" } },
+      { userId: adminId, after: { document: "packing_slip" } },
+    ]));
     const ownerOrders = await second("/api/v1/account/orders", "GET", undefined, "owner");
     expect(ownerOrders.body.data.find((item: { id: string }) => item.id === created.id)).toMatchObject({ returnEligibility: { eligible: true, remainingItems: [{ variantId, quantity: 1 }] }, manualReimbursement: { amount: 95 } });
     const nextId = await receive(created.id);

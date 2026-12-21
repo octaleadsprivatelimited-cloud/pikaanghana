@@ -1,0 +1,33 @@
+.review-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 11rem));
+  gap: .75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.review-media-item,
+.review-media-editor {
+  margin-block: .75rem;
+  margin-inline: 0;
+  min-width: 0;
+}
+
+.review-media-item :is(img, video) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: .5rem;
+  background: var(--sand, #f2ece6);
+}
+
+.review-media-item figcaption {
+  margin-top: .35rem;
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+
+.review-media-editor input[type="file"] {
+  max-width: min(100%, 22rem);
+}

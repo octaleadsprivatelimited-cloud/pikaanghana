@@ -2,7 +2,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { orderExportDates } from "./orders-export.js";
-import { orderChannels } from "./admin-order-view-contract.js";
+import { historyOrderChannel, initialOrderChannels, orderChannels } from "./admin-order-view-contract.js";
 import { deliveryHistorySources } from "./return-deadline.js";
 import { notificationObject } from "./email-template-safety.js";
 import { insightIntervals, type StorePerformance } from "./store-insights-contract.js";
@@ -66,7 +66,7 @@ async function readPerformance(tx: Prisma.TransactionClient, query: Query): Prom
     tx.order.findMany({ where: { currency: "INR", createdAt: when }, take: orderLimit + 1, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: {
       id: true, createdAt: true, status: true, userId: true, subtotal: true, discount: true, total: true, addressSnapshot: true,
       sourceDraft: { select: { id: true } },
-      history: { where: { OR: [evidence, { fromStatus: null, source: { in: ["CHECKOUT", "ADMIN_DRAFT"] } }] }, select: { source: true, fromStatus: true, toStatus: true } },
+      history: { where: { OR: [evidence, { fromStatus: null, source: { in: Object.keys(initialOrderChannels) } }] }, select: { source: true, fromStatus: true, toStatus: true } },
       shipments: { where: { idempotencyKey: { not: { startsWith: "parcel:" } }, status: { in: ["DELIVERED", "RETURNED"] }, events: { some: { status: "DELIVERED" } } }, take: 1, select: { id: true } },
       payments: { where: { status: { in: [...funded] }, currency: "INR" }, select: { amount: true, status: true, verifiedAt: true, provider: true,
         gatewayTransactionId: true, externalId: true, refunds: { where: { status: "SUCCEEDED" }, select: { amount: true } },
@@ -125,8 +125,7 @@ async function readPerformance(tx: Prisma.TransactionClient, query: Query): Prom
     add(row, value);
     add(totals, value);
     if (order.userId) buyers.set(order.userId, (buyers.get(order.userId) ?? 0) + 1);
-    const channel = order.sourceDraft || order.history.some(entry => entry.source === "ADMIN_DRAFT") ? orderChannels.DRAFT_ORDER
-      : order.history.some(entry => entry.source === "CHECKOUT") ? orderChannels.ONLINE_STORE : orderChannels.UNKNOWN;
+    const channel = orderChannels[historyOrderChannel(order.history.map(entry => entry.source), Boolean(order.sourceDraft))];
     addRank(channels, channel, gross);
     const state = notificationObject(snapshot.shipping).state;
     addRank(states, typeof state === "string" && /^[\p{L}\p{M} .&-]{2,70}$/u.test(state) ? state.trim() || "Unknown" : "Unknown", gross);

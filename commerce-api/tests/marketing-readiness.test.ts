@@ -43,10 +43,18 @@ describe("private marketing readiness", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     const body = await response.json();
-    expect(body.data.analytics).toEqual({ ga4MeasurementId: "G-1234567890" });
+    expect(body.data.analytics).toEqual({ ga4MeasurementId: "G-1234567890", localPreview: true });
     expect(body.data.feed).toMatchObject({ activeProducts: 0, eligibleItems: 0, excludedItems: 0 });
+    expect(body.data.metaFeed).toMatchObject({ activeProducts: 0, eligibleItems: 0, excludedItems: 0 });
     expect(body.data.businessMissing).toContain("business postal address");
     expect(JSON.stringify(body)).not.toContain("private-material");
     expect(JSON.stringify(body)).not.toContain("private-provider");
+  });
+  it("serves the public Meta feed without credentials or private configuration", async () => {
+    const response = await fetch(`${base}/meta-catalog.tsv`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/tab-separated-values");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    expect(await response.text()).toBe("id\ttitle\tdescription\tavailability\tcondition\tprice\tlink\timage_link\tbrand\titem_group_id\tgtin\tmpn\tcolor\tsize\n");
   });
 });
