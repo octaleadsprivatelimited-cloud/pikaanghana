@@ -4921,7 +4921,7 @@ const customerMetricsSql = Prisma.sql`
       WHERE cart.userId = u.id AND cart.updatedAt BETWEEN NOW() - INTERVAL 30 DAY AND NOW() - INTERVAL 1 DAY
         AND (cart.expiresAt IS NULL OR cart.expiresAt > NOW())
         AND EXISTS (SELECT 1 FROM CartItem ci WHERE ci.cartId = cart.id AND ci.quantity > 0)
-        AND (order_totals.lastOrderAt IS NULL OR order_totals.lastOrderAt < cart.updatedAt)
+        AND NOT EXISTS (SELECT 1 FROM \`Order\` newer WHERE newer.userId = u.id AND newer.createdAt >= cart.updatedAt)
     ) AS abandonedCart
   FROM User u
   LEFT JOIN (
