@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronRight,
   CreditCard,
   Download,
   Heart,
@@ -148,37 +149,67 @@ export function CustomerOrdersPanel({ compact = false }: { compact?: boolean }) 
       setReorderingId("");
     }
   };
-  return <section className="customer-orders-workspace">
-    <div className="panel customer-orders-heading"><div><h2>{compact ? "Recent orders" : "My orders"}</h2><p>Products, totals, payment and fulfilment in one place</p></div><button className="secondary" type="button" disabled={loading || refreshing} onClick={() => void load(true)}><RefreshCw className={refreshing ? "spin" : ""}/>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
-    {loading ? <div className="panel module-empty"><RefreshCw className="spin"/><h3>Loading your orders…</h3></div> : error ? <div className="panel module-empty"><AlertCircle/><h3>Orders could not be loaded</h3><p>{error}</p><button className="secondary" type="button" onClick={() => void load()}>Try again</button></div> : !visibleOrders.length ? <div className="panel module-empty"><Package/><h3>You have not placed an order yet</h3><p>Your confirmed orders and invoices will appear here.</p><a className="primary" href="/shop">Start shopping</a></div> : visibleOrders.map((order) => <article className="panel customer-order-card" key={order.id}>
-      <header><div><small>Order</small><h3>#{order.number}</h3><time dateTime={order.createdAt}>{formatStoreDate(order.createdAt, presentation)}</time></div><span className={`status ${order.status.toLowerCase()}`}>{orderStatusText(order.status)}</span></header>
-      <div className="customer-order-lines">{order.lines.map((line) => <div key={`${line.variantId}-${line.sku}`}><span><b>{line.name}</b><small>{line.sku} · Qty {line.quantity}</small></span><strong>{paymentMoney(line.unitPrice * line.quantity + line.tax, order.currency || "INR")}</strong></div>)}</div>
-      <div className="customer-order-summary"><span><small>Payment</small><b>{order.payment?.status ? orderStatusText(order.payment.status) : order.payment ? "Awaiting payment status" : "Cash on delivery"}</b></span><span><small>Delivery</small><b>{order.shipment?.status ? orderStatusText(order.shipment.status) : orderStatusText(order.status)}</b></span><span><small>Total</small><b>{paymentMoney(order.total, order.currency || "INR")}</b></span></div>
-      <details className="customer-order-tracking">
+  return <section className={compact ? "customer-orders-workspace dashboard-section dashboard-recent-orders" : "customer-orders-workspace"}>
+    <div className={compact ? "dashboard-section-heading" : "panel customer-orders-heading"}>
+      <h2>{compact ? "Recent orders" : "My orders"}</h2>
+      <div className={compact ? "dashboard-heading-actions" : undefined}>
+        {compact && orders.length > 0 && <Link className="dashboard-text-link" to="/account" search={{ tab: "My orders" }}>View all orders</Link>}
+        <button className="secondary" type="button" disabled={loading || refreshing} onClick={() => void load(true)}>
+          <RefreshCw className={refreshing ? "spin" : ""} aria-hidden="true" />{refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+    </div>
+    {loading ? <div className="panel module-empty" role="status"><RefreshCw className="spin" aria-hidden="true" /><h3>Loading your orders…</h3></div> : error ? <div className="panel module-empty"><AlertCircle aria-hidden="true" /><h3>Orders could not be loaded</h3><p>{error}</p><button className="secondary" type="button" onClick={() => void load()}>Try again</button></div> : !visibleOrders.length ? <div className="panel module-empty"><Package aria-hidden="true" /><h3>You have not placed an order yet</h3><p>Your confirmed orders and invoices will appear here.</p><a className="primary" href="/shop">Start shopping</a></div> : visibleOrders.map((order) => {
+      const total = paymentMoney(order.total, order.currency || "INR");
+      const items = <>
+        <div className="customer-order-lines">{order.lines.map((line) => <div key={`${line.variantId}-${line.sku}`}><span><b>{line.name}</b><small>{line.sku} · Qty {line.quantity}</small></span><strong>{paymentMoney(line.unitPrice * line.quantity + line.tax, order.currency || "INR")}</strong></div>)}</div>
+        <div className="customer-order-summary"><span><small>Payment</small><b>{order.payment?.status ? orderStatusText(order.payment.status) : order.payment ? "Awaiting payment status" : "Cash on delivery"}</b></span><span><small>Delivery</small><b>{order.shipment?.status ? orderStatusText(order.shipment.status) : orderStatusText(order.status)}</b></span><span><small>Total</small><b>{total}</b></span></div>
+      </>;
+      const actions = <>
+        <RecordedCodReimbursement summary={order.manualReimbursement} />
+        {order.customerNote && <section className="customer-order-note"><h4>Note from pikaanghana</h4><p>{order.customerNote}</p></section>}
+        {order.returnEligibility?.eligible && order.returnEligibility.throughDate && <p className="customer-order-note">Request a return online through <time dateTime={order.returnEligibility.throughDate}>{formatStoreDate(order.returnEligibility.throughDate, presentation, true)}</time> (India time).</p>}
+        {order.returnEligibility?.needsReview && <p className="customer-order-note">{order.returnEligibility.reason} <a href="/account?tab=Support">Contact order support</a></p>}
+        <footer className="customer-order-actions">
+          <button className="secondary" type="button" disabled={Boolean(downloadingId)} onClick={() => void download(order)}><Download aria-hidden="true" />{downloadingId === order.id ? "Downloading invoice…" : "Invoice PDF"}</button>
+          <GstOrderDocuments orderId={order.id} />
+          <a className="secondary" href={`/account?tab=Support&orderId=${encodeURIComponent(order.id)}`}>Contact order support</a>
+          <a className="secondary" href={customerTransactionPath(order.number)}>Transaction details</a>
+          {!compact && order.lines.length > 0 && <button className="secondary" type="button" disabled={Boolean(reorderingId)} onClick={() => void reorder(order.id)}>{reorderingId === order.id ? "Adding to bag…" : "Buy again"}</button>}
+          {!compact && order.canCancel && <CancelCustomerOrder id={order.id} number={order.number} onCancelled={() => {
+            setOrders(current => current.map(entry => entry.id === order.id ? { ...entry, status: "CANCELLED", canCancel: false } : entry));
+            void load(true);
+          }} />}
+          {order.returnEligibility?.eligible && order.returnEligibility.remainingItems.some(item => item.quantity > 0) && <a className="primary" href={`/account?tab=Returns&orderId=${encodeURIComponent(order.id)}`}><RotateCcw aria-hidden="true" /> Request a return</a>}
+        </footer>
+        {reorderFeedback?.orderId === order.id && <p className="customer-reorder-feedback" role={reorderFeedback.error ? "alert" : "status"}>{reorderFeedback.message}{reorderFeedback.hasItems && <> <a href="/cart">View bag</a></>}</p>}
+      </>;
+      const tracking = <details className="customer-order-tracking">
         <summary>Track order</summary>
         {order.shippingSelection?.pickup && <p><strong>Pickup at {order.shippingSelection.pickup.label}</strong><br />{order.shippingSelection.pickup.address}<br />{order.shippingSelection.pickup.hours}</p>}
         {order.estimatedDelivery && <p>Estimated delivery <time dateTime={order.estimatedDelivery.earliest}>{formatStoreDate(order.estimatedDelivery.earliest, presentation, true)}</time>{order.estimatedDelivery.latest !== order.estimatedDelivery.earliest && <> to <time dateTime={order.estimatedDelivery.latest}>{formatStoreDate(order.estimatedDelivery.latest, presentation, true)}</time></>}</p>}
         <OrderTrackingDetails history={order.history} shipment={order.shipment} parcels={order.parcels} fulfillment={order.fulfillment} />
-      </details>
-      <RecordedCodReimbursement summary={order.manualReimbursement} />
-      {order.customerNote && <section className="customer-order-note"><h4>Note from pikaanghana</h4><p>{order.customerNote}</p></section>}
-      {order.returnEligibility?.eligible && order.returnEligibility.throughDate && <p className="customer-order-note">Request a return online through <time dateTime={order.returnEligibility.throughDate}>{formatStoreDate(order.returnEligibility.throughDate, presentation, true)}</time> (India time).</p>}
-      {order.returnEligibility?.needsReview && <p className="customer-order-note">{order.returnEligibility.reason} <a href="/account?tab=Support">Contact order support</a></p>}
-      <footer>
-        <button className="secondary" type="button" disabled={Boolean(downloadingId)} onClick={() => void download(order)}><Download/>{downloadingId === order.id ? "Downloading invoice…" : "Invoice PDF"}</button>
-        <GstOrderDocuments orderId={order.id} />
-        <a className="secondary" href={`/account?tab=Support&orderId=${encodeURIComponent(order.id)}`}>Contact order support</a>
-        <a className="secondary" href={customerTransactionPath(order.number)}>Transaction details</a>
-        {!compact && order.lines.length > 0 && <button className="secondary" type="button" disabled={Boolean(reorderingId)} onClick={() => void reorder(order.id)}>{reorderingId === order.id ? "Adding to bag…" : "Buy again"}</button>}
-        {!compact && order.canCancel && <CancelCustomerOrder id={order.id} number={order.number} onCancelled={() => {
-          setOrders(current => current.map(entry => entry.id === order.id ? { ...entry, status: "CANCELLED", canCancel: false } : entry));
-          void load(true);
-        }} />}
-        {order.returnEligibility?.eligible && order.returnEligibility.remainingItems.some(item => item.quantity > 0) && <a className="primary" href={`/account?tab=Returns&orderId=${encodeURIComponent(order.id)}`}><RotateCcw /> Request a return</a>}
-      </footer>
-      {reorderFeedback?.orderId === order.id && <p className="customer-reorder-feedback" role={reorderFeedback.error ? "alert" : "status"}>{reorderFeedback.message}{reorderFeedback.hasItems && <> <a href="/cart">View bag</a></>}</p>}
-    </article>)}
-    {compact && orders.length > visibleOrders.length ? <a className="customer-orders-all" href="/account?tab=My%20orders">View all orders</a> : null}
+      </details>;
+      return <article className="panel customer-order-card" key={order.id}>
+        <header>
+          <div>
+            {compact ? <h3>Order #{order.number}</h3> : <><small>Order</small><h3>#{order.number}</h3></>}
+            <time dateTime={order.createdAt}>{formatStoreDate(order.createdAt, presentation)}</time>
+          </div>
+          <div className="customer-order-at-a-glance">
+            <span className={`status ${order.status.toLowerCase()}`}>{orderStatusText(order.status)}</span>
+            {compact && <strong>{total}</strong>}
+          </div>
+        </header>
+        {compact ? <>
+          {tracking}
+          <details className="dashboard-order-details">
+            <summary>Order details</summary>
+            <div className="dashboard-order-details-body">{items}{actions}</div>
+          </details>
+        </> : <>{items}{tracking}{actions}</>}
+      </article>;
+    })}
   </section>;
 }
 
@@ -814,18 +845,31 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
 }
 
 function Overview() {
+  const shortcuts = [
+    { label: "Addresses", icon: MapPin },
+    { label: "Returns", icon: RotateCcw },
+    { label: "Support", icon: LifeBuoy },
+  ];
   return (
     <>
-      <div className="customer-hero">
-        <div>
-          <h2>Your account, in one place</h2>
-          <p>Track deliveries, see your payment history and request returns.</p>
-          {import.meta.env.DEV && <Link to="/wholesale" className="secondary">Wholesale account</Link>}
-          {import.meta.env.DEV && <Link to="/vendor" className="secondary">Supplier portal</Link>}
-        </div>
-        <Package aria-hidden="true" />
-      </div>
       <CustomerOrdersPanel compact />
+      <section className="dashboard-section" aria-label="Quick links">
+        <h2>Quick links</h2>
+        <div className="dashboard-shortcuts">
+          {shortcuts.map(({ label, icon: Icon }) => (
+            <Link className="dashboard-shortcut" key={label} to="/account" search={{ tab: label }}>
+              <span className="dashboard-shortcut-icon"><Icon aria-hidden="true" /></span>
+              <span>{label}</span>
+              <ChevronRight className="dashboard-shortcut-arrow" aria-hidden="true" />
+            </Link>
+          ))}
+        </div>
+      </section>
+      <AccountRetailBackorders />
+      {import.meta.env.DEV && <div className="dashboard-partner-links">
+        <Link to="/wholesale" className="dashboard-text-link">Wholesale account</Link>
+        <Link to="/vendor" className="dashboard-text-link">Supplier portal</Link>
+      </div>}
     </>
   );
 }
@@ -905,7 +949,7 @@ export function CustomerPortal() {
     );
   const content =
     active === "My overview" ? (
-      <><Overview /><AccountRetailBackorders /></>
+      <div className="dashboard-overview"><Overview /></div>
     ) : active === "My orders" ? (
       <CustomerOrdersPanel />
     ) : active === "Wishlist" ? (
@@ -934,8 +978,8 @@ export function CustomerPortal() {
   return (
     <>
       <PortalShell
-        title={active}
-        subtitle="Track orders, manage your details and get help."
+        title={active === "My overview" ? `Welcome, ${account.name.split(/\s+/)[0]}` : active}
+        subtitle=""
         nav={nav}
         active={active}
         onNavigate={(tab) => void navigate({ to: "/account", search: { tab } })}

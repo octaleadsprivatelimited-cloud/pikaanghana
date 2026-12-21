@@ -1,0 +1,450 @@
+.portal.portal-workspace {
+  --p-ink: #291c21;
+  --p-muted: #675b5e;
+  --p-line: #e2d9d2;
+  --p-bg: #f8f5f1;
+  --dashboard-paper: #fffdfa;
+  --dashboard-accent: #622f2e;
+  --dashboard-selected: #f2e8e2;
+}
+
+.portal-workspace > .portal-desktop-sidebar,
+.portal.portal-workspace .portal-mobile-drawer {
+  border-color: var(--p-line);
+  background: #fdfaf6;
+  color: var(--p-ink);
+}
+
+.portal-workspace .portal-logo {
+  color: var(--p-ink);
+  font: 500 23px/1 Georgia, serif;
+  letter-spacing: -.05em;
+}
+
+.portal-workspace .portal-nav > a {
+  min-height: 38px;
+  color: var(--p-muted);
+  font-size: .875rem;
+}
+
+.portal-workspace .portal-nav > a:hover {
+  background: var(--p-bg);
+}
+
+.portal-workspace .portal-nav > a.active {
+  background: var(--dashboard-selected);
+  color: var(--dashboard-accent);
+  box-shadow: none;
+}
+
+.portal-workspace .portal-user {
+  border-color: var(--p-line);
+}
+
+.portal-workspace .portal-user > div {
+  flex-shrink: 0;
+  background: var(--dashboard-selected);
+  color: var(--dashboard-accent);
+}
+
+.portal-workspace .portal-user b {
+  color: var(--p-ink);
+  font-size: .8125rem;
+}
+
+.portal-workspace .portal-user small {
+  color: var(--p-muted);
+  font-size: .75rem;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.portal-workspace .portal-main > header {
+  min-height: 80px;
+  padding-inline: clamp(16px, 3vw, 36px);
+  border-color: var(--p-line);
+  background: var(--dashboard-paper);
+  box-shadow: none;
+}
+
+.portal-workspace .portal-titlebar > small {
+  margin-bottom: 3px;
+  color: var(--p-muted);
+  font-size: .75rem;
+  font-weight: 500;
+}
+
+.portal-workspace .portal-titlebar h1 {
+  font-size: clamp(1.3rem, 2.8vw, 1.8rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.portal-workspace .portal-titlebar p {
+  font-size: .8125rem;
+}
+
+.portal-workspace .portal-tools {
+  flex: 0 0 auto;
+}
+
+.portal-workspace .portal-tools label {
+  width: min(25vw, 245px);
+  min-height: 44px;
+  border-color: var(--p-line);
+  background: var(--p-bg);
+  box-shadow: none;
+}
+
+.portal-workspace .portal-tools label:focus-within {
+  border-color: var(--dashboard-accent);
+  box-shadow: 0 0 0 1px var(--dashboard-accent);
+}
+
+.portal-workspace .portal-tools input {
+  min-width: 0;
+  font-size: .8125rem;
+}
+
+.portal-workspace .portal-tools > a {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  min-height: 44px;
+  padding-inline: 12px;
+  font-size: .8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.portal-workspace .portal-main > main {
+  padding-inline: clamp(16px, 3vw, 36px);
+}
+
+.dashboard-overview {
+  display: grid;
+  gap: 24px;
+  margin-bottom: 24px;
+  font-size: .875rem;
+}
+
+.dashboard-section {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.dashboard-section h2 {
+  font: 650 1.125rem/1.3 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.dashboard-shortcuts,
+.dashboard-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.dashboard-shortcut,
+.dashboard-metrics > div,
+.portal-workspace .dashboard-overview .panel {
+  min-width: 0;
+  border: 1px solid var(--p-line);
+  border-radius: 10px;
+  background: var(--dashboard-paper);
+  box-shadow: none;
+}
+
+.dashboard-shortcut {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 9px 12px;
+  font-weight: 600;
+  text-align: start;
+}
+
+.dashboard-shortcut:hover,
+.portal-workspace .portal-tools > a:hover {
+  border-color: var(--dashboard-accent);
+  background: var(--dashboard-selected);
+}
+
+.dashboard-shortcut-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  background: var(--dashboard-selected);
+  color: var(--dashboard-accent);
+}
+
+.dashboard-shortcut-icon svg,
+.dashboard-shortcut-arrow {
+  width: 16px;
+  height: 16px;
+}
+
+.dashboard-shortcut-arrow,
+.dashboard-caption,
+.dashboard-metrics dt {
+  color: var(--p-muted);
+}
+
+.dashboard-metrics > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 12px 15px;
+}
+
+.dashboard-metrics dt,
+.dashboard-caption {
+  font-size: .8125rem;
+}
+
+.dashboard-metrics dd {
+  font-size: clamp(1.2rem, 2.6vw, 1.55rem);
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-reports {
+  display: grid;
+  gap: 6px;
+}
+
+.dashboard-overview .admin-commerce-report {
+  margin: 0;
+}
+
+.dashboard-overview .admin-commerce-report summary {
+  padding-inline: 14px;
+}
+
+.dashboard-overview .admin-commerce-report summary svg {
+  color: var(--dashboard-accent);
+}
+
+.dashboard-section-heading,
+.dashboard-heading-actions,
+.dashboard-partner-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 15px;
+}
+
+.dashboard-section-heading {
+  justify-content: space-between;
+}
+
+.dashboard-text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--dashboard-accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.portal-workspace .customer-orders-workspace :is(.primary, .secondary) {
+  min-height: 44px;
+}
+
+.portal-workspace .customer-order-card > header {
+  padding: 14px 16px;
+  gap: 10px;
+}
+
+.portal-workspace .customer-order-card > header h3 {
+  font: 650 1rem/1.25 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.portal-workspace .customer-order-card > header time {
+  color: var(--p-muted);
+  font-size: .8125rem;
+}
+
+.customer-order-at-a-glance {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+  text-align: end;
+}
+
+.portal-workspace .customer-order-at-a-glance .status {
+  font-size: .75rem;
+}
+
+.portal-workspace .customer-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.portal-workspace .dashboard-recent-orders :is(.customer-order-tracking, .dashboard-order-details) {
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.portal-workspace .dashboard-recent-orders :is(.customer-order-tracking, .dashboard-order-details) > summary,
+.portal-workspace .dashboard-overview > .trade-block > summary {
+  min-height: 44px;
+  padding-block: 11px;
+  color: var(--dashboard-accent);
+  font: 600 .875rem/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.portal-workspace .dashboard-recent-orders .dashboard-order-details {
+  padding: 0;
+  border-top: 1px solid var(--p-line);
+}
+
+.dashboard-order-details > summary,
+.dashboard-overview > .trade-block > summary {
+  padding-inline: 16px;
+}
+
+.dashboard-order-details-body {
+  border-top: 1px solid var(--p-line);
+}
+
+.dashboard-overview > .trade-block > section {
+  padding: 0 16px 16px;
+}
+
+.portal-workspace :is(.portal-nav a, .portal-tools > a, .dashboard-overview a, .dashboard-overview button, .dashboard-overview summary):focus-visible {
+  outline: 2px solid var(--dashboard-accent);
+  outline-offset: -2px;
+}
+
+@media (max-width: 700px) {
+  .portal-workspace .portal-main > header {
+    min-height: 66px;
+    gap: 10px;
+  }
+
+  .portal-workspace .portal-menu,
+  .portal-workspace .portal-tools > a {
+    flex: 0 0 44px;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .portal-workspace .portal-titlebar > small {
+    display: block;
+  }
+
+  .portal-workspace .portal-tools > a span {
+    display: none;
+  }
+
+  .dashboard-overview {
+    gap: 20px;
+  }
+
+  .dashboard-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .portal-workspace .customer-order-actions > * {
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
+html:has(.portal-workspace) {
+  scroll-padding-top: 110px;
+}
+
+@media (max-width: 700px) {
+  html:has(.portal-workspace) {
+    scroll-padding-block: 84px 80px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.portal-workspace) {
+    scroll-behavior: smooth;
+  }
+
+  .portal-workspace {
+    --dashboard-motion: 180ms cubic-bezier(.2, .65, .3, 1);
+  }
+
+  .portal-workspace :is(.portal-nav > a, .portal-tools > a, .dashboard-shortcut) {
+    transition:
+      background-color var(--dashboard-motion),
+      border-color var(--dashboard-motion),
+      color var(--dashboard-motion);
+  }
+
+  .portal-workspace .dashboard-shortcut-arrow {
+    transition: transform var(--dashboard-motion);
+  }
+
+  .portal-workspace .dashboard-shortcut:is(:hover, :focus-visible) .dashboard-shortcut-arrow {
+    transform: translateX(3px);
+  }
+
+  .portal-workspace .dashboard-overview details[open] > :is(.admin-commerce-report-body, .dashboard-order-details-body),
+  .portal-workspace .dashboard-overview :is(.customer-order-tracking, .trade-block)[open] > :not(summary) {
+    animation: dashboard-expand var(--dashboard-motion);
+  }
+
+  @media (max-width: 700px) {
+    .portal-workspace .portal-mobile-backdrop[data-state="open"] {
+      animation: dashboard-backdrop-in var(--dashboard-motion);
+    }
+
+    .portal-workspace .portal-mobile-drawer[data-state="open"] {
+      animation: dashboard-drawer-in var(--dashboard-motion);
+    }
+  }
+
+  @supports (animation-timeline: view()) and (animation-range: entry 0% entry 35%) {
+    .dashboard-overview > :is(.dashboard-section, .dashboard-partner-links, .admin-commerce-report, .trade-block):not(:first-child, :focus-within) {
+      animation: dashboard-scroll-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 35%;
+    }
+  }
+}
+
+@keyframes dashboard-expand {
+  from { opacity: .6; }
+  to { opacity: 1; }
+}
+
+@keyframes dashboard-scroll-in {
+  from { opacity: .78; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes dashboard-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dashboard-drawer-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}

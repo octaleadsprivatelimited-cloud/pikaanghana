@@ -9,7 +9,6 @@ import {
   Code2,
   CreditCard,
   Download,
-  ExternalLink,
   FileText,
   Globe2,
   LayoutDashboard,
@@ -135,14 +134,17 @@ function Dashboard({ onNavigate, can }: {
     { icon: <Package />, label: "Manage products", destination: "Products", allowed: can("products:read", "products:create", "products:update") },
     { icon: <FileText />, label: "Review orders", destination: "Orders", allowed: can("orders:read") },
     { icon: <Box />, label: "Manage inventory", destination: "Inventory", allowed: can("inventory:read", "inventory:update", "warehouse:read") },
-    { icon: <ExternalLink />, label: "View storefront", destination: "storefront", allowed: true },
-  ];
-  return <section className="panel actions">
-    <div className="panel-head"><h2>Quick actions</h2></div>
-    {actions.filter(action => action.allowed).map(({ icon, label, destination }) => <button key={destination} type="button"
-      onClick={() => destination === "storefront" ? window.location.assign("/") : onNavigate(destination)}>
-      {icon}<b>{label}</b><ChevronRight />
-    </button>)}
+  ].filter(action => action.allowed);
+  if (!actions.length) return null;
+  return <section className="dashboard-section" aria-label="Quick actions">
+    <h2>Quick actions</h2>
+    <div className="dashboard-shortcuts">
+      {actions.map(({ icon, label, destination }) => <button className="dashboard-shortcut" key={destination} type="button" onClick={() => onNavigate(destination)}>
+        <span className="dashboard-shortcut-icon" aria-hidden="true">{icon}</span>
+        <span>{label}</span>
+        <ChevronRight className="dashboard-shortcut-arrow" aria-hidden="true" />
+      </button>)}
+    </div>
   </section>;
 }
 
@@ -481,7 +483,7 @@ export function AdminPortal() {
         title={active === "Overview" ? `Welcome, ${session.name.split(/\s+/)[0]}` : active}
         subtitle={
           active === "Overview"
-            ? "Here’s what’s happening with your store today."
+            ? ""
             : active === "Products"
               ? "Manage catalog, product types, pricing and variants."
               : active === "Integrations"
@@ -514,7 +516,12 @@ export function AdminPortal() {
         ) : active === "Integrations" ? (
           <><AdminIntegrationsWorkspace />{session.role === "ADMIN" && can("*") && <><AdminLocalApps /><AdminCustomData /></>}</>
         ) : active === "Overview" ? (
-          <><Dashboard onNavigate={handleNavigate} can={can} /><AdminStoreInsights canReadAnalytics={can("analytics:read")} />{session.role === "STAFF" && <><StaffPasskeys /><PersonalStaffWorkspace onNameChange={name => setSession(current => current ? { ...current, name } : current)} /><AccountDevices /><LocalPasswordAccount /></>}</>
+          <>
+            <div className="dashboard-overview">
+              <AdminStoreInsights canReadAnalytics={can("analytics:read")} quickActions={<Dashboard onNavigate={handleNavigate} can={can} />} />
+            </div>
+            {session.role === "STAFF" && <><StaffPasskeys /><PersonalStaffWorkspace onNameChange={name => setSession(current => current ? { ...current, name } : current)} /><AccountDevices /><LocalPasswordAccount /></>}
+          </>
         ) : active === "Settings" ? (
           <><WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read") && <AdminGstSettings editable={can("settings:update")} customerAccess={can("customers:read")} customerEdit={can("customers:update", "settings:update")} />}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
         ) : active === "Marketing" ? (

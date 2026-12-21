@@ -43,7 +43,7 @@ export function PortalShell({
   </nav>;
   const user = <div className="portal-user"><div>{initials(userName)}</div><span><b>{userName}</b><small>{userRole}</small></span>{onLogout && <button className="portal-logout" type="button" onClick={onLogout} disabled={signingOut} aria-label="Sign out" title="Sign out"><LogOut /></button>}</div>;
   return <Dialog.Root open={menuOpen && mobile} onOpenChange={setMenuOpen}>
-    <div className="portal" ref={portal}>
+    <div className="portal portal-workspace" ref={portal}>
       <aside className="portal-desktop-sidebar" aria-label={portalPath === "/account" ? "Account navigation" : "Admin navigation"}>
         <Link to="/" className="portal-logo portal-desktop-logo">{brand}</Link>{links}{user}
       </aside>
@@ -60,11 +60,11 @@ export function PortalShell({
       <div className="portal-main">
         <header>
           <Dialog.Trigger className="portal-menu" type="button" aria-label="Open navigation"><Menu /></Dialog.Trigger>
-          <div className="portal-titlebar"><small><span>{storefront.storeName}</span><b>/</b>{active}</small><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{subtitle}</p></div>
+          <div className="portal-titlebar"><small>{portalPath === "/account" ? "My account" : "Store admin"}</small><h1 ref={heading} tabIndex={-1}>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
           <div className="portal-tools">
             <label><Search /><input value={search} onChange={event => { setSearch(event.target.value); setSearchMessage(""); }} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); navigateFromSearch(); } }} placeholder="Find a section…" aria-label="Find a portal section" aria-describedby={searchMessage ? searchMessageId : undefined} /></label>
             {searchMessage && <div className="portal-search-message" id={searchMessageId} role="status">{searchMessage}</div>}
-            <Link to="/" title="View store" aria-label="View store"><ShoppingBag /></Link>
+            <Link to="/" title="View store" aria-label="View store"><ShoppingBag aria-hidden="true" /><span>View store</span></Link>
           </div>
         </header>
         <main>{children}</main>

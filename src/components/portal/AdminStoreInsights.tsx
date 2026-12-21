@@ -11,6 +11,7 @@ const count = (value: number) => value.toLocaleString("en-IN");
 const price = (value: string | null) => value === null ? "—" : `₹${settlementReportMoney(value, true)}`;
 const percent = (value: number | null) => value === null ? "—" : `${(value / 100).toFixed(2)}%`;
 const dateDisplay = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+const reportDay = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const formatDate = (value: string) => dateDisplay.format(new Date(value));
 const errorText = (error: unknown) => error instanceof Error ? error.message : "The report could not be loaded.";
 const dates = () => {
@@ -83,7 +84,7 @@ function Activity({ operations }: { operations: StoreOperations }) {
   </div>;
 }
 
-export function AdminStoreInsights({ canReadAnalytics }: { canReadAnalytics: boolean }) {
+export function AdminStoreInsights({ canReadAnalytics, quickActions }: { canReadAnalytics: boolean; quickActions?: ReactNode }) {
   const [selection, setSelection] = useState<DashboardWidget[]>(defaultDashboardWidgets);
   const [operations, setOperations] = useState<StoreOperations>();
   const [performance, setPerformance] = useState<StorePerformance>();
@@ -143,7 +144,51 @@ export function AdminStoreInsights({ canReadAnalytics }: { canReadAnalytics: boo
     finally { setBusy(false); }
   }
 
+  const sales = selection.includes("SALES") && performance;
+  const catalog = selection.includes("CATALOG") && operations?.catalog;
+  const stock = selection.includes("ALERTS") && operations?.stock;
+  const loadedWidgets = selection.filter(widget => {
+    if (widget === "SALES" || widget === "CUSTOMERS") return Boolean(performance);
+    if (widget === "CATALOG") return Boolean(operations?.catalog);
+    if (widget === "ALERTS") return Boolean(operations);
+    return Boolean(operations?.orders || operations?.customers || operations?.activity);
+  });
+
   return <>
+    {(sales || catalog || stock) && <section className="dashboard-section" aria-label="Store snapshot">
+      <h2>Store snapshot</h2>
+      <dl className="dashboard-metrics">
+        {sales && <>
+          <div><dt>Accepted sales</dt><dd>{count(sales.totals.orders)}</dd></div>
+          <div><dt>Receipts after refunds</dt><dd>{price(sales.totals.revenueMinor)}</dd></div>
+        </>}
+        {catalog && <div><dt>Active products</dt><dd>{count(catalog.active)}</dd></div>}
+        {stock && <div><dt>Low-stock variants</dt><dd>{count(stock.low)}</dd></div>}
+      </dl>
+      {sales && <p className="dashboard-caption">Sales and receipts for {reportDay.formatRange(new Date(sales.from), new Date(sales.to))}</p>}
+    </section>}
+    {quickActions}
+    {status && <p role="status">{status}</p>}
+    {error && <p role="alert" className="admin-commerce-report-error">{error}</p>}
+    {!operations && !error && <p className="dashboard-caption" role="status">Loading store operations…</p>}
+    {loadedWidgets.length > 0 && <section className="dashboard-section" aria-label="Store reports">
+      <h2>Store reports</h2>
+      <div className="dashboard-reports">
+        {loadedWidgets.map(widget => {
+          if (widget === "SALES" && performance) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><SalesTrend report={performance} financial={financial} /></ReportPanel>;
+          if (widget === "CUSTOMERS" && performance) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><Customers report={performance} /></ReportPanel>;
+          if (widget === "CATALOG" && operations?.catalog) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><Metrics rows={[["Total products", operations.catalog.total], ["Active", operations.catalog.active], ["Draft", operations.catalog.draft], ["Archived", operations.catalog.archived]]} /></ReportPanel>;
+          if (widget === "ALERTS" && operations) return <ReportPanel key={widget} label={dashboardWidgets[widget]}>
+            {operations.stock && <><Metrics rows={[["Low stock", operations.stock.low], ["Out of stock", operations.stock.out]]} />
+              {operations.stock.items.length > 0 && <ul>{operations.stock.items.map(row => <li key={row.id}>{row.sku} · {row.available} available · threshold {row.threshold}</li>)}</ul>}</>}
+            <h3>Activity in the last 24 hours</h3>
+            {operations.alerts.length > 0 ? <Metrics rows={operations.alerts.map(row => [row.kind, row.count])} /> : <p>No operational alerts in this period.</p>}
+          </ReportPanel>;
+          if (widget === "ACTIVITY" && operations) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><Activity operations={operations} /></ReportPanel>;
+          return null;
+        })}
+      </div>
+    </section>}
     <ReportPanel label="Dashboard settings">
       {canReadAnalytics && <>
         <form className="admin-commerce-report-filters" onSubmit={event => void report(event)}>
@@ -158,21 +203,6 @@ export function AdminStoreInsights({ canReadAnalytics }: { canReadAnalytics: boo
       </>}
       <button className="secondary" type="button" disabled={busy} onClick={() => { setError(""); setRefresh(value => value + 1); }}><RefreshCw aria-hidden="true" />Refresh operations</button>
     </ReportPanel>
-    {status && <p role="status">{status}</p>}
-    {error && <p role="alert" className="admin-commerce-report-error">{error}</p>}
-    {selection.map(widget => {
-      if (widget === "SALES" && performance) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><SalesTrend report={performance} financial={financial} /></ReportPanel>;
-      if (widget === "CUSTOMERS" && performance) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><Customers report={performance} /></ReportPanel>;
-      if (widget === "CATALOG" && operations?.catalog) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><Metrics rows={[["Total products", operations.catalog.total], ["Active", operations.catalog.active], ["Draft", operations.catalog.draft], ["Archived", operations.catalog.archived]]} /></ReportPanel>;
-      if (widget === "ALERTS" && operations) return <ReportPanel key={widget} label={dashboardWidgets[widget]}>
-        {operations.stock && <><Metrics rows={[["Low stock", operations.stock.low], ["Out of stock", operations.stock.out]]} />
-          {operations.stock.items.length > 0 && <ul>{operations.stock.items.map(row => <li key={row.id}>{row.sku} · {row.available} available · threshold {row.threshold}</li>)}</ul>}</>}
-        <h3>Activity in the last 24 hours</h3>
-        {operations.alerts.length > 0 ? <Metrics rows={operations.alerts.map(row => [row.kind, row.count])} /> : <p>No operational alerts in this period.</p>}
-      </ReportPanel>;
-      if (widget === "ACTIVITY" && operations && (operations.orders || operations.customers || operations.activity)) return <ReportPanel key={widget} label={dashboardWidgets[widget]}><Activity operations={operations} /></ReportPanel>;
-      return null;
-    })}
   </>;
 }
 
