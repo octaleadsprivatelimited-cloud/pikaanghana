@@ -17,12 +17,12 @@ export function StoreThemeHeroImage({ slide, defaultImage, defaultAlt }: { slide
   </picture>;
 }
 
-export function StoreThemeSlideControls({ slides, active, onSelect }: { slides: ThemeSlide[]; active: number; onSelect: (index: number) => void }) {
-  if (slides.length < 2) return null;
-  const move = (step: number) => onSelect((active + step + slides.length) % slides.length);
+export function StoreThemeSlideControls({ count, active, onSelect }: { count: number; active: number; onSelect: (index: number) => void }) {
+  if (count < 2) return null;
+  const move = (step: number) => onSelect((active + step + count) % count);
   return <div className="theme-slider-controls" aria-label="Featured slides">
     <button type="button" aria-label="Previous slide" onClick={() => move(-1)}><ArrowLeft aria-hidden="true" /></button>
-    <span aria-live="polite">{active + 1} / {slides.length}</span>
+    <span aria-live="polite">{active + 1} / {count}</span>
     <button type="button" aria-label="Next slide" onClick={() => move(1)}><ArrowRight aria-hidden="true" /></button>
   </div>;
 }

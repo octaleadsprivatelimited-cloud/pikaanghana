@@ -10,6 +10,7 @@ import {
   CreditCard,
   Download,
   FileText,
+  ReceiptText,
   Globe2,
   LayoutDashboard,
   LifeBuoy,
@@ -98,7 +99,8 @@ import { AdminApprovalPolicy, AdminOrderPacking, OrderApprovalPanel, OrderApprov
 import { AdminPlacedOrderEdit } from "./AdminPlacedOrderEdit";
 import { ManualDeliveryZones } from "./ManualDeliveryZones";
 import { GstOrderDocuments } from "./GstOrderDocuments";
-import { AdminGstSettings } from "./AdminGstSettings";
+import { AdminInvoicing } from "./AdminInvoicing";
+import { AdminHeroSlides } from "./AdminHeroSlides";
 import { DeliveryServiceSettings } from "./DeliveryServiceSettings";
 import { DeliveryExceptions, DeliveryOrderActions } from "./DeliveryOperations";
 import type { DeliveryRateExtras } from "../../../commerce-api/src/delivery-service-contract";
@@ -118,6 +120,7 @@ const navDefinitions: Array<[string, React.ReactNode, string[]]> = [
   ["Support", <LifeBuoy />, ["support:read", "support:update"]],
   ["Inventory", <Box />, ["inventory:read", "inventory:update", "warehouse:read"]],
   ["Payments", <CreditCard />, ["payments:read"]],
+  ["Invoicing", <ReceiptText />, ["settings:read", "orders:read"]],
   ["Shipping", <Truck />, ["orders:read"]],
   ["Marketing", <Zap />, ["marketing:update"]],
   ["Content", <FileText />, ["content:read"]],
@@ -134,6 +137,7 @@ function Dashboard({ onNavigate, can }: {
     { icon: <Package />, label: "Manage products", destination: "Products", allowed: can("products:read", "products:create", "products:update") },
     { icon: <FileText />, label: "Review orders", destination: "Orders", allowed: can("orders:read") },
     { icon: <Box />, label: "Manage inventory", destination: "Inventory", allowed: can("inventory:read", "inventory:update", "warehouse:read") },
+    { icon: <ReceiptText />, label: "Invoicing", destination: "Invoicing", allowed: can("settings:read", "orders:read") },
   ].filter(action => action.allowed);
   if (!actions.length) return null;
   return <section className="dashboard-section" aria-label="Quick actions">
@@ -312,46 +316,6 @@ function WhiteLabelSettings() {
         onSave={() => void save("White-label storefront updated")}
         onUpload={uploadBranding}
       />
-      <section className="panel form-panel invoice-identity">
-        <div className="panel-head">
-          <div>
-            <h2>Invoice identity</h2>
-            <p>Business details printed on order documents</p>
-          </div>
-        </div>
-        <div className="form-row">
-          <label>
-            Business GSTIN
-            <input
-              value={form.businessGstin}
-              onChange={(event) =>
-                updateForm({
-                  businessGstin: event.target.value.toUpperCase(),
-                })
-              }
-              maxLength={15}
-              placeholder="36AAAAA0000A1Z5"
-            />
-          </label>
-        </div>
-        <label>
-          Registered business address
-          <textarea
-            value={form.businessAddress}
-            onChange={(event) =>
-              updateForm({ businessAddress: event.target.value })
-            }
-          />
-        </label>
-        <button
-          className="primary"
-          onClick={() => void save("Invoice and checkout settings saved")}
-          disabled={saving}
-        >
-          <Save />
-          {saving ? "Saving…" : "Save invoice details"}
-        </button>
-      </section>
     </>
   );
 }
@@ -484,7 +448,9 @@ export function AdminPortal() {
         subtitle={
           active === "Overview"
             ? ""
-            : active === "Products"
+            : active === "Invoicing"
+              ? "Manage seller details, GST settings and order documents."
+              : active === "Products"
               ? "Manage catalog, product types, pricing and variants."
               : active === "Integrations"
                 ? "Connect and secure every external service."
@@ -522,8 +488,17 @@ export function AdminPortal() {
             </div>
             {session.role === "STAFF" && <><StaffPasskeys /><PersonalStaffWorkspace onNameChange={name => setSession(current => current ? { ...current, name } : current)} /><AccountDevices /><LocalPasswordAccount /></>}
           </>
+        ) : active === "Invoicing" ? (
+          <AdminInvoicing
+            canReadSettings={can("settings:read")}
+            canEditSettings={can("settings:update")}
+            canReadExemptions={can("settings:read") && can("customers:read")}
+            canEditExemptions={can("settings:update") && can("customers:update")}
+            canReadOrders={can("orders:read")}
+            canIssueCreditNotes={can("orders:read") && can("orders:refund")}
+          />
         ) : active === "Settings" ? (
-          <><WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read") && <AdminGstSettings editable={can("settings:update")} customerAccess={can("customers:read")} customerEdit={can("customers:update", "settings:update")} />}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
+          <>{can("settings:read") && <AdminHeroSlides editable={can("settings:update")} />}<WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
         ) : active === "Marketing" ? (
           <>{can("marketing:update") && <><AdminAutomaticOffers /><AdminMembershipPlans canRunBilling={can("payments:review")} /></>}{can("marketing:update") && can("payments:read") && <><AdminRewardsPanel /><AdminAffiliatePayouts canPay={can("settlements:update")} /></>}<MarketingWorkspace /></>
         ) : active === "Content" ? (

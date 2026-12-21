@@ -3,11 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { EcommerceHome } from "@/components/store/EcommerceHome";
 import { pageSeo, storeStructuredData } from "@/lib/seo";
 import { loadPublishedCollections } from "@/lib/collection-loader";
+import { loadHeroSlides } from "@/lib/hero-slides";
 
 export const Route = createFileRoute("/")({
   loader: async () => {
-    const [products, collections] = await Promise.all([loadCatalog(), loadPublishedCollections().catch(() => [])]);
-    return { products, collections, featuredCollections: collections.filter(collection => collection.featured).slice(0, 6) };
+    const [products, collections, heroSlides] = await Promise.all([loadCatalog(), loadPublishedCollections().catch(() => []), loadHeroSlides()]);
+    return { products, collections, heroSlides, featuredCollections: collections.filter(collection => collection.featured).slice(0, 6) };
   },
   component: EcommerceHome,
   head: () => ({

@@ -1,0 +1,10 @@
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero-slide-image {
+    animation: home-hero-slide-in 320ms ease-out;
+  }
+
+  @keyframes home-hero-slide-in {
+    from { opacity: .58; }
+    to { opacity: 1; }
+  }
+}

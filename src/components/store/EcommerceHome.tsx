@@ -43,6 +43,9 @@ import { ManagedCollectionTiles } from "./ManagedCollectionTiles";
 import { storeThemeDesign, useStoreTheme } from "@/lib/store-theme";
 import { ThemeFooterLinks, ThemeMenuLinks } from "./ThemeNavigation";
 import { StoreThemeHeroImage, StoreThemeHomeSections, StoreThemeSlideControls } from "./ThemeHomeContent";
+import { commerceApi } from "@/lib/commerce-api";
+import { heroSlideChangeKey, publicHeroSlidesPath, type HeroSlideList } from "@/lib/hero-slides";
+import "./home-hero-slider.css";
 
 const Logo = () => <StoreBrand />;
 
@@ -57,8 +60,32 @@ export function EcommerceHome() {
   const wishlist = useCommerceWishlist();
   const theme = useStoreTheme();
   const [activeSlide, setActiveSlide] = useState(0);
-  const slideIndex = Math.min(activeSlide, Math.max(0, (theme?.slides.length || 0) - 1));
-  const slide = theme?.slides[slideIndex];
+  const [heroSlides, setHeroSlides] = useState(initial.heroSlides);
+  useEffect(() => {
+    setHeroSlides(initial.heroSlides);
+    if (storefrontPreview) return;
+    let active = true;
+    let request = 0;
+    const refresh = async () => {
+      const revision = ++request;
+      try {
+        const next = await commerceApi<HeroSlideList>(publicHeroSlidesPath);
+        if (active && revision === request) setHeroSlides(next.slides);
+      } catch { /* Keep the current slides during a temporary connection failure. */ }
+    };
+    const onStorage = (event: StorageEvent) => { if (event.key === heroSlideChangeKey) void refresh(); };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [initial.heroSlides]);
+  const slideCount = heroSlides.length || theme?.slides.length || 0;
+  const slideIndex = Math.min(activeSlide, Math.max(0, slideCount - 1));
+  const image = heroSlides[slideIndex];
+  const slide = theme?.slides[heroSlides.length ? 0 : slideIndex];
   const [menu, setMenu] = useState(false),
     [search, setSearch] = useState(false),
     [cartOpen, setCartOpen] = useState(false);
@@ -234,8 +261,8 @@ export function EcommerceHome() {
         <section className="home-hero-scene" aria-label="The pikaanghana collection">
         <section className="hero home-hero">
           <div className="hero-art">
-            <StoreThemeHeroImage slide={slide} defaultImage="/images/pikaanghana-fashion-hero.png" defaultAlt="Fashion editorial showing a rose kurta set with an ivory dupatta" />
-            {!slide && <span className="hero-photo-caption">01 / The everyday edit</span>}
+            {image ? <img className="home-hero-slide-image" key={image.id} src={image.imageUrl} alt={image.alt} fetchPriority="high" /> :
+              <StoreThemeHeroImage slide={slide} defaultImage="/images/pikaanghana-fashion-hero.png" defaultAlt="Fashion editorial showing a rose kurta set with an ivory dupatta" />}
           </div>
           <div className="hero-masthead">
             <div className="masthead-name" aria-hidden="true"><span data-wordmark-source>{storefront.storeName}</span></div>
@@ -266,7 +293,7 @@ export function EcommerceHome() {
             </div>
             </>}
           </div>
-          {theme && <StoreThemeSlideControls slides={theme.slides} active={slideIndex} onSelect={setActiveSlide} />}
+          <StoreThemeSlideControls count={slideCount} active={slideIndex} onSelect={setActiveSlide} />
         </section>
         </section>
         {theme && <StoreThemeHomeSections theme={theme} products={products} collections={initial.collections ?? initial.featuredCollections} renderProduct={p =>

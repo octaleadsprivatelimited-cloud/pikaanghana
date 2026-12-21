@@ -1,6 +1,15 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { baseSecurityHeaders, createDocumentNonce, documentSecurityHeaders, internalFailureSummary } from "../src/http-security.js";
+import { baseSecurityHeaders, createDocumentNonce, documentSecurityHeaders, internalFailureSummary, storefrontRequestPath } from "../src/http-security.js";
 afterEach(() => vi.unstubAllEnvs());
+
+it("routes ordinary same-origin requests and leaves unsupported request forms to the 400 handler", () => {
+  const origin = "https://store.example";
+  expect(storefrontRequestPath("/", origin)).toBe("/");
+  expect(storefrontRequestPath("/admin/invoicing?view=tax", origin)).toBe("/admin/invoicing");
+  expect(storefrontRequestPath(undefined, origin)).toBeNull();
+  expect(storefrontRequestPath("*", origin)).toBeNull();
+  expect(storefrontRequestPath("https://store.example/shop", origin)).toBeNull();
+});
 
 it("adds narrow reCAPTCHA sources only when mobile sign-in is enabled", () => {
   vi.stubEnv("MOBILE_OTP_ENABLED", "false");

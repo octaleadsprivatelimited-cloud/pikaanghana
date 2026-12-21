@@ -39,7 +39,7 @@ export function unusedBrandingAssets(previous: StorefrontConfig[], current: Stor
   });
 }
 
-export async function convertBrandingAsset(buffer: Buffer, kind: BrandingKind, storage: MediaStorage) {
+export async function convertBrandingAsset(buffer: Buffer, kind: BrandingKind | "invoice", storage: MediaStorage) {
   storage.assertWritable();
   const name = `brand-${crypto.randomUUID()}.png`;
   try {
@@ -47,11 +47,11 @@ export async function convertBrandingAsset(buffer: Buffer, kind: BrandingKind, s
     const metadata = await image.metadata();
     if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "avif", "heif"].includes(metadata.format || ""))
       throw new AppError(415, "IMAGE_CONTENT_INVALID", "Choose a supported logo image");
-    const size = kind === "favicon" ? 256 : 1024;
+    const size = kind === "favicon" ? 256 : kind === "invoice" ? 384 : 1024;
     const output = await image.resize({ width: size, height: size,
       fit: kind === "favicon" ? "contain" : "inside", withoutEnlargement: kind !== "favicon",
       background: { r: 0, g: 0, b: 0, alpha: 0 },
-    }).png({ compressionLevel: 9 }).toBuffer();
+    }).png({ compressionLevel: 9, ...(kind === "invoice" && { palette: true, colours: 128 }) }).toBuffer();
     await writeUnpublishedMedia(storage, [{ name, data: output, contentType: "image/png" }]);
     return storage.publicUrl(name);
   } catch (error) {

@@ -17,6 +17,8 @@ const customerReturnsSource = "../../src/components/portal/customer-service/Cust
 const trackSource = "../../src/components/store/CommerceFlowPages.tsx";
 const storeHeaderSource = "../../src/components/store/StoreHeader.tsx";
 const shellSource = "../../src/components/portal/PortalShell.tsx";
+const invoicingSource = "../../src/components/portal/AdminInvoicing.tsx";
+const heroEditorSource = "../../src/components/portal/AdminHeroSlides.tsx";
 let dom: JSDOM;
 let host: HTMLDivElement;
 let root: Root | undefined;
@@ -85,6 +87,54 @@ afterEach(async () => {
 });
 
 describe("portal commerce UI boundaries", () => {
+  it("requires confirmation before removing an owned homepage slide", async () => {
+    const slide = { id: "slide-1", alt: "Rose kurta on a neutral background", imageUrl: "/api/v1/storefront/hero-slides/slide-1/image" };
+    const api = vi.fn(async (_path: string, options?: RequestInit) => ({ slides: options?.method === "DELETE" ? [] : [slide] }));
+    await mockBoundary(api);
+    await mount(heroEditorSource, "AdminHeroSlides", { editable: true });
+    await click('button[aria-label="Delete slide 1"]');
+    expect(host.querySelector('[aria-label="Confirm deletion of slide 1"]')).toBeTruthy();
+    expect(api).toHaveBeenCalledTimes(1);
+    await click(".hero-slide-admin-confirm .primary");
+    expect(api).toHaveBeenLastCalledWith("/api/v1/admin/hero-slides/slide-1", { method: "DELETE" });
+    expect(host.querySelector('img[alt="Rose kurta on a neutral background"]')).toBeNull();
+    expect(host.textContent).toContain("Slide and image permanently deleted.");
+  });
+
+  it("previews unsaved seller edits without publishing them and saves only changed identity fields", async () => {
+    const seller = { storeName: "pikaanghana", legalName: "", businessGstin: "", businessAddress: "", email: "", phone: "", logoUrl: "" };
+    const saveCommerceDownload = vi.fn();
+    const api = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/admin/gst") return { policy: { categoryRules: [] } };
+      return init?.method === "PATCH" ? { ...seller, ...JSON.parse(String(init.body)) } : seller;
+    });
+    await mockBoundary(api);
+    vi.doMock(apiSource, () => ({ commerceApi: api, saveCommerceDownload }));
+    await mount(invoicingSource, "AdminInvoicing", { canReadSettings: true, canEditSettings: true });
+    await setValue('input[autocomplete="organization"]', "Sample Firm");
+    expect(host.querySelector(".invoice-paper")?.textContent).toContain("Sample Firm");
+    await click('button[value="preview"]');
+    expect(saveCommerceDownload).toHaveBeenCalledWith("/api/v1/admin/invoicing/preview", "sample-invoice.pdf", { method: "POST", body: '{"legalName":"Sample Firm"}' });
+    expect(api.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(false);
+    await click(".invoice-form button.primary");
+    expect(api).toHaveBeenCalledWith("/api/v1/admin/invoicing", { method: "PATCH", body: '{"legalName":"Sample Firm"}' });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Seller details saved.");
+  });
+
+  it("lets order staff find invoices without fetching firm settings", async () => {
+    const api = vi.fn(async () => ({ items: [order()], pagination: { totalPages: 1 } }));
+    const saveCommerceDownload = vi.fn();
+    await mockBoundary(api);
+    vi.doMock(apiSource, () => ({ commerceApi: api, saveCommerceDownload }));
+    await mount(invoicingSource, "AdminInvoicing", { canReadOrders: true });
+    expect(host.querySelector('input[autocomplete="organization"]')).toBeNull();
+    expect(api.mock.calls).toHaveLength(1);
+    expect(api).toHaveBeenCalledWith(expect.stringContaining("/api/v1/admin/orders?"), expect.any(Object));
+    expect(host.querySelector('a[href="/admin/orders?orderId=order-42"]')).toBeTruthy();
+    await click(".invoice-order-list button");
+    expect(saveCommerceDownload).toHaveBeenCalledWith("/api/v1/orders/order-42/invoice", "invoice-PG-42.pdf");
+  });
+
   it("combines payment, fulfilment, channel and customer filters and shows their order badges", async () => {
     const item = { ...order(), orderView: { payment: "PARTIALLY_PAID", fulfilment: "PARTIALLY_FULFILLED", channel: "ONLINE_STORE" } };
     const api = vi.fn(async () => ({ items: [item], pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 }, summary: { totalOrders: 1, activeCount: 1, readyToShip: 0, orderValue: 118, currency: "INR" } }));

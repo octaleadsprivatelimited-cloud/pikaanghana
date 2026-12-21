@@ -69,6 +69,28 @@ async function readMetadata(image: Sharp): Promise<Metadata> {
   }
 }
 
+export async function normalizeHeroImage(buffer: Buffer) {
+  if (!buffer.length) throw new AppError(415, "HERO_IMAGE_INVALID", "Choose a supported still image.");
+  const image = sharp(buffer, {
+    limitInputPixels: MAX_INPUT_PIXELS,
+    failOn: "warning",
+    sequentialRead: true,
+  }).rotate();
+  const metadata = await readMetadata(image);
+  if (!metadata.width || !metadata.height || !metadata.format || !acceptedFormats.has(metadata.format) || (metadata.pages ?? 1) > 1)
+    throw new AppError(415, "HERO_IMAGE_INVALID", "Choose a supported still image.");
+  let optimized: Buffer;
+  try {
+    optimized = await image.resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 78, effort: 4, smartSubsample: true, preset: "picture" }).toBuffer();
+  } catch {
+    throw new AppError(422, "IMAGE_PROCESSING_FAILED", "The hero image could not be processed. Try uploading a different image.");
+  }
+  if (optimized.length > 2 * 1024 * 1024)
+    throw new AppError(413, "HERO_IMAGE_TOO_LARGE", "The optimized hero image is too large. Try a smaller image.");
+  return new Uint8Array(optimized);
+}
+
 export async function convertProductImage(
   buffer: Buffer,
   storage: MediaStorage,

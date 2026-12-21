@@ -59,6 +59,11 @@ async function fakeS3() {
     if (req.method === "HEAD") {
       res.writeHead(rejectHead ? 403 : objects.has(key) ? 200 : 404); res.end(); return;
     }
+    if (req.method === "GET") {
+      const bytes = objects.get(key);
+      if (!bytes) return error(404);
+      res.writeHead(200, { "Content-Length": bytes.length }); res.end(bytes); return;
+    }
     if (req.method === "DELETE") { objects.delete(key); res.writeHead(204); res.end(); return; }
     res.writeHead(405); res.end();
   }));
@@ -275,6 +280,22 @@ describe("administrator media publication", () => {
     expect(s3.requests.some(request => request.method === "DELETE")).toBe(false);
     const republished = await first.call("/api/v1/admin/storefront-config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...replacement.body.data, logoUrl: previousUrl }) });
     expect(republished.status).toBe(200);
+  });
+
+  it("embeds a configured storage invoice logo through a bounded signed object read", async () => {
+    const s3 = await fakeS3();
+    const instance = await worker(s3.configuration);
+    const uploaded = await instance.upload("/api/v1/admin/invoicing/logo");
+    expect(uploaded.status).toBe(201);
+    const name = path.basename(uploaded.body.data.logoUrl);
+    const preview = await instance.call("/api/v1/admin/invoicing/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    expect(preview.status).toBe(200);
+    expect(Buffer.from(await preview.arrayBuffer()).toString("latin1")).toContain("/Subtype /Image");
+    const request = s3.requests.find(entry => entry.method === "GET");
+    expect(request?.key).toBe(`/pikaanghana-test-bucket/pikaanghana/${name}`);
+    expect(request?.headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=pikaanghana-test-access\//);
+    const driver = createMediaStorage(s3.configuration);
+    expect(await driver.readImage?.(name, 10)).toBeNull();
   });
 
   it("retains objects after ambiguous database publication failures for products and branding", async () => {

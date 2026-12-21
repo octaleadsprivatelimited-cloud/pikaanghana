@@ -14,7 +14,7 @@ type Documents = {
 const emptyAmounts: CreditAmounts = { taxableMinor: 0, cgst: 0, sgst: 0, utgst: 0, igst: 0 };
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Documents could not be loaded.";
 
-export function GstOrderDocuments({ orderId, finance = false }: { orderId: string; finance?: boolean }) {
+export function GstOrderDocuments({ orderId, finance = false, initiallyOpen = false }: { orderId: string; finance?: boolean; initiallyOpen?: boolean }) {
   const [data, setData] = useState<Documents>();
   const [ref, setRef] = useState("");
   const [reason, setReason] = useState("");
@@ -50,9 +50,9 @@ export function GstOrderDocuments({ orderId, finance = false }: { orderId: strin
     });
   }
 
-  return <details className="gst-documents" onToggle={event => { if (event.currentTarget.open && !data && !busy) void perform(refresh); }}>
-    <summary>GST documents</summary>
-    {error && <p role="alert">{error}</p>}
+  return <details className="gst-documents" open={initiallyOpen || undefined} onToggle={event => { if (event.currentTarget.open && !data && !busy) void perform(refresh); }}>
+    <summary>Tax invoice and credit notes</summary>
+    {error && <div><p role="alert">{error}</p>{!busy && !data && <button className="secondary" type="button" onClick={() => void perform(refresh)}>Try again</button>}</div>}
     {busy && !data && <p role="status">Loading…</p>}
     {!!data && <p>{data.invoiceNumber ? `Tax invoice ${data.invoiceNumber}` : "No GST invoice issued for this order."}</p>}
     {!!data?.invoiceNumber && !data.notes.length && <p>No credit notes issued.</p>}

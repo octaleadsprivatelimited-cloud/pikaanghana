@@ -5,7 +5,7 @@ import { AppError } from "./errors.js";
 import { gstStates, type FiscalIdentity, type GstComponent, type GstLine, type GstPolicy, type GstPublicQuote, type GstSnapshot, type GstState } from "./gst-contract.js";
 
 type Db = Prisma.TransactionClient;
-type Business = { storeName: string; legalName: string; businessGstin: string; businessAddress: string; supportEmail: string; supportPhone: string };
+type Business = { storeName: string; legalName: string; businessGstin: string; businessAddress: string; supportEmail: string; supportPhone: string; invoiceEmail?: string; invoicePhone?: string; invoiceLogoUrl?: string };
 type TaxProduct = { taxRate: number; hsnCode?: string | null };
 type LineInput = { variantId: string; quantity: number; unitPrice: number; product: TaxProduct };
 const taxRate = z.number().min(0).max(100).multipleOf(0.01);
@@ -155,7 +155,9 @@ export function applyCheckoutTax(config: ConfiguredGst, business: Business,
     includedTaxMinor: lines.reduce((sum, line) => sum + line.includedTaxMinor, 0),
     addedTaxMinor: lines.reduce((sum, line) => sum + line.addedTaxMinor, fees.reduce((sum, fee) => sum + fee.taxMinor, 0)),
     cgst: sum("cgst"), sgst: sum("sgst"), utgst: sum("utgst"), igst: sum("igst"),
-    seller: { name: business.storeName, legalName: business.legalName, gstin: business.businessGstin, address: business.businessAddress, email: business.supportEmail, phone: business.supportPhone },
+    seller: { name: business.storeName, legalName: business.legalName, gstin: business.businessGstin, address: business.businessAddress,
+      email: business.invoiceEmail ?? business.supportEmail, phone: business.invoicePhone ?? business.supportPhone,
+      ...(business.invoiceLogoUrl && { logoUrl: business.invoiceLogoUrl }) },
     invoicePrefix: policy.invoicePrefix, creditPrefix: policy.creditPrefix,
   };
 }

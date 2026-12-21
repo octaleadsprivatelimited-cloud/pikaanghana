@@ -4,7 +4,7 @@ import { z } from "zod";
 import { isEmailMailbox, notificationObject } from "./email-template-safety.js";
 import { renderEmailNotification } from "./notification-content.js";
 import { AppError } from "./errors.js";
-import { generateInvoicePdf, invoiceFilename, type InvoiceInput } from "./invoice.js";
+import { generateInvoicePdf, invoiceFilename, type InvoiceInput, type InvoiceLogoReader } from "./invoice.js";
 import { orderConfirmationMessage } from "./order-confirmation.js";
 
 export const orderMessageParams = z.object({ id: z.uuid() });
@@ -31,7 +31,7 @@ export function canUseOrderEmail(snapshot: unknown, destination: string) {
   return !details.redacted && typeof contact.email === "string" && contact.email.trim() === destination && isEmailMailbox(destination);
 }
 
-export async function queueAdminOrderMessage(db: PrismaClient, orderId: string, input: z.infer<typeof orderMessageRequest>, actorId: string, localPreview: boolean) {
+export async function queueAdminOrderMessage(db: PrismaClient, orderId: string, input: z.infer<typeof orderMessageRequest>, actorId: string, localPreview: boolean, invoiceStore?: InvoiceInput["store"], readLogo?: InvoiceLogoReader) {
   const id = orderMessageId(orderId, input.requestId);
   const template = input.kind === "INVOICE" ? "order.invoice" : input.kind === "CONTACT" ? "order.contact" : "order.confirmed";
   const requestHash = input.kind === "CONTACT" ? createHash("sha256").update(input.message).digest("hex") : undefined;
@@ -67,8 +67,8 @@ export async function queueAdminOrderMessage(db: PrismaClient, orderId: string, 
     if (input.kind === "INVOICE") {
       const invoiceSnapshot = order.addressSnapshot as InvoiceInput["order"]["snapshot"];
       const business = message.payload.business;
-      const store = { name: message.payload.storeName, legalName: business.legalName, gstin: business.gstin, address: business.address, email: business.email, phone: business.phone };
-      const pdf = await generateInvoicePdf({ store, order: {
+      const store = invoiceStore ?? { name: message.payload.storeName, legalName: business.legalName, gstin: business.gstin, address: business.address, email: business.email, phone: business.phone };
+      const pdf = await generateInvoicePdf({ store, readLogo, order: {
         number: order.number, createdAt: order.createdAt.toISOString(), status: order.status, snapshot: invoiceSnapshot,
         paymentStatus: order.payments[0]?.status ?? (snapshot.paymentMethod === "cod" ? "CASH_ON_DELIVERY" : "PENDING"),
         subtotal: Number(order.subtotal), tax: Number(order.tax), shipping: Number(order.shipping), discount: Number(order.discount), total: Number(order.total),

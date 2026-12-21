@@ -56,7 +56,7 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("saves an isolated GST policy and ex
   const tag = `gst-${token}`, productId = randomUUID(), categoryId = randomUUID(), refundId = randomUUID();
   const onlineOrderId = randomUUID(), paymentId = randomUUID(), onlineRefundId = randomUUID();
   const sellerTail = token.slice(0, 4).toUpperCase().replace(/[A-Z]/g, char => String(char.charCodeAt(0) % 10));
-  const fixtureStore = { ...seller, businessGstin: `36AAAAA${sellerTail}A1ZX` };
+  const fixtureStore = { ...seller, primaryDomain: keyHost, businessGstin: `36AAAAA${sellerTail}A1ZX` };
   const config: AppConfig = {
     NODE_ENV: "test", PORT: 0, DATABASE_URL: databaseUrl, USE_DATABASE: true,
     JWT_SECRET: "local-india-gst-test-secret-key-001", JWT_REFRESH_SECRET: "local-india-gst-test-refresh-key-001",
@@ -96,9 +96,14 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("saves an isolated GST policy and ex
     };
 
     await persistence.saveSettings([{ key: storefrontSettingKey(keyHost), value: fixtureStore }]);
+    const invoiceCompany = `GST firm ${sellerTail}`;
+    const savedInvoice = await json(await call("/admin/invoicing", "PATCH", { legalName: invoiceCompany }));
+    expect(savedInvoice.legalName).toBe(invoiceCompany);
+    expect((await db.setting.findUnique({ where: { key: `invoice-profile:${keyHost}` } }))?.value).toMatchObject({ legalName: invoiceCompany });
     const enabled = { ...policy, pricing: "INCLUSIVE" };
     const configured = await json(await call("/admin/gst", "PUT", { revision: 0, policy: enabled }));
     expect(configured.revision).toBe(1);
+    expect((await call("/admin/invoicing", "PATCH", { businessGstin: "" })).status).toBe(422);
     expect((await call("/admin/gst", "PUT", { revision: 0, policy: enabled })).status).toBe(409);
     expect((await call("/admin/gst", "PUT", { revision: 1, policy: enabled }, buyer)).status).toBe(403);
     const product = await json(await call(`/products/${tag}`, "GET", undefined, buyer));
@@ -121,10 +126,13 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("saves an isolated GST policy and ex
     const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
     expect(order.number).toMatch(/^GS-/);
     const snapshot = order.addressSnapshot as { invoiceIdentity: { number: string; issuedAt: string }; gst: { seller: { gstin: string } } };
-    expect(snapshot.gst.seller.gstin).toBe(fixtureStore.businessGstin);
+    expect(snapshot.gst.seller).toMatchObject({ gstin: fixtureStore.businessGstin, legalName: invoiceCompany });
     expect(snapshot.invoiceIdentity.number).toMatch(/^TX-\d{4}-\d{6}$/);
 
     await json(await call("/admin/gst", "PUT", { revision: 1, policy: { ...enabled, invoicePrefix: "NEW" } }));
+    await json(await call("/admin/invoicing", "PATCH", { legalName: "A later firm name" }));
+    expect((await db.order.findUniqueOrThrow({ where: { id: orderId }, select: { addressSnapshot: true } })).addressSnapshot)
+      .toMatchObject({ gst: { seller: { legalName: invoiceCompany } } });
     const path = `/orders/${orderId}`;
     const invoice = await call(path + "/invoice", "GET", undefined, buyer);
     expect(invoice.headers.get("content-disposition")).toContain(snapshot.invoiceIdentity.number);
@@ -167,7 +175,7 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("saves an isolated GST policy and ex
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
     await db.setting.deleteMany({ where: { OR: [
-      { key: `gst-policy:${keyHost}` }, { key: storefrontSettingKey(keyHost) }, { key: { startsWith: `gst-credit:${onlineOrderId}:` } }, { key: `gst-exemption:${buyer}` },
+      { key: `gst-policy:${keyHost}` }, { key: `invoice-profile:${keyHost}` }, { key: storefrontSettingKey(keyHost) }, { key: { startsWith: `gst-credit:${onlineOrderId}:` } }, { key: `gst-exemption:${buyer}` },
       { key: { startsWith: `fiscal-sequence:${fixtureStore.businessGstin}:` } }, ...(orderId ? [{ key: { startsWith: `gst-credit:${orderId}:` } }] : []),
     ] } });
     await db.auditLog.deleteMany({ where: { userId: actor } });

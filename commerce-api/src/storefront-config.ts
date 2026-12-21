@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { additionalAnnouncement } from "./delivery-policy.js";
 import { configuredDeliverySchema } from "./delivery-services.js";
+import { isManagedHeroMedia } from "./hero-slide-contract.js";
 import { storeDateFormats, storeLengthUnits, storeTimeZones } from "./locale-presentation.js";
 
 const optionalUrl = z.union([
   z.string().url().max(1000).refine(value => /^https?:\/\//i.test(value), "Use an HTTP or HTTPS image URL"),
   z.string().regex(/^\/(?!\/).*/).max(1000),
   z.literal(""),
-]);
+]).refine(value => !isManagedHeroMedia(value), "Use a branding image instead of a managed hero slide.");
 
 const manualZoneSchema = z.object({
   name: z.string().trim().min(2).max(60),

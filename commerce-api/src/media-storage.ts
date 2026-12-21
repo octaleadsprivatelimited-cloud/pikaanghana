@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import { link, mkdir, stat, unlink, writeFile } from "node:fs/promises";
-import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { link, mkdir, open, stat, unlink, writeFile } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { AppConfig } from "./config.js";
 import { AppError } from "./errors.js";
 
@@ -26,6 +27,7 @@ export interface MediaStorage {
   ownedName(url: string): string | null;
   put(file: MediaFile): Promise<void>;
   exists(name: string): Promise<boolean>;
+  readImage?(name: string, maxBytes: number): Promise<Buffer | null>;
   /** Only for fresh objects that have never reached a publication attempt. */
   discardUnpublished(name: string): Promise<void>;
 }
@@ -99,6 +101,24 @@ export function createMediaStorage(config: AppConfig): MediaStorage {
         try { return (await stat(path.join(directory, name))).isFile(); }
         catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw storageFailure(); }
       },
+      async readImage(name, maxBytes) {
+        assertName(name);
+        try {
+          const file = await open(path.join(directory, name), "r");
+          try {
+            const { size } = await file.stat();
+            if (size === 0 || size > maxBytes) return null;
+            const bytes = Buffer.alloc(size);
+            let offset = 0;
+            while (offset < size) {
+              const result = await file.read(bytes, offset, size - offset, offset);
+              if (!result.bytesRead) return null;
+              offset += result.bytesRead;
+            }
+            return bytes;
+          } finally { await file.close(); }
+        } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw storageFailure(); }
+      },
       async discardUnpublished(name) {
         assertWritable(); assertName(name);
         try { await unlink(path.join(directory, name)); }
@@ -126,6 +146,25 @@ export function createMediaStorage(config: AppConfig): MediaStorage {
       assertWritable();
       try { await client!.send(new HeadObjectCommand({ Bucket: config.S3_BUCKET!, Key: key(name) }), { abortSignal: AbortSignal.timeout(15_000) }); return true; }
       catch (error) { if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return false; throw storageFailure(); }
+    },
+    async readImage(name, maxBytes) {
+      assertName(name);
+      if (!client) return null;
+      try {
+        const response = await client.send(new GetObjectCommand({ Bucket: config.S3_BUCKET!, Key: key(name) }), { abortSignal: AbortSignal.timeout(5_000) });
+        const stream = response.Body;
+        if (!(stream instanceof Readable)) return null;
+        if (!response.ContentLength || response.ContentLength > maxBytes) { stream.destroy(); return null; }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const part of stream) {
+          const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
+          size += chunk.length;
+          if (size > maxBytes) return null;
+          chunks.push(chunk);
+        }
+        return size === response.ContentLength ? Buffer.concat(chunks, size) : null;
+      } catch (error) { if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null; throw storageFailure(); }
     },
     async discardUnpublished(name) {
       assertWritable();

@@ -12,6 +12,7 @@ import { contentHistoryQuery, restoreContentVersion } from "./content-layout-sch
 import { parseThemeCode } from "./theme-code-contract.js";
 import { sendThemeScriptPreview } from "./theme-script-preview.js";
 import { themeScriptPreviewPath } from "./theme-script-preview-contract.js";
+import { isManagedHeroMedia } from "./hero-slide-contract.js";
 
 const themeKey = "store-theme:v1";
 const mediaPrefix = "store-theme-media:";
@@ -19,10 +20,11 @@ const localTemplatePrefix = "store-theme-template:";
 const adminThemePath = "/api/v1/admin/content/theme";
 const clean = (max: number) => z.string().trim().max(max);
 const internalHref = clean(350).refine(href =>
-  href.startsWith("/") && !href.startsWith("//") && !/[\\\s\p{Cc}]/u.test(href),
+  href.startsWith("/") && !href.startsWith("//") && !/[\\\s\p{Cc}]/u.test(href) && !isManagedHeroMedia(href),
   "Use an internal path beginning with a single slash.");
 const imageHref = clean(600).refine(href => {
   if (!href) return true;
+  if (isManagedHeroMedia(href)) return false;
   if (/^\/(?:images|uploads)\/[\w./-]+$/.test(href) && !href.split("/").includes("..")) return true;
   try {
     const url = new URL(href);

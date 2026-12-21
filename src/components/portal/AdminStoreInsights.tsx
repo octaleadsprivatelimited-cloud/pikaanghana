@@ -1,9 +1,11 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { BarChart3, ClipboardList, Download, RefreshCw } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { commerceApi, commerceDownload } from "@/lib/commerce-api";
 import type { AnalysisMetrics } from "../../../commerce-api/src/commerce-analysis-contract";
 import { dashboardWidgets, defaultDashboardWidgets, insightIntervals, type DashboardWidget, type StoreOperations, type StorePerformance, type StoreTraffic } from "../../../commerce-api/src/store-insights-contract";
 import { settlementReportMoney } from "../../../commerce-api/src/settlement-report-contract";
+import { orderStatusText } from "../store/OrderTrackingDetails";
 import "./admin-commerce-report.css";
 import "./admin-store-insights.css";
 
@@ -78,7 +80,6 @@ function Customers({ report }: { report: StorePerformance }) {
 
 function Activity({ operations }: { operations: StoreOperations }) {
   return <div className="store-insight-ranks">
-    {operations.orders && <section><h3>Recent orders</h3>{operations.orders.length ? <ul>{operations.orders.map(row => <li key={row.id}>{row.label} · {row.status.toLowerCase().replaceAll("_", " ")} · {formatDate(row.date)}</li>)}</ul> : <p>No orders yet.</p>}</section>}
     {operations.customers && <section><h3>Recent customer registrations</h3>{operations.customers.length ? <ul>{operations.customers.map(row => <li key={row.id}>{row.displayName} · {formatDate(row.date)}</li>)}</ul> : <p>No customer registrations.</p>}</section>}
     {operations.activity && <section><h3>Recent staff activity</h3>{operations.activity.length ? <ul>{operations.activity.map(row => <li key={row.id}>{row.action.replaceAll(/[_.]/g, " ")}{row.actor ? ` · ${row.actor}` : ""} · {formatDate(row.date)}</li>)}</ul> : <p>No recorded staff activity.</p>}</section>}
   </div>;
@@ -147,11 +148,12 @@ export function AdminStoreInsights({ canReadAnalytics, quickActions }: { canRead
   const sales = selection.includes("SALES") && performance;
   const catalog = selection.includes("CATALOG") && operations?.catalog;
   const stock = selection.includes("ALERTS") && operations?.stock;
+  const recentOrders = selection.includes("ACTIVITY") ? operations?.orders : null;
   const loadedWidgets = selection.filter(widget => {
     if (widget === "SALES" || widget === "CUSTOMERS") return Boolean(performance);
     if (widget === "CATALOG") return Boolean(operations?.catalog);
     if (widget === "ALERTS") return Boolean(operations);
-    return Boolean(operations?.orders || operations?.customers || operations?.activity);
+    return Boolean(operations?.customers || operations?.activity);
   });
 
   return <>
@@ -168,6 +170,19 @@ export function AdminStoreInsights({ canReadAnalytics, quickActions }: { canRead
       {sales && <p className="dashboard-caption">Sales and receipts for {reportDay.formatRange(new Date(sales.from), new Date(sales.to))}</p>}
     </section>}
     {quickActions}
+    {recentOrders && <section className="dashboard-section" aria-label="Recent orders">
+      <div className="dashboard-section-heading">
+        <h2>Recent orders</h2>
+        <Link className="dashboard-text-link" to="/admin/$section" params={{ section: "orders" }}>View all orders</Link>
+      </div>
+      {recentOrders.length ? <ul className="panel dashboard-order-list">
+        {recentOrders.slice(0, 5).map(order => <li key={order.id}>
+          <Link to="/admin/$section" params={{ section: "orders" }} search={{ orderId: order.id }}>{order.label}</Link>
+          <time dateTime={order.date}>{formatDate(order.date)}</time>
+          <span className={`status ${order.status.toLowerCase()}`}>{orderStatusText(order.status)}</span>
+        </li>)}
+      </ul> : <p className="panel dashboard-order-empty">New orders will appear here.</p>}
+    </section>}
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="admin-commerce-report-error">{error}</p>}
     {!operations && !error && <p className="dashboard-caption" role="status">Loading store operations…</p>}

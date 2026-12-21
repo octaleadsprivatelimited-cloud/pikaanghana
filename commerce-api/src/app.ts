@@ -166,6 +166,7 @@ import {
   ShiprocketShippingProvider,
 } from "./providers.js";
 import { PrismaPersistence } from "./persistence.js";
+import type { Prisma } from "@prisma/client";
 import type { ShippingProvider } from "./contracts.js";
 import { assertCustomerCancellation, assertOrderTransition, canCustomerCancelOrder } from "./order-state.js";
 import { assertCancellationPayment, assertFulfillablePayment, classifyGatewayFailure } from "./payment-lifecycle.js";
@@ -194,12 +195,14 @@ import {
   productImageUpload,
 } from "./image-upload.js";
 import { creditFilename, generateCreditNotePdf, generateInvoicePdf, invoiceFilename } from "./invoice.js";
+import { invoiceLogoReader, invoiceProfileDto, invoiceProfileKey, invoiceProfilePatch, invoiceSeller, lockInvoiceProfile, sampleInvoice, withInvoiceProfile, type InvoiceProfilePatch, type ProfileOverrides } from "./invoicing-profile.js";
 import { getGstCreditPdf, getGstCredits, gstCreditInput, gstCreditOrderParams, gstCreditPdfParams, issueGstCredit } from "./gst-credits.js";
 import { applyCheckoutTax, assertGstSeller, gstExemptionSchema, gstSetupSchema, getStoredGstExemption, loadGst, loadGstExemption, publicGstQuote, saveGst, saveGstExemption } from "./gst.js";
 import { orderMessageParams, orderMessagePreviewParams, orderMessageRequest, queueAdminOrderMessage, readLocalOrderInvoice, readLocalOrderMessage } from "./order-messages.js";
 import { cartLineAction, cartPreferencesRequest, changeCartLine, moveWishlistToCart, publishWishlistShare, readCartWorkspace, readSharedWishlist, saveCartNote, wishlistMoveRequest } from "./cart-workspace.js";
 import { isStorefrontProduct } from "./catalog-publication.js";
 import { registerStoreTheme } from "./store-theme.js";
+import { registerHeroSlides } from "./hero-slides.js";
 import { attachReturnPhoto, readReturnLogistics, readReturnPhoto, returnLogisticsParams, returnPhotoParams, returnPickupRequest, updateReturnPickup } from "./return-logistics.js";
 import { approvalRefundKey, listOrderApprovalQueue, listOrderApprovals, loadApprovalPolicy, orderApprovalCreate, orderApprovalDecision, orderApprovalPath, orderApprovalPolicy, orderApprovalReviewPath, requestOrderApproval, reviewOrderApproval, saveApprovalPolicy } from "./order-approvals.js";
 import { inspectReturnStock, readReturnStock, returnStockRequest } from "./return-restocking.js";
@@ -1073,22 +1076,27 @@ export async function createApp(overrides?: {
     }
     return normalizeHostname(req.hostname);
   };
-  const readStorefront = async (hostname: string) => {
+  const readBaseStorefront = async (hostname: string, db?: Prisma.TransactionClient) => {
     const exactKey = storefrontSettingKey(hostname);
-    const stored = persistence
-      ? await persistence.getSetting<StorefrontConfig>(exactKey)
-      : developmentStorefronts.get(exactKey);
-    const fallback = persistence
-      ? await persistence.getSetting<StorefrontConfig>(
-          storefrontSettingKey("localhost"),
-        )
-      : developmentStorefronts.get(storefrontSettingKey("localhost"));
-    return storefrontConfigSchema.parse(
-      stored || fallback || defaultStorefrontConfig,
-    );
+    const read = async (key: string) => db
+      ? (await db.setting.findUnique({ where: { key }, select: { value: true } }))?.value
+      : persistence ? persistence.getSetting<StorefrontConfig>(key) : developmentStorefronts.get(key);
+    const stored = await read(exactKey);
+    const fallback = !stored && hostname !== "localhost" ? await read(storefrontSettingKey("localhost")) : null;
+    return storefrontConfigSchema.parse(stored || fallback || defaultStorefrontConfig);
   };
+  const developmentInvoiceProfiles = new Map<string, ProfileOverrides>();
+  const readInvoicingProfile = async (settings: StorefrontConfig, hostname: string) => {
+    const key = invoiceProfileKey(settings, hostname);
+    return (persistence ? await persistence.getSetting<ProfileOverrides>(key) : developmentInvoiceProfiles.get(key)) ?? {};
+  };
+  const readStorefront = async (hostname: string) => {
+    const baseSettings = await readBaseStorefront(hostname);
+    return withInvoiceProfile(baseSettings, await readInvoicingProfile(baseSettings, hostname));
+  };
+  const readInvoiceLogo = invoiceLogoReader(mediaStorage);
   const readPublicStorefront = async (hostname: string) => {
-    const { configuredDelivery, manualBankInstructions: _privateInstructions, ...value } = await readStorefront(hostname);
+    const { configuredDelivery, manualBankInstructions: _privateInstructions, invoiceEmail: _invoiceEmail, invoicePhone: _invoicePhone, invoiceLogoUrl: _invoiceLogoUrl, ...value } = await readStorefront(hostname);
     const tax = await loadGst(persistence?.db, hostname);
     return { ...value, ...(value.manualDeliveryEnabled && configuredDelivery?.services.length ? {
       configuredDeliveryEnabled: true, configuredDeliveryHasRegionalServices: configuredDeliveryHasRegionalServices(configuredDelivery),
@@ -1844,6 +1852,10 @@ export async function createApp(overrides?: {
     ok(res, await saveRewardsPolicy(giftDb(), req.principal!.sub, req.body)));
   const { readStoreTheme } = registerStoreTheme(app, { auth, ok, db: persistence?.db, mediaStorage, readVisibleProducts: readCatalog,
     approvePublication: commerceApproval("THEME_PUBLICATION"), localAccess: req => localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname) });
+  const readHeroSlides = registerHeroSlides(app, { db: persistence?.db, auth, ok, requestHostname,
+    canonicalHostname: async hostname => (await readBaseStorefront(hostname)).primaryDomain || hostname,
+    uploadLimit: limiter(12, 60_000, accountRateLimitKey), editLimit: limiter(30, 60_000, accountRateLimitKey), imageLimit: limiter(120, 60_000),
+  });
   registerLocalCommerceAssistant(app, { environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, model: config.LOCAL_COMMERCE_ASSISTANT_MODEL,
     request: overrides?.localAssistantRequest, auth, catalog: readCatalog, limiter });
   registerLocalContentWorkspace(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, pages: contentPages, auth, limit: limiter, ok });
@@ -1916,11 +1928,6 @@ export async function createApp(overrides?: {
   const saveStorefront = async (value: StorefrontConfig, req: express.Request) => {
     const requestHost = requestHostname(req);
     const hostname = value.primaryDomain || requestHost;
-    const [{ policy: localPolicy }, { policy }] = await Promise.all([
-      loadGst(persistence?.db, "localhost"), loadGst(persistence?.db, hostname),
-    ]);
-    assertGstSeller(localPolicy, value);
-    assertGstSeller(policy, value);
     const keys = new Set([storefrontSettingKey(hostname), storefrontSettingKey("localhost")]);
     // Unchanged published URLs remain editable during a storage outage. Only
     // newly introduced owned images require a fresh existence check.
@@ -1928,11 +1935,36 @@ export async function createApp(overrides?: {
       ? await Promise.all([...keys].map(key => persistence.getSetting<StorefrontConfig>(key)))
       : [...keys].map(key => developmentStorefronts.get(key));
     await assertBrandingAssetsExist(value, mediaStorage, published.filter((settings): settings is StorefrontConfig => Boolean(settings)));
-    if (persistence) await persistence.saveSettings([...keys].map(key => ({ key, value })));
-    else keys.forEach(key => developmentStorefronts.set(key, value));
+    const verifySeller = async (profile: ProfileOverrides, db?: Prisma.TransactionClient) => {
+      const candidate = withInvoiceProfile(value, profile);
+      const { policy } = await loadGst(db, hostname);
+      for (const host of new Set(["localhost", hostname, requestHost]))
+        assertGstSeller(host === hostname ? policy : (await loadGst(db, host)).policy, candidate);
+      return { seller: candidate, policy };
+    };
+    const profileKey = invoiceProfileKey(value, requestHost);
+    const baseSettings = await readBaseStorefront(requestHost);
+    const previousProfileKey = invoiceProfileKey(baseSettings, requestHost);
+    const { seller, policy } = persistence?.db ? await persistence.db.$transaction(async tx => {
+      // GST activation, invoice identity and storefront settings serialize on the same merchant profile.
+      let profile: ProfileOverrides = {};
+      for (const key of [...new Set([previousProfileKey, profileKey])].sort()) {
+        const current = await lockInvoiceProfile(tx, key);
+        if (key === profileKey) profile = current;
+      }
+      if (invoiceProfileKey(await readBaseStorefront(requestHost, tx), requestHost) !== previousProfileKey)
+        throw new AppError(409, "STOREFRONT_DOMAIN_CHANGED", "Store domain settings changed. Reload and try again.");
+      const validated = await verifySeller(profile, tx);
+      for (const key of [...keys].sort()) await tx.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+      return validated;
+    }, { isolationLevel: "ReadCommitted" }) : await verifySeller(await readInvoicingProfile(value, requestHost));
+    if (!persistence?.db) {
+      if (persistence) await persistence.saveSettings([...keys].map(key => ({ key, value })));
+      else keys.forEach(key => developmentStorefronts.set(key, value));
+    }
     store.auditLogs.unshift({ id: crypto.randomUUID(), action: "storefront.settings.updated",
       resource: "Setting", resourceId: hostname, actorId: req.principal!.sub, createdAt: new Date().toISOString() });
-    return { ...value, ...(policy.enabled && { gstPricing: policy.pricing }), assetCleanupPending: false, assetRetentionPolicy: mediaRetentionPolicy };
+    return { ...value, legalName: seller.legalName, businessGstin: seller.businessGstin, businessAddress: seller.businessAddress, ...(policy.enabled && { gstPricing: policy.pricing }), assetCleanupPending: false, assetRetentionPolicy: mediaRetentionPolicy };
   };
   app.get("/api/v1/admin/media/storage", auth, (req, res, next) => {
     const permissions = req.principal!.permissions;
@@ -1955,6 +1987,54 @@ export async function createApp(overrides?: {
       return ok(res, await withBrandingWrite(() => saveStorefront(req.body as StorefrontConfig, req)), "Storefront configuration saved");
     },
   );
+  const invoicingPath = "/api/v1/admin/invoicing";
+  const updateInvoiceProfile = (req: express.Request, changes: ProfileOverrides) =>
+    withBrandingWrite(async () => {
+      const requestHost = requestHostname(req);
+      const baseSettings = await readBaseStorefront(requestHost);
+      const key = invoiceProfileKey(baseSettings, requestHost);
+      const validateSeller = async (settings: StorefrontConfig, profile: ProfileOverrides, db?: Prisma.TransactionClient) => {
+        const seller = withInvoiceProfile(settings, profile);
+        const hosts = new Set([requestHost, settings.primaryDomain || requestHost, "localhost"]);
+        for (const host of hosts) assertGstSeller((await loadGst(db, host)).policy, seller);
+        return invoiceProfileDto(seller);
+      };
+      if (persistence?.db) return persistence.db.$transaction(async tx => {
+        const previous = await lockInvoiceProfile(tx, key);
+        const settings = await readBaseStorefront(requestHost, tx);
+        if (invoiceProfileKey(settings, requestHost) !== key)
+          throw new AppError(409, "STOREFRONT_DOMAIN_CHANGED", "Store domain settings changed. Reload and try again.");
+        const profile = { ...previous, ...changes };
+        const result = await validateSeller(settings, profile, tx);
+        await tx.setting.update({ where: { key }, data: { value: profile } });
+        await tx.auditLog.create({ data: { userId: req.principal!.sub, action: "invoicing.profile_updated", resource: "Setting", resourceId: key, after: { changedFields: Object.keys(changes), hasLogo: Boolean(result.logoUrl) } } });
+        return result;
+      }, { isolationLevel: "ReadCommitted" });
+      const profile = { ...await readInvoicingProfile(baseSettings, requestHost), ...changes };
+      const result = await validateSeller(baseSettings, profile);
+      developmentInvoiceProfiles.set(key, profile);
+      return result;
+    });
+  app.get(invoicingPath, auth, authorize("settings:read"), async (req, res) =>
+    ok(res.set("Cache-Control", "private, no-store"), invoiceProfileDto(await readStorefront(requestHostname(req)))));
+  app.patch(invoicingPath, auth, authorize("settings:update"), validate(invoiceProfilePatch), async (req, res) =>
+    ok(res.set("Cache-Control", "private, no-store"), await updateInvoiceProfile(req, req.body), "Invoice details saved"));
+  app.post(`${invoicingPath}/logo`, auth, authorize("settings:update"), limiter(10, 60_000, accountRateLimitKey), mediaUploadReady, productImageUpload, async (req, res) => {
+    if (!req.file) throw new AppError(400, "IMAGE_REQUIRED", "Choose a logo image to upload.");
+    const logoUrl = await convertBrandingAsset(req.file.buffer, "invoice", mediaStorage);
+    return ok(res.set("Cache-Control", "private, no-store"), await updateInvoiceProfile(req, { logoUrl }), "Invoice logo saved", 201);
+  });
+  app.delete(`${invoicingPath}/logo`, auth, authorize("settings:update"), async (req, res) =>
+    ok(res.set("Cache-Control", "private, no-store"), await updateInvoiceProfile(req, { logoUrl: "" }), "Invoice logo removed"));
+  app.post(`${invoicingPath}/preview`, auth, authorize("settings:read"), limiter(20, 60_000, accountRateLimitKey), validate(invoiceProfilePatch), async (req, res) => {
+    const host = requestHostname(req);
+    const settings = await readStorefront(host);
+    const changes = req.body as InvoiceProfilePatch;
+    const seller = { ...settings, legalName: changes.legalName ?? settings.legalName, businessGstin: changes.businessGstin ?? settings.businessGstin,
+      businessAddress: changes.businessAddress ?? settings.businessAddress, invoiceEmail: changes.email ?? settings.invoiceEmail, invoicePhone: changes.phone ?? settings.invoicePhone };
+    const pdf = await generateInvoicePdf(sampleInvoice(seller, await loadGst(persistence?.db, host), readInvoiceLogo));
+    return res.set("Cache-Control", "private, no-store").attachment("sample-invoice.pdf").type("application/pdf").send(pdf);
+  });
   app.get("/api/v1/admin/gst", auth, authorize("settings:read"), async (req, res) => {
     const hostname = requestHostname(req);
     const current = await loadGst(persistence?.db, hostname);
@@ -1964,8 +2044,15 @@ export async function createApp(overrides?: {
     if (!persistence) throw new AppError(503, "DATABASE_REQUIRED", "GST requires the store database.");
     const hostname = requestHostname(req);
     const value = await withBrandingWrite(async () => {
-      const seller = await readStorefront(hostname);
-      return persistence.db.$transaction(tx => saveGst(tx, hostname, req.body, seller, req.principal!.sub));
+      const settings = await readBaseStorefront(hostname);
+      const key = invoiceProfileKey(settings, hostname);
+      return persistence.db.$transaction(async tx => {
+        const profile = await lockInvoiceProfile(tx, key);
+        const current = await readBaseStorefront(hostname, tx);
+        if (invoiceProfileKey(current, hostname) !== key)
+          throw new AppError(409, "STOREFRONT_DOMAIN_CHANGED", "Store domain settings changed. Reload and try again.");
+        return saveGst(tx, hostname, req.body, withInvoiceProfile(current, profile), req.principal!.sub);
+      }, { isolationLevel: "ReadCommitted" });
     });
     return ok(res, value, "GST settings saved");
   });
@@ -1978,7 +2065,7 @@ export async function createApp(overrides?: {
     if (!persistence) throw new AppError(503, "DATABASE_REQUIRED", "GST requires the store database.");
     return ok(res, await persistence.db.$transaction(tx => saveGstExemption(tx, req.body, req.principal!.sub)), "Customer GST rule saved");
   });
-  app.post("/api/v1/admin/storefront-config/assets/:kind", auth, authorize("settings:update"), mediaUploadReady, productImageUpload, async (req, res) => {
+  app.post("/api/v1/admin/storefront-config/assets/:kind", auth, authorize("settings:update"), limiter(12, 60_000, accountRateLimitKey), mediaUploadReady, productImageUpload, async (req, res) => {
     const kind = String(req.params.kind) as BrandingKind;
     if (!Object.hasOwn(brandingFields, kind)) throw new AppError(400, "BRANDING_KIND_INVALID", "Choose a header logo, footer logo or favicon");
     if (!req.file) throw new AppError(400, "IMAGE_REQUIRED", "Choose a logo image to upload");
@@ -2758,6 +2845,7 @@ export async function createApp(overrides?: {
     "/api/v1/admin/products/:id/media/upload",
     auth,
     authorize("products:update"),
+    limiter(12, 60_000, accountRateLimitKey),
     mediaUploadReady,
     productImageUpload,
     async (req, res) => {
@@ -4370,14 +4458,8 @@ export async function createApp(overrides?: {
     if (order.invoiceSnapshot?.redacted) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found.");
     const storefront = await readStorefront(requestHostname(req)),
       pdf = await generateInvoicePdf({
-        store: {
-          name: storefront.storeName,
-          legalName: storefront.legalName,
-          gstin: storefront.businessGstin,
-          address: storefront.businessAddress,
-          email: storefront.supportEmail,
-          phone: storefront.supportPhone,
-        },
+        store: invoiceSeller(storefront),
+        readLogo: readInvoiceLogo,
         order: {
           number: order.number,
           createdAt: order.createdAt,
@@ -4403,7 +4485,7 @@ export async function createApp(overrides?: {
     res.setHeader("cache-control", "private, no-store");
     return res.status(200).send(pdf);
   };
-  app.get("/api/v1/orders/:id/invoice", auth, async (req, res) => {
+  app.get("/api/v1/orders/:id/invoice", auth, limiter(20, 60_000, accountRateLimitKey), async (req, res) => {
     const order = persistence ? await persistence.refreshOrder(store, String(req.params.id)) : store.orders.get(String(req.params.id));
     if (!order || (order.userId !== req.principal!.sub && !req.principal!.permissions.includes("orders:read") && !req.principal!.permissions.includes("*")))
       throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
@@ -4428,14 +4510,15 @@ export async function createApp(overrides?: {
   app.get(`${creditListPath}/:refundId/pdf`, auth, limiter(20, 60_000, accountRateLimitKey), validate(gstCreditPdfParams, "params"), async (req, res) => {
     const staff = req.principal!.permissions.some(permission => permission === "*" || permission === "orders:read");
     const { note, snapshot } = await getGstCreditPdf(creditDb(), String(req.params.id), String(req.params.refundId), staff ? undefined : req.principal!.sub);
-    const pdf = await generateCreditNotePdf(note, snapshot);
+    const pdf = await generateCreditNotePdf(note, snapshot, readInvoiceLogo);
     await auditDocument(creditDb(), req.principal!.sub, "order", String(req.params.id), "gst_credit_note");
     return res.type("pdf").set("Cache-Control", "private, no-store").attachment(creditFilename(note.number)).send(pdf);
   });
   const orderMessagePath = "/api/v1/admin/orders/:id/email";
   app.post(orderMessagePath, auth, authorize("orders:read", "orders:notify"), limiter(8, 60_000, accountRateLimitKey), validate(orderMessageParams, "params"), validate(orderMessageRequest), async (req, res) => {
     if (!persistence) throw new AppError(503, "DATABASE_REQUIRED", "Order email requires the order database.");
-    const result = await queueAdminOrderMessage(persistence.db, String(req.params.id), req.body, req.principal!.sub, config.NODE_ENV !== "production");
+    const seller = req.body.kind === "INVOICE" ? invoiceSeller(await readStorefront(requestHostname(req))) : undefined;
+    const result = await queueAdminOrderMessage(persistence.db, String(req.params.id), req.body, req.principal!.sub, config.NODE_ENV !== "production", seller, readInvoiceLogo);
     return ok(res, result, result.status === "LOCAL_PREVIEW" ? "Local email preview saved" : "Email request recorded", result.replayed ? 200 : 201);
   });
   app.get(`${orderMessagePath}/:messageId`, auth, authorize("orders:read", "orders:notify"), limiter(20, 60_000, accountRateLimitKey), validate(orderMessagePreviewParams, "params"), async (req, res) => {
@@ -7031,7 +7114,7 @@ export async function createApp(overrides?: {
   );
   app.use(notFound);
   app.use(errorHandler);
-  return { app, store, config, persistence, readStorefront: readPublicStorefront, readContentPage, readCollections, readStoreTheme, localSettlementSync, processCatalogJobs, checkLocalHealth: operationsMonitor.check, runLocalRetention };
+  return { app, store, config, persistence, readStorefront: readPublicStorefront, readContentPage, readCollections, readStoreTheme, readHeroSlides, localSettlementSync, processCatalogJobs, checkLocalHealth: operationsMonitor.check, runLocalRetention };
 }
 
 // Default export for Vercel's Express entrypoint detection. The named factory

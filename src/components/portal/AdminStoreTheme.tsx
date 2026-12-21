@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { commerceApi } from "@/lib/commerce-api";
 import { useStorefrontConfig } from "@/lib/storefront-config";
 import { storeThemeDesign, themeAdminPath, themeChangeKey } from "@/lib/store-theme";
@@ -230,7 +231,8 @@ export function AdminStoreTheme({ canEdit, canPublish }: { canEdit: boolean; can
             <fieldset className="theme-editor-fieldset"><legend>Footer</legend><GroupList value={form.footer} onChange={footer => patch({ footer })} /></fieldset>
           </details>
           <details>
-            <summary>Homepage image slider</summary>
+            <summary>Theme hero content</summary>
+            <p>Use <Link to="/admin/$section" params={{ section: "settings" }} hash="homepage-hero-images">Homepage hero images</Link> to upload, reorder, or permanently delete dedicated slider images. Theme images are the fallback and may be shared with other sections.</p>
             <EditableList title="Slide" items={form.slides} onChange={slides => patch({ slides })} maximum={6} create={blankSlide} render={(item, replace) => <>
               <div className="theme-editor-grid">
                 <label>Image URL <input required list={mediaOptions} value={item.image} onChange={event => replace({ ...item, image: event.target.value })} /></label>

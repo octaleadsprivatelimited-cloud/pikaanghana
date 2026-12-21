@@ -175,9 +175,9 @@ export async function commerceApi<T>(path: string, init: RequestInit = {}) {
   return (body as ApiEnvelope<T>).data;
 }
 
-async function fetchCommerceDownload(path: string) {
+async function fetchCommerceDownload(path: string, init?: RequestInit) {
   if (storefrontPreview) throw new CommerceApiError(503, "STOREFRONT_PREVIEW", "Downloads are unavailable in this website preview.");
-  const response = await commerceFetch(path);
+  const response = await commerceFetch(path, init);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new CommerceApiError(
@@ -193,8 +193,8 @@ export async function commerceDownload(path: string) {
   return (await fetchCommerceDownload(path)).blob();
 }
 
-export async function saveCommerceDownload(path: string, fallbackFilename: string) {
-  const response = await fetchCommerceDownload(path);
+export async function saveCommerceDownload(path: string, fallbackFilename: string, init?: RequestInit) {
+  const response = await fetchCommerceDownload(path, init);
   const header = response.headers.get("content-disposition") || "";
   const filename = /filename="?([A-Za-z0-9_-]+\.pdf)"?(?:;|$)/i.exec(header)?.[1] || fallbackFilename;
   const href = URL.createObjectURL(await response.blob());

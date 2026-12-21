@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isManagedHeroMedia } from "./hero-slide-contract.js";
 import { returnReasonCode } from "./return-reasons.js";
 import { productPresentationSchema } from "./product-presentation.js";
 import { productAssetKinds, safeProductAsset } from "./product-presentation-contract.js";
@@ -59,7 +60,7 @@ export const productSchema = z.object({
     type: z.enum(productAssetKinds).default("IMAGE"),
     position: z.number().int().min(0).max(1000).default(0),
     variantId: z.string().uuid().optional(),
-  }).refine(item => safeProductAsset(item.url, item.type), { path: ["url"], message: "Use an HTTPS URL or a path on this store. 3D models must be same-origin OBJ files." })).max(30).optional(),
+  }).refine(item => !isManagedHeroMedia(item.url) && safeProductAsset(item.url, item.type), { path: ["url"], message: "Use a product media URL or path. 3D models must be same-origin OBJ files." })).max(30).optional(),
   variants: z.array(variant).min(1).max(200),
 });
 export const productMediaOrderSchema = z.object({

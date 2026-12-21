@@ -28,7 +28,7 @@ export type GstSnapshot = GstComponent & {
   supply: "INTERSTATE" | "INTRASTATE"; exemption?: { scope: "MERCHANDISE"; reference: string };
   lines: GstLine[]; taxableMinor: number; taxMinor: number; addedTaxMinor: number; includedTaxMinor: number;
   fees: Array<GstComponent & { name: "DELIVERY" | "COD"; taxableMinor: number; rate: number; taxMinor: number }>;
-  seller: { name: string; legalName: string; gstin: string; address: string; email: string; phone: string };
+  seller: { name: string; legalName: string; gstin: string; address: string; email: string; phone: string; logoUrl?: string };
   invoicePrefix: string; creditPrefix: string;
 };
 export type FiscalIdentity = { number: string; issuedAt: string };

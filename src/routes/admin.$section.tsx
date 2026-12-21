@@ -1,7 +1,7 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { AdminPortal } from "@/components/portal/AdminPortal";
 
-const sections = new Set(["overview", "products", "orders", "point-of-sale", "customers", "returns", "support", "inventory", "payments", "shipping", "marketing", "content", "analytics", "integrations", "settings"]);
+const sections = new Set(["overview", "products", "orders", "point-of-sale", "customers", "returns", "support", "inventory", "payments", "invoicing", "shipping", "marketing", "content", "analytics", "integrations", "settings"]);
 
 export const Route = createFileRoute("/admin/$section")({
   beforeLoad: ({ params }) => {

@@ -21,10 +21,9 @@ export function BrandingSettingsForm({ form, error, saving, onChange, onSave, on
     {error && <p className="settings-error" role="alert">{error}</p>}
     <fieldset className="branding-settings-fields" disabled={saving}>
       <div className="editor-layout"><div>
-        <section className="panel form-panel"><div className="panel-head"><div><h2>Brand identity</h2><p>Business details shown in the footer and customer documents</p></div></div>
-          <div className="form-row"><label>Store name<input value={form.storeName} onChange={e => text("storeName", e.target.value)} /></label><label>Legal business name<input value={form.legalName} onChange={e => text("legalName", e.target.value)} /><small>The footer copyright displays this in capital letters.</small></label></div>
-          <div className="form-row"><label>Business GSTIN (optional)<input value={form.businessGstin} maxLength={15} onChange={e => text("businessGstin", e.target.value.toUpperCase())} /></label></div>
-          <label>Business postal address<textarea value={form.businessAddress} onChange={e => text("businessAddress", e.target.value)} autoComplete="street-address" rows={3} /></label>
+        <section className="panel form-panel"><div className="panel-head"><div><h2>Brand identity</h2><p>Store name shown across the website</p></div></div>
+          <label>Store name<input value={form.storeName} onChange={e => text("storeName", e.target.value)} /></label>
+          <div className="branding-welcome-link"><div><b>Registered business details</b><p>Manage the legal firm name, address, and GSTIN in Invoicing.</p></div><Link to="/admin/$section" params={{ section: "invoicing" }}>Open Invoicing</Link></div>
         </section>
         <section className="panel form-panel"><div className="panel-head"><div><h2>Logos &amp; browser icon</h2><p>Upload a replacement to publish it immediately. Other unsaved fields stay in this form.</p></div></div>
           <MediaStorageStatus storage={storage} />

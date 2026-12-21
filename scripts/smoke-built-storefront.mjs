@@ -17,6 +17,8 @@ globalThis[settingsReaderKey] = async () => storefrontSettings;
 const themeReaderKey = Symbol.for('pikaanghana.publicStoreThemeReader');
 let theme = null;
 globalThis[themeReaderKey] = async () => theme;
+let heroSlides = [];
+globalThis[Symbol.for('pikaanghana.publicHeroSlidesReader')] = async () => ({ slides: heroSlides });
 const contentReaderKey = Symbol.for('pikaanghana.publicContentPageReader');
 globalThis[contentReaderKey] = async slug => slug === 'local-cms-fixture' ? {
   slug, title: 'Published story', seoTitle: 'A published fixture for search', seoDescription: 'Storefront content from the saved public version.',
@@ -39,7 +41,7 @@ try {
   const nonces = new Set();
   const pages = ['/', '/shop', '/cart', '/checkout', '/login', '/track', '/account', '/privacy', '/terms', '/shipping-returns', '/contact',
     '/pages/local-cms-fixture', '/pages/about', '/pages/faq',
-    ...['overview', 'products', 'orders', 'customers', 'returns', 'support', 'inventory', 'payments', 'shipping', 'marketing', 'content', 'analytics', 'integrations', 'settings'].map(section => `/admin/${section}`)];
+    ...['overview', 'products', 'orders', 'customers', 'returns', 'support', 'inventory', 'payments', 'invoicing', 'shipping', 'marketing', 'content', 'analytics', 'integrations', 'settings'].map(section => `/admin/${section}`)];
   for (const path of pages) {
     const response = await request(path);
     assert.equal(response.status, 200, `${path} must render without loopback API access`);
@@ -71,6 +73,18 @@ try {
   assert.ok(!home.body.includes('pikaanghana favourites') && !home.body.includes('Pure, aromatic and full of flavour.'), 'removed product headings must not remain in rendered markup');
   assert.ok(home.body.includes('story story-compact'), 'render the clothing brand story');
   assert.ok(home.body.includes('₹62 delivery') && home.body.includes('₹800'), 'SSR must use saved delivery prices before hydration');
+  const heroUrl = '/api/v1/storefront/hero-slides/042a87dd-9394-436a-829b-909095fa263b/image';
+  heroSlides = [
+    { id: '042a87dd-9394-436a-829b-909095fa263b', imageUrl: heroUrl, alt: 'Synthetic rose hero slide' },
+    { id: '50e848b5-532c-46f9-9be6-a1c9a09ed5f4', imageUrl: '/api/v1/storefront/hero-slides/50e848b5-532c-46f9-9be6-a1c9a09ed5f4/image', alt: 'Synthetic second hero slide' },
+  ];
+  const managedHero = await request('/');
+  assert.ok(managedHero.body.includes(`src="${heroUrl}"`) && managedHero.body.includes('alt="Synthetic rose hero slide"'));
+  assert.ok(managedHero.body.includes('Previous slide') && managedHero.body.includes('Next slide'));
+  heroSlides = [];
+  const removedHero = await request('/');
+  assert.ok(!removedHero.body.includes(heroUrl), 'fresh HTML should have no reference to the deleted slide');
+  assert.ok(removedHero.body.includes('pikaanghana-fashion-hero.png'), 'fall back to the original homepage hero');
   storefrontSettings = { ...storefrontSettings, deliveryCharge: 89, freeShippingThreshold: 799 };
   const updatedShop = await request('/shop');
   assert.ok(updatedShop.body.includes('₹89 delivery') && updatedShop.body.includes('₹799'), 'fresh SSR must read the replacement policy');

@@ -1086,6 +1086,16 @@ model Setting {
   updatedAt DateTime @updatedAt
 }
 
+model HeroSlide {
+  id       String @id @default(uuid()) @db.Char(36)
+  hostname String @db.VarChar(253)
+  position Int
+  alt      String @db.VarChar(150)
+  image    Bytes  @db.MediumBlob
+
+  @@unique([hostname, position])
+}
+
 model CampaignPlan {
   affiliatePolicy AffiliatePolicy?
   affiliateCommissions AffiliateCommission[]

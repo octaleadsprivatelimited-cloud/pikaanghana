@@ -13,6 +13,12 @@ export function baseSecurityHeaders(production: boolean): Record<string, string>
   };
 }
 
+export function storefrontRequestPath(target: string | undefined, origin: string): string | null {
+  if (!target?.startsWith("/") || target.startsWith("//") || target.includes("\\") || /[\s#]/.test(target)) return null;
+  try { return new URL(target, origin).pathname; }
+  catch { return null; }
+}
+
 export const createDocumentNonce = () => randomBytes(32).toString("base64url");
 export function documentSecurityHeaders(nonce: string, production: boolean): Record<string, string> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(nonce)) throw new Error("Invalid document nonce");

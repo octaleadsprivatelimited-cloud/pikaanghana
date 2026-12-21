@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
 import { notifyStoreCatalogChanged } from "@/lib/store-products";
@@ -42,9 +43,9 @@ export function AdminGstSettings({ editable, customerAccess, customerEdit }: { e
     finally { setPending(false); }
   }
 
-  return <section className="panel form-panel invoice-identity gst-settings">
-    <h2>India GST and invoice numbering</h2>
-    <p>Set the seller’s legal name, address and GSTIN in invoice details before enabling GST.</p>
+  return <section className="panel gst-settings">
+    <h2>India GST and numbering</h2>
+    <p>Save your legal firm name, registered address and GSTIN in <Link to="/admin/$section" params={{ section: "invoicing" }} search={{}}>Seller details</Link> before enabling GST.</p>
     {error && <p role="alert">{error} <button className="secondary" type="button" onClick={() => setReload(attempt => attempt + 1)}>Reload settings</button></p>}
     {record ? <form onSubmit={save}>
       <fieldset disabled={pending || !editable}>
@@ -61,8 +62,9 @@ export function AdminGstSettings({ editable, customerAccess, customerEdit }: { e
           {([["invoicePrefix", "Invoice prefix"], ["creditPrefix", "Credit note prefix"], ["orderPrefix", "Order prefix"]] as const).map(([key, label]) =>
             <label key={key}>{label}<input required pattern="[A-Z0-9]{1,3}" maxLength={3} value={record.policy[key]} onChange={event => patch({ [key]: event.target.value.toUpperCase() })} /></label>)}
         </div>
-        <h3>HSN tax categories</h3>
-        <p>The most specific HSN prefix takes priority. Products without a matching rule use their catalog rate.</p>
+        <details className="gst-hsn-rules">
+          <summary>HSN tax categories{record.policy.categoryRules.length > 0 ? ` (${record.policy.categoryRules.length})` : ""}</summary>
+          <p>The most specific HSN prefix takes priority. Products without a matching rule use their catalog rate.</p>
         {record.policy.categoryRules.map((rule, index) => {
           const updateRule = (change: Partial<typeof rule>) => patch({ categoryRules: record.policy.categoryRules.map((entry, at) => at === index ? { ...entry, ...change } : entry) });
           return <div className="form-grid" key={index}>
@@ -73,6 +75,7 @@ export function AdminGstSettings({ editable, customerAccess, customerEdit }: { e
           </div>;
         })}
         <button className="secondary" type="button" disabled={record.policy.categoryRules.length >= 40} onClick={() => patch({ categoryRules: [...record.policy.categoryRules, { hsn: "", label: "", rate: 0 }] })}>Add HSN rule</button>
+        </details>
       </fieldset>
       {editable && <button className="primary" type="submit" disabled={pending}>{pending ? "Saving…" : "Save GST settings"}</button>}
     </form> : !error && <p role="status">Loading GST settings…</p>}
@@ -114,8 +117,8 @@ function GstCustomerExemption({ editable }: { editable: boolean }) {
       { userId, enabled: false, reference: "", expiresOn: "" }));
   }
 
-  return <div>
-    <h3>Customer GST exemptions</h3>
+  return <details className="gst-customer-exemptions">
+    <summary>Customer GST exemptions</summary>
     <p>Record a verified exemption for a customer’s merchandise with an approval reference and expiration date.</p>
     <form onSubmit={search}>
       <label>Customer name or email<input required minLength={2} maxLength={200} value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -138,5 +141,5 @@ function GstCustomerExemption({ editable }: { editable: boolean }) {
       </fieldset>
       {editable && <button className="primary" type="submit" disabled={busy}>Save exemption</button>}
     </form>}
-  </div>;
+  </details>;
 }

@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 const requireApi = createRequire(new URL('./commerce-api/package.json', import.meta.url));
 import { prepareHostingerDatabase } from './commerce-api/dist/src/hostinger-startup.js';
-import { baseSecurityHeaders } from './commerce-api/dist/src/http-security.js';
+import { baseSecurityHeaders, storefrontRequestPath } from './commerce-api/dist/src/http-security.js';
 
 const origin = new URL(process.env.APP_URL || 'http://localhost:5190').origin;
 process.env.CORS_ORIGINS ||= origin;
@@ -22,7 +22,12 @@ const initialized = new Promise(resolve => { markReady = resolve; });
 const privatePath = /^\/(admin|account|cart|checkout|login|track|transaction|wholesale|vendor|api|webhooks)(\/|$)/;
 const server = createServer(async (req, res) => {
   for (const [name, value] of Object.entries(baseSecurityHeaders(process.env.NODE_ENV === 'production'))) res.setHeader(name, value);
-  const path = new URL(req.url || '/', origin).pathname;
+  const path = storefrontRequestPath(req.url, origin);
+  if (path === null) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('Invalid request target.');
+    return;
+  }
   if (!ready && path !== '/ready' && path !== '/health') {
     // New Hostinger workers can receive traffic during initialization. Hold the
     // first customer request briefly instead of showing a cold-start error page.
@@ -73,11 +78,12 @@ const [{ createApp }, { loadGst }, { storefrontProductDetailDto, storefrontProdu
   import('./.output/server/index.mjs'),
 ]);
 const serveStatic = requireApi('express').static(fileURLToPath(new URL('./.output/public/', import.meta.url)));
-const { app, config, store, persistence, readStorefront, readContentPage, readCollections, readStoreTheme } = await createApp();
+const { app, config, store, persistence, readStorefront, readContentPage, readCollections, readStoreTheme, readHeroSlides } = await createApp();
 globalThis[Symbol.for('pikaanghana.publicStorefrontReader')] = readStorefront;
 globalThis[Symbol.for('pikaanghana.publicContentPageReader')] = readContentPage;
 globalThis[Symbol.for('pikaanghana.publicCollectionsReader')] = readCollections;
 globalThis[Symbol.for('pikaanghana.publicStoreThemeReader')] = readStoreTheme;
+globalThis[Symbol.for('pikaanghana.publicHeroSlidesReader')] = () => readHeroSlides(new URL(origin).hostname);
 globalThis[Symbol.for('pikaanghana.publicCatalogReader')] = async () => {
   const products = persistence ? await persistence.readStorefrontProducts() : store.listProducts();
   const { policy } = await loadGst(persistence?.db, new URL(origin).hostname);
