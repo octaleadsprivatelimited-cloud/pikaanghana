@@ -21,6 +21,7 @@ import {
   RotateCcw,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   Trash2,
   Wallet,
 } from "lucide-react";
@@ -846,21 +847,35 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
 
 function Overview() {
   const shortcuts = [
-    { label: "Addresses", icon: MapPin },
-    { label: "Returns", icon: RotateCcw },
-    { label: "Support", icon: LifeBuoy },
+    { label: "My orders", icon: Package, description: "Track deliveries and view invoices" },
+    { label: "Wishlist", icon: Heart, description: "See your saved favourites" },
+    { label: "Returns", icon: RotateCcw, description: "Manage returns and exchanges" },
+    { label: "Support", icon: LifeBuoy, description: "Get help with your account or order" },
+    { label: "Addresses", icon: MapPin, description: "Manage your delivery addresses" },
   ];
   return (
-    <>
-      <CustomerOrdersPanel compact />
-      <section className="dashboard-section" aria-label="Quick links">
-        <h2>Quick links</h2>
-        <div className="dashboard-shortcuts">
-          {shortcuts.map(({ label, icon: Icon }) => (
-            <Link className="dashboard-shortcut" key={label} to="/account" search={{ tab: label }}>
-              <span className="dashboard-shortcut-icon"><Icon aria-hidden="true" /></span>
-              <span>{label}</span>
-              <ChevronRight className="dashboard-shortcut-arrow" aria-hidden="true" />
+    <div className="customer-dashboard">
+      <section className="customer-dashboard-welcome" aria-labelledby="customer-dashboard-welcome-title">
+        <div>
+          <span className="customer-dashboard-eyebrow">Your account</span>
+          <h2 id="customer-dashboard-welcome-title">Your shopping space</h2>
+          <p>Keep track of orders, saved styles and account details in one place.</p>
+          <Link to="/shop" className="customer-dashboard-shop-link">Explore the shop <ChevronRight aria-hidden="true" /></Link>
+        </div>
+        <span className="customer-dashboard-welcome-icon" aria-hidden="true"><ShoppingBag /></span>
+      </section>
+      <div className="customer-dashboard-orders"><CustomerOrdersPanel compact /></div>
+      <section className="customer-dashboard-actions" aria-labelledby="customer-dashboard-actions-title">
+        <div className="customer-dashboard-section-heading">
+          <h2 id="customer-dashboard-actions-title">Account shortcuts</h2>
+          <p>Jump straight to what you need.</p>
+        </div>
+        <div className="customer-dashboard-action-grid">
+          {shortcuts.map(({ label, icon: Icon, description }) => (
+            <Link className="customer-dashboard-action" key={label} to="/account" search={{ tab: label }}>
+              <span className="customer-dashboard-action-icon"><Icon aria-hidden="true" /></span>
+              <span><strong>{label}</strong><span>{description}</span></span>
+              <ChevronRight className="customer-dashboard-arrow" aria-hidden="true" />
             </Link>
           ))}
         </div>
@@ -870,7 +885,7 @@ function Overview() {
         <Link to="/wholesale" className="dashboard-text-link">Wholesale account</Link>
         <Link to="/vendor" className="dashboard-text-link">Supplier portal</Link>
       </div>}
-    </>
+    </div>
   );
 }
 

@@ -39,6 +39,7 @@ import homeProductsCss from "../home-products.css?url";
 import notFoundCss from "../not-found.css?url";
 import storeThemeCss from "../components/store/store-theme.css?url";
 import dashboardCss from "../components/portal/dashboard.css?url";
+import customerDashboardCss from "../components/portal/customer-dashboard.css?url";
 
 function NotFoundComponent() {
   const hasProvider = useHasStorefrontProvider();
@@ -123,6 +124,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       { rel: "stylesheet", href: notFoundCss },
       { rel: "stylesheet", href: storeThemeCss },
       { rel: "stylesheet", href: dashboardCss },
+      { rel: "stylesheet", href: customerDashboardCss },
       { rel: "icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "apple-touch-icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "manifest", href: import.meta.env.DEV || storefrontPreview ? "/site.webmanifest" : "/api/v1/storefront/manifest" },

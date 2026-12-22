@@ -1,0 +1,189 @@
+.customer-dashboard {
+  display: grid;
+  gap: clamp(22px, 3vw, 36px);
+  color: var(--p-ink, #291c21);
+  padding-bottom: 24px;
+}
+
+.customer-dashboard-welcome {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-height: 154px;
+  overflow: hidden;
+  padding: clamp(20px, 3.5vw, 36px);
+  padding-right: clamp(72px, 13vw, 140px);
+  border: 1px solid #dfcec4;
+  border-radius: 18px;
+  background: linear-gradient(115deg, #f9efe6, #efe0d6);
+}
+
+.customer-dashboard-eyebrow {
+  color: #622f2e;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.customer-dashboard-welcome h2 {
+  margin: 0;
+  font: 500 clamp(1.6rem, 3.4vw, 2.65rem)/1.12 Georgia, serif;
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+}
+
+.customer-dashboard-welcome > div {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.customer-dashboard-shop-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: #622f2e;
+  font-size: .875rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.customer-dashboard-shop-link svg { width: 16px; height: 16px; }
+
+.customer-dashboard-welcome p,
+.customer-dashboard-section-heading p {
+  margin: 0;
+  color: #675b5e;
+  font-size: .9rem;
+  line-height: 1.55;
+}
+
+.customer-dashboard-welcome-icon {
+  position: absolute;
+  top: 50%;
+  right: clamp(16px, 4vw, 48px);
+  display: grid;
+  place-items: center;
+  width: clamp(42px, 7vw, 84px);
+  aspect-ratio: 1;
+  transform: translateY(-50%);
+  border: 1px solid #d7bdb1;
+  border-radius: 50%;
+  background: #fff8f0a8;
+  color: #622f2e;
+}
+
+.customer-dashboard-welcome-icon svg {
+  width: 42%;
+  height: 42%;
+}
+
+.customer-dashboard-actions,
+.customer-dashboard-section-heading,
+.customer-dashboard-orders {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.customer-dashboard-section-heading h2 {
+  margin: 0;
+  font: 500 clamp(1.35rem, 2.2vw, 1.75rem)/1.2 Georgia, serif;
+  letter-spacing: -.03em;
+}
+
+.customer-dashboard-section-heading {
+  gap: 3px;
+}
+
+.customer-dashboard-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+
+.customer-dashboard-action {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 82px;
+  padding: 14px;
+  border: 1px solid #e2d9d2;
+  border-radius: 14px;
+  background: #fffdfa;
+  color: #291c21;
+  text-decoration: none;
+  transition: background-color .18s ease, border-color .18s ease, transform .18s ease;
+}
+
+.customer-dashboard-action:hover {
+  transform: translateY(-2px);
+  border-color: #ad8175;
+  background: #fcf3ec;
+}
+
+.customer-dashboard-action:focus-visible {
+  outline: 2px solid #622f2e;
+  outline-offset: 3px;
+}
+
+.customer-dashboard-action-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #f2e8e2;
+  color: #622f2e;
+}
+
+.customer-dashboard-action-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.customer-dashboard-action strong,
+.customer-dashboard-action span:not(.customer-dashboard-action-icon):not(.customer-dashboard-arrow) {
+  display: block;
+}
+
+.customer-dashboard-action strong {
+  font-size: .92rem;
+  line-height: 1.3;
+}
+
+.customer-dashboard-action span:not(.customer-dashboard-action-icon):not(.customer-dashboard-arrow) {
+  margin-top: 3px;
+  color: #675b5e;
+  font-size: .78rem;
+  line-height: 1.4;
+}
+
+.customer-dashboard-arrow {
+  width: 17px;
+  height: 17px;
+  color: #82534b;
+}
+
+@media (max-width: 600px) {
+  .customer-dashboard { gap: 22px; }
+  .customer-dashboard-welcome { min-height: 130px; border-radius: 14px; }
+  .customer-dashboard-action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .customer-dashboard-action { grid-template-columns: 1fr; align-content: start; gap: 8px; padding: 12px; }
+  .customer-dashboard-action-icon { width: 36px; height: 36px; border-radius: 10px; }
+  .customer-dashboard-action .customer-dashboard-arrow { display: none; }
+}
+
+@media (max-width: 340px) {
+  .customer-dashboard-action-grid { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .customer-dashboard-action { transition: none; }
+  .customer-dashboard-action:hover { transform: none; }
+}
