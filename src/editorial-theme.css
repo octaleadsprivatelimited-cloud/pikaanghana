@@ -120,16 +120,18 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 .store-shell .story.story-compact .principles b { color: var(--store-taupe); }
 .store-shell .story.story-compact .story-copy > p:not(.eyebrow) { color: #d4c8c1; }
 .store-shell .story.story-compact .principles strong { color: #f4f0e8; }
-.store-shell .newsletter { background: #bbaa9f52; padding-block: 90px; }
-.store-shell .newsletter h2 { margin: 18px 0 22px; }
-.store-shell .newsletter > p:not(.eyebrow) { color: #69575c; line-height: 1.8; }
-.store-shell .newsletter-signup { display: block; border: 0; text-align: left; }
-.newsletter-signup-row { display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--line); }
-.newsletter-signup-row input { min-width: 0; }
+.store-shell .newsletter { background: #bbaa9f36; padding-block: clamp(32px, 4vw, 56px); }
+.store-shell .newsletter h2 { margin: 0 0 20px; font-size: clamp(30px, 3.4vw, 48px); line-height: 1.1; }
+.store-shell .newsletter-signup { display: block; border: 0; margin: 0 auto; }
+.newsletter-signup-row { display: flex; align-items: center; gap: 10px; }
+.newsletter-signup-row input {
+  min-width: 0; height: 48px; padding: 0 16px; background: #fffaf4;
+  border: 1px solid #bbaa9f; border-radius: 14px; font-size: 16px;
+}
+.newsletter-signup-row input:focus-visible { outline: 2px solid var(--store-accent); outline-offset: 2px; }
 .newsletter-signup-row button { flex-shrink: 0; }
-.store-shell .newsletter-consent { display: flex; align-items: flex-start; gap: 10px; margin-top: 18px; font-size: 11px; line-height: 1.7; color: var(--ink); }
-.store-shell .newsletter-consent input { flex: 0 0 auto; width: 16px; height: 16px; min-height: 0; margin-top: 2px; padding: 0; accent-color: #622f2e; }
-.newsletter-consent a { text-decoration: underline; }
+.newsletter-signup #newsletter-notice { margin-top: 16px; font-size: 12px; line-height: 1.5; color: #625955; }
+.newsletter-signup a { text-decoration: underline; text-underline-offset: 3px; }
 .newsletter-feedback { margin-top: 16px; font-size: 12px; line-height: 1.6; }
 .newsletter-error { color: #622f2e; }
 .newsletter-signup button:disabled { opacity: .6; cursor: wait; }
@@ -145,7 +147,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 .newsletter-admin-note { margin: 0; padding: 20px; color: #69575c; font-size: 12px; line-height: 1.6; }
 @media (max-width: 640px) {
   .newsletter-signup-row { flex-direction: column; align-items: stretch; border: 0; }
-  .newsletter-signup-row input { width: 100%; }
+  .newsletter-signup-row input { width: 100%; flex: none; }
 }
 .store-shell footer { background: var(--paper); border-top: 1px solid var(--line); }
 .store-shell footer :is(p, a, .developer-attribution) { color: #75656a; }
@@ -203,7 +205,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
   .store-shell .section-head h2 { font-size: 35px; }
   .store-shell .product-grid { gap: 24px 10px; }
   .store-shell .product-info h3 { font-size: 16px; }
-  .store-shell .newsletter { padding-block: 64px; }
+
   .store-shell .category-grid { gap: 12px; }
 }
 @media (max-width: 640px) {

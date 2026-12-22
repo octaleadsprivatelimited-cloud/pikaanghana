@@ -390,12 +390,7 @@ export function EcommerceHome() {
           </div>
         </section>
         <section id="journal" className="section newsletter" data-reveal>
-          <p className="eyebrow">Notes from the wardrobe</p>
-          <h2>A little style in your inbox.</h2>
-          <p>
-            New collections, styling notes and news from pikaanghana.
-            Sent occasionally.
-          </p>
+          <h2>Notes from the wardrobe</h2>
           {storefrontPreview ? <p>Newsletter sign-ups open when the store launches.</p> : <NewsletterSignup />}
         </section>
         </>}
