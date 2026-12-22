@@ -278,10 +278,14 @@ export function ProductDetailPage() {
               </button>
             </div>
             <a
-              className="buy-now"
+              className="buy-now purchase-cta"
               href="/checkout"
               aria-disabled={adding || cart.pending || !storefrontPreview && (!selectedVariant || !isVariantAvailable(selectedVariant))}
               onClick={(event) => {
+                if (event.currentTarget.getAttribute("aria-disabled") === "true") {
+                  event.preventDefault();
+                  return;
+                }
                 if (storefrontPreview) return;
                 event.preventDefault();
                 void add().then(saved => { if (saved) void navigate({ to: "/checkout" }); });

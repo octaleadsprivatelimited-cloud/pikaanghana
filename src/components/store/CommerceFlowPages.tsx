@@ -1210,7 +1210,7 @@ export function CheckoutPage() {
                   <label>Billing PIN code<input autoComplete="billing postal-code" inputMode="numeric" required pattern="[1-9][0-9]{5}" maxLength={6} value={billingAddress.postalCode} onChange={event => setBillingAddress({ ...billingAddress, postalCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} /></label>
                 </div>
               </fieldset>}
-              <button className="continue" onClick={continueToDelivery} disabled={cartUpdating || quoteBusy || coupon.busy || !checkoutCount}>
+              <button className="continue purchase-cta" onClick={continueToDelivery} disabled={cartUpdating || quoteBusy || coupon.busy || !checkoutCount}>
                 {quoteBusy ? "Checking delivery…" : "Continue to delivery"} <ArrowRight />
               </button>
             </fieldset>
@@ -1244,7 +1244,7 @@ export function CheckoutPage() {
                   <strong>{rate.shipping ? money(rate.shipping) : "Free"}</strong>
                 </label>
               ))}
-              <button className="continue" onClick={continueToPayment} disabled={cartUpdating || quoteBusy || coupon.busy || !quote || !selectedService}>
+              <button className="continue purchase-cta" onClick={continueToPayment} disabled={cartUpdating || quoteBusy || coupon.busy || !quote || !selectedService}>
                 {quoteBusy ? "Updating total…" : "Continue to payment"} <ArrowRight />
               </button>
             </div>

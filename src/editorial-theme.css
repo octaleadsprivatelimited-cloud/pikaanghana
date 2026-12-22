@@ -162,8 +162,8 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 .store-shell .product-page-refined .buy-panel h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; color: var(--ink); }
 .store-shell .product-page-refined .detail-price span { background: #77764820; color: #565531; }
 .store-shell .product-page-refined .product-availability.available { color: #62613c; }
-.store-shell .product-page-refined :is(.buy-now, .save) { color: var(--store-primary); border-color: var(--store-primary); }
-.store-shell .product-page-refined :is(.buy-now:hover, .save[aria-pressed="true"], .option-picker button.active) { background: #622f2e0d; color: var(--store-accent); border-color: var(--store-accent); }
+.store-shell .product-page-refined .save { color: var(--store-primary); border-color: var(--store-primary); }
+.store-shell .product-page-refined :is(.save[aria-pressed="true"], .option-picker button.active) { background: #622f2e0d; color: var(--store-accent); border-color: var(--store-accent); }
 .store-shell .product-page-refined .product-thumbnails button[aria-pressed="true"] { border-color: var(--store-accent); box-shadow: 0 0 0 1px var(--store-accent); }
 .mobile-app-nav { background: #f4f0e8f7; border-color: #bbaa9f80; }
 .mobile-app-nav a { color: #75656a; }
@@ -389,7 +389,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
   white-space: nowrap;
 }
 
-button.purchase-cta:disabled {
+:is(a, button).purchase-cta:is(:disabled, [aria-disabled="true"]) {
   opacity: .58;
   cursor: not-allowed;
   box-shadow: none;
@@ -413,24 +413,25 @@ button.purchase-cta:disabled {
 }
 
 @media (hover: hover) {
-  :root :is(a, button).purchase-cta:hover:not(:disabled) {
+  :root :is(a, button).purchase-cta:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--purchase-gradient);
     box-shadow: inset 0 1px 0 #ffffff45, 0 4px 0 var(--store-primary), 0 10px 20px #1c071035;
   }
 }
 
-:root :is(a, button).purchase-cta:active:not(:disabled) {
+:root :is(a, button).purchase-cta:active:not(:disabled, [aria-disabled="true"]) {
   box-shadow: inset 0 2px 4px #0003, 0 1px 0 var(--store-primary);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   :is(a, button).purchase-cta { transition: transform .18s ease, box-shadow .18s ease; }
   @media (hover: hover) {
-    :is(a, button).purchase-cta:hover:not(:disabled) { transform: translateY(-1px); }
+    :is(a, button).purchase-cta:hover:not(:disabled, [aria-disabled="true"]) { transform: translateY(-1px); }
   }
-  :is(a, button).purchase-cta:active:not(:disabled) { transform: translateY(2px); }
+  :is(a, button).purchase-cta:active:not(:disabled, [aria-disabled="true"]) { transform: translateY(2px); }
 }
 
+a.buy-now.purchase-cta,
 .order-summary > a.purchase-cta,
 .checkout-form button.purchase-cta,
 .home-bag a.purchase-cta { width: 100%; }

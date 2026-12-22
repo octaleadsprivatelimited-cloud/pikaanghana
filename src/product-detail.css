@@ -54,8 +54,7 @@
 .product-page-refined .add-bag:hover:not(:disabled) { background: #285b3c; }
 .product-page-refined .save { display: grid; place-items: center; border-radius: 6px; min-height: 50px; }
 .product-page-refined .save[aria-pressed="true"] { color: #9e5136; background: #a851320c; }
-.product-page-refined .buy-now { margin-top: 10px; background: transparent; border: 1px solid #4b263d; color: #4b263d; }
-.product-page-refined .buy-now:hover { background: #4b263d08; }
+.product-page-refined .buy-now { margin-top: 14px; }
 .product-page-refined .add-bag:disabled, .product-page-refined .buy-now[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .product-page-refined button:focus-visible, .product-page-refined a:focus-visible, .product-page-refined summary:focus-visible { outline: 2px solid #4b263d; outline-offset: 3px; }
 .product-page-refined .delivery-box { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 24px; padding: 18px; border: 1px solid var(--line); border-radius: 8px; }
