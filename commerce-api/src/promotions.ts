@@ -13,7 +13,22 @@ export const promotionConfigSchema=z.object({
   welcomePopupEnabled:z.boolean().default(true),
   announcementBars:z.array(campaignBase.and(z.object({message:z.string().trim().min(2).max(180),buttonLabel:z.string().trim().max(40),buttonUrl:linkSchema,backgroundColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/)}))).max(8),
   banners:z.array(campaignBase.and(z.object({eyebrow:z.string().trim().max(60),headline:z.string().trim().min(2).max(120),body:z.string().trim().max(240),buttonLabel:z.string().trim().min(1).max(40),buttonUrl:linkSchema,imageUrl:z.union([z.string().url().max(1000),z.literal("")]),placement:z.enum(["HOME_HERO","HOME_INLINE","SHOP_TOP"]),backgroundColor:z.string().regex(/^#[0-9a-fA-F]{6}$/)}))).max(12),
-  popups:z.array(campaignBase.and(z.object({headline:z.string().trim().min(2).max(100),body:z.string().trim().max(240),couponCode:z.string().trim().toUpperCase().max(40),buttonLabel:z.string().trim().min(1).max(40),buttonUrl:linkSchema,delaySeconds:z.number().int().min(0).max(120),frequency:z.enum(["ONCE","DAILY","EVERY_VISIT"])}))).max(8),
+  popups: z.array(campaignBase.and(z.object({
+    headline: z.string().trim().min(2).max(100),
+    body: z.string().trim().max(240),
+    couponCode: z.string().trim().toUpperCase().max(40),
+    buttonLabel: z.string().trim().min(1).max(40),
+    buttonUrl: linkSchema,
+    openInNewTab: z.boolean().default(false),
+    position: z.enum(["CENTER", "TOP_LEFT", "TOP_RIGHT", "BOTTOM_LEFT", "BOTTOM_RIGHT"]).default("CENTER"),
+    pages: z.array(z.enum(["ALL", "HOME", "SHOP", "PRODUCT", "CART", "SALE", "LANDING"]))
+      .min(1).max(6)
+      .refine(pages => new Set(pages).size === pages.length && (!pages.includes("ALL") || pages.length === 1),
+        "Select all pages or a unique list of specific pages.")
+      .default(["ALL"]),
+    delaySeconds: z.number().int().min(0).max(120),
+    frequency: z.enum(["ONCE", "DAILY", "EVERY_VISIT"]),
+  }))).max(8),
 });
 export type PromotionConfig=z.infer<typeof promotionConfigSchema>;
 export const defaultPromotionConfig:PromotionConfig={welcomePopupEnabled:true,announcementBars:[],banners:[{id:"5d2fb2ae-609d-43d7-b744-b19fd207db56",name:"The collection preview",enabled:true,startsAt:"",endsAt:"",audience:"ALL",eyebrow:"The everyday edit",headline:"Meet your everyday favourites.",body:"Discover kurtas, sarees, dresses and co-ords. Preview styles and illustrative prices.",buttonLabel:"Shop the offer",buttonUrl:"/shop",imageUrl:"",placement:"HOME_HERO",backgroundColor:"#e8d7aa"}],popups:[]};

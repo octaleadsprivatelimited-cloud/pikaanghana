@@ -17,6 +17,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
   constructor(private credentials: { keyId: string; keySecret: string }, private request: FetchLike = fetch) {
     if (!credentials.keyId || !credentials.keySecret) throw new AppError(503, "PAYMENT_NOT_CONFIGURED", "Razorpay credentials are incomplete");
   }
+  resumeOrder(externalId: string) {
+    return { externalId, clientToken: this.credentials.keyId };
+  }
   private get authorization() { return `Basic ${Buffer.from(`${this.credentials.keyId}:${this.credentials.keySecret}`).toString("base64")}`; }
   private async call(url:string,init:RequestInit={}){try{return await this.request(url,{...init,signal:init.signal||AbortSignal.timeout(10_000)})}catch(error){const timeout=error instanceof DOMException&&error.name==="TimeoutError",classification=classifyTransportFailure(timeout?"TIMEOUT":"NETWORK");throw new AppError(503,"PAYMENT_PROVIDER_ERROR",classification.customerMessage,classification)}}
   async createOrder(input: { orderId: string; amount: Money; idempotencyKey: string }) {

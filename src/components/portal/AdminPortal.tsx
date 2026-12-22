@@ -10,6 +10,7 @@ import {
   CreditCard,
   Download,
   FileText,
+  PanelsTopLeft,
   ReceiptText,
   Globe2,
   LayoutDashboard,
@@ -124,6 +125,7 @@ const navDefinitions: Array<[string, React.ReactNode, string[]]> = [
   ["Shipping", <Truck />, ["orders:read"]],
   ["Marketing", <Zap />, ["marketing:update"]],
   ["Content", <FileText />, ["content:read"]],
+  ["Landing pages", <PanelsTopLeft />, ["content:read"]],
   ["Analytics", <BarChart3 />, ["analytics:read"]],
   ["Integrations", <Code2 />, ["settings:read", "settings:update"]],
   ["Settings", <Settings />, ["settings:read", "settings:update"]],
@@ -286,6 +288,14 @@ function WhiteLabelSettings() {
       </section>
       <section className="panel form-panel" id="payment-rules">
         <div className="panel-head"><div><h2>Payments &amp; online offers</h2><p>Choose payment methods and optionally reward customers who pay online</p></div></div>
+        <label>Online gateway for new orders
+          <select value={form.onlineGateway} onChange={event => updateForm({ onlineGateway: event.target.value as StorefrontConfig["onlineGateway"] })}>
+            <option value="cashfree">Cashfree</option>
+            <option value="razorpay">Razorpay</option>
+            <option value="off">Online payments off</option>
+          </select>
+        </label>
+        <p className="delivery-rules-help">Enable the gateway in Integrations before switching. If it isn’t configured, online payment will be unavailable. Keep previous gateways connected for pending orders and refunds.</p>
         <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.codEnabled} onChange={event => updateForm({ codEnabled: event.target.checked })} /><span><b>Enable cash on delivery</b><small>Switch off to accept online payments only. If no live online provider is configured, checkout stays closed.</small></span></label>
         <div className="form-row"><label>Cash-on-delivery fee (₹)<input type="number" min="0" max="100000" step="0.01" value={form.codFee} onChange={event => updateForm({ codFee: Number(event.target.value) })} /></label>
           <label className="website-setting-switch"><input type="checkbox" role="switch" checked={form.requireCodConfirmation} onChange={event => updateForm({ requireCodConfirmation: event.target.checked })} /><span><b>Verify COD before fulfilment</b><small>Store staff record confirmation in Payments.</small></span></label>
@@ -466,7 +476,7 @@ export function AdminPortal() {
         onLogout={() => void signOut()}
         signingOut={signingOut}
       >
-        {["Products", "Marketing", "Content", "Inventory", "Settings"].includes(active) && <AdminCommerceWorkflowApprovals editPolicy={active === "Settings" && session.permissions.includes("*")} />}
+        {["Products", "Marketing", "Content", "Landing pages", "Inventory", "Settings"].includes(active) && <AdminCommerceWorkflowApprovals editPolicy={active === "Settings" && session.permissions.includes("*")} />}
         {active === "Settings" && can("settings:read") && <AdminMerchantNotifications editable={can("settings:update")} />}
         {active === "Settings" && can("settings:read") && can("audit:read") && <><AdminLocalOperations /><AdminWebhookEvidence /></>}
         {active === "Products" ? (
@@ -501,8 +511,8 @@ export function AdminPortal() {
           <>{can("settings:read") && <AdminHeroSlides editable={can("settings:update")} />}<WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
         ) : active === "Marketing" ? (
           <>{can("marketing:update") && <><AdminAutomaticOffers /><AdminMembershipPlans canRunBilling={can("payments:review")} /></>}{can("marketing:update") && can("payments:read") && <><AdminRewardsPanel /><AdminAffiliatePayouts canPay={can("settlements:update")} /></>}<MarketingWorkspace /></>
-        ) : active === "Content" ? (
-          <AdminContentWorkspace canEdit={can("content:update")} canPublish={can("content:publish")} />
+        ) : active === "Content" || active === "Landing pages" ? (
+          <AdminContentWorkspace key={active} landingOnly={active === "Landing pages"} canEdit={can("content:update")} canPublish={can("content:publish")} />
         ) : active === "Payments" ? (
           <>
             {can("orders:refund", "payments:read") && <AdminIssueGiftCard />}

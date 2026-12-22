@@ -1,3 +1,4 @@
+import { matchesColour } from "./media-colours.js";
 import { publicCatalogGst } from "./gst.js";
 import type { GstPolicy } from "./gst-contract.js";
 import { AppError } from "./errors.js";
@@ -163,7 +164,7 @@ export function storefrontProductDto(product: StoredProduct, policy?: GstPolicy)
     seoTitle: detail.seoTitle,
     seoDescription: detail.seoDescription,
     presentation: detail.presentation && { ...detail.presentation, relationships: undefined },
-    media: detail.media.filter(item => safeProductAsset(item.url, item.type) && (!item.variantId || activeVariantIds.has(item.variantId))),
+    media: detail.media.filter(item => safeProductAsset(item.url, item.type) && (!item.colour || detail.variants.some(v => v.active && matchesColour(v, item.colour!))) && (!item.variantId || activeVariantIds.has(item.variantId))),
     variants: detail.variants
       .filter((variant) => variant.active)
       .map((variant) => ({

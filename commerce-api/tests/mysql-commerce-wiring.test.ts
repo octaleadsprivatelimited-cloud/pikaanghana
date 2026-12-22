@@ -51,7 +51,6 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
     ownerId = crypto.randomUUID(); otherId = crypto.randomUUID(); adminId = crypto.randomUUID(); productId = crypto.randomUUID(); variantId = crypto.randomUUID();
     host = `wiring-${ownerId}.example.test`; email = `buyer-${ownerId}@example.com`;
     config.CORS_ORIGINS = `https://${host},http://localhost:5190`;
-    config.LOCAL_PASSWORD_AUTH = "true";
     const adminEmail = fixtureAuth.email;
     await persistence.db.user.createMany({ data: [{ id: ownerId, email, name: "DB wiring buyer" }, { id: otherId, email: `other-${otherId}@example.com`, name: "Other DB buyer" }, { id: adminId, email: adminEmail, name: "DB wiring admin", role: "ADMIN" }] });
     const permission = await persistence.db.permission.upsert({ where: { key: "*" }, update: {}, create: { key: "*" } });

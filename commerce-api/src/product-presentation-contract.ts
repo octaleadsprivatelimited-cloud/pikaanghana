@@ -9,6 +9,7 @@ export const productMetafieldKinds = ["text", "number", "boolean", "url"] as con
 type ProductMetafieldKind = typeof productMetafieldKinds[number];
 export type ProductMetafield = { key: string; label: string; type: ProductMetafieldKind; value: string };
 export type ProductPresentation = {
+  colourSwatches?: Record<string, string>;
   descriptionFormat?: "plain" | "formatted";
   typeLabel?: string;
   tags?: string[];

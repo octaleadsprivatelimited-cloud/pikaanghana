@@ -579,11 +579,10 @@ function customerAuthError(error: unknown, fallback: string) {
   }
 }
 
-function GoogleCredentialButton({ disabled, onCredential, onBusyChange, label = "Verify with Google" }: {
+function GoogleCredentialButton({ disabled, onCredential, onBusyChange }: {
   disabled: boolean;
   onCredential: (credential: string) => Promise<void>;
   onBusyChange?: (busy: boolean) => void;
-  label?: string;
 }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -608,7 +607,7 @@ function GoogleCredentialButton({ disabled, onCredential, onBusyChange, label = 
     finally { running.current = false; setBusy(false); onBusyChange?.(false); }
   };
   return <div className="account-google-control" aria-busy={busy}>
-    <button type="button" disabled={disabled || busy || !ready} onClick={() => void verify()}>{busy ? "Verifying Google account…" : label}</button>
+    <button type="button" disabled={disabled || busy || !ready} onClick={() => void verify()}>{busy ? "Verifying Google account…" : "Verify with Google"}</button>
     {!ready && !message && <p role="status">Preparing Google verification…</p>}
     {message && <p className="account-auth-error" role="alert">{message}</p>}
     {!ready && message && <button type="button" onClick={() => setAttempt(current => current + 1)}>Retry Google verification</button>}

@@ -26,11 +26,11 @@ export function documentSecurityHeaders(nonce: string, production: boolean): Rec
   const authOrigin = /^[a-z0-9.-]+\.[a-z]+$/i.test(domain || "") ? `https://${domain}` : "";
   const scripts = ["'self'", `'nonce-${nonce}'`, "https://apis.google.com", "https://www.gstatic.com",
     "https://www.googletagmanager.com", "https://www.google-analytics.com", "https://www.clarity.ms",
-    "https://scripts.clarity.ms", "https://connect.facebook.net", "https://sdk.cashfree.com"];
+    "https://scripts.clarity.ms", "https://connect.facebook.net", "https://sdk.cashfree.com", "https://checkout.razorpay.com"];
   const connect = ["'self'", authOrigin, "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com",
     "https://firebaseinstallations.googleapis.com", "https://www.googleapis.com", "https://accounts.google.com",
     "https://www.google-analytics.com", "https://*.google-analytics.com", "https://www.googletagmanager.com",
-    "https://*.clarity.ms", "https://www.facebook.com", "https://graph.facebook.com", "https://api.cashfree.com",
+    "https://*.clarity.ms", "https://www.facebook.com", "https://graph.facebook.com", "https://api.razorpay.com", "https://checkout.razorpay.com", "https://api.cashfree.com",
     "https://sandbox.cashfree.com", "https://sdk.cashfree.com", "https://payments.cashfree.com", "https://payments-test.cashfree.com"];
   const images = ["'self'", "https:", "data:", "blob:"];
   const media = ["'self'", "https:", "blob:"];
@@ -52,7 +52,7 @@ export function documentSecurityHeaders(nonce: string, production: boolean): Rec
     "font-src 'self' data: https://fonts.gstatic.com", `img-src ${images.join(" ")}`,
     `media-src ${media.join(" ")}`,
     `connect-src ${connect.filter(Boolean).join(" ")}`,
-    `frame-src 'self' ${authOrigin}${mobileOtpEnabled ? " https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/" : ""} https://accounts.google.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com`,
+    `frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://www.youtube-nocookie.com ${authOrigin}${mobileOtpEnabled ? " https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/" : ""} https://accounts.google.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com`,
     "worker-src 'self' blob:", ...(production ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
   return { ...baseSecurityHeaders(production), "Content-Security-Policy": policy };

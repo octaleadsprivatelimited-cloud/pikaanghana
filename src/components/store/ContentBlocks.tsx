@@ -1,8 +1,23 @@
-import type { ContentBlock } from "../../../commerce-api/src/content-layout-contract";
+import { videoPath, youtubeId, type ContentBlock } from "../../../commerce-api/src/content-layout-contract";
 
 export function ContentBlocks({ blocks, preview = false }: { blocks: ContentBlock[]; preview?: boolean }) {
   return <div className="store-content-blocks">
     {blocks.map(block => {
+      if (block.kind === "VIDEO" || block.kind === "YOUTUBE") {
+        const id = block.kind === "YOUTUBE" && youtubeId(block.video ?? "");
+        const autoplay = !preview && Boolean(block.autoplay);
+        const muted = block.muted ?? true;
+        if (!id && (block.kind !== "VIDEO" || !videoPath.test(block.video ?? ""))) return null;
+        return <figure key={block.id}>
+          {id ? <iframe loading="lazy" title={block.heading || "YouTube video"}
+            style={{width:"100%", aspectRatio:"16 / 9", border:0, display:"block"}}
+            src={`https://www.youtube-nocookie.com/embed/${id}?autoplay=${Number(autoplay)}&mute=${Number(muted)}&playsinline=1&controls=1`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+            : <video controls playsInline muted={muted} autoPlay={autoplay} preload="metadata" src={block.video}
+              aria-label={block.heading || "Video"} style={{width:"100%", maxHeight:"80vh", display:"block"}} />}
+          {block.heading && <figcaption>{block.heading}</figcaption>}
+        </figure>;
+      }
       if (block.kind === "IMAGE") return block.image && <figure key={block.id}>
         <img src={block.image} alt={block.alt} loading="lazy" decoding="async" />
         {(block.heading || block.text) && <figcaption>{block.heading || block.text}</figcaption>}

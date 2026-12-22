@@ -1,3 +1,5 @@
+import { ProductColours } from "./ProductColours";
+import { isColourOption } from "@/lib/colour-swatches";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -81,8 +83,10 @@ type ProductMedia = {
   type: ProductAssetKind;
   position: number;
   variantId?: string | null;
+  colour?: string | null;
 };
-type LinkedProductImage = { localKey: string; url: string; alt: string; type: ProductAssetKind };
+type QueuedImage = { file: File; colour?: string; key: string };
+type LinkedProductImage = { colour?: string; localKey: string; url: string; alt: string; type: ProductAssetKind };
 type ProductVariant = {
   id?: string;
   sku: string;
@@ -396,7 +400,7 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [specifications, setSpecifications] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<QueuedImage[]>([]);
   const [linkedImages, setLinkedImages] = useState<LinkedProductImage[]>([]);
   const [uploadMessage, setUploadMessage] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -458,6 +462,62 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
     applyOptions(productTypeTemplates[nextType].options.map((option) => ({ ...option, values: [...option.values] })), nextType);
   };
 
+  const colourOption = draft.options.find(option => isColourOption(option.name));
+  const colours = colourOption?.values ?? [];
+  const setSwatch = (name: string, hex: string) => {
+    const entries = Object.entries(draft.presentation?.colourSwatches ?? {}).filter(([key]) => key.toLowerCase() !== name.toLowerCase());
+    updatePresentation({ colourSwatches: { ...Object.fromEntries(entries), [name]: hex } });
+  };
+  const changeColours = (values: string[]) => {
+    const name = colourOption?.name ?? "Colour";
+    const options = colourOption
+      ? draft.options.flatMap(option => option === colourOption ? (values.length ? [{ name, values }] : []) : [option])
+      : [...draft.options, { name, values }];
+    // Adding the first shade or removing the last is a one-to-one change.
+    // Preserve the existing SKU, media references, inventory and price.
+    if (!colourOption || !values.length) {
+      setDraft(current => ({ ...current, options, variants: current.variants.map(variant => {
+        if (!variant.active) return variant;
+        const attributes = { ...variant.attributes };
+        if (values.length) attributes[name] = values[0];
+        else delete attributes[name];
+        return { ...variant, attributes, title: Object.values(attributes).join(" / ") || "Default" };
+      }) }));
+    } else {
+      // Keep sparse size ranges and inactive combinations intact.
+      setDraft(current => {
+        const added = values.find(value => !colours.includes(value));
+        if (!added) {
+          const variants = current.variants.flatMap(variant => {
+            if (!variant.active || values.includes(variant.attributes[name])) return [variant];
+            return variant.id ? [{ ...variant, active: false }] : [];
+          });
+          return { ...current, options, variants };
+        }
+        const variants = [...current.variants];
+        const combinations = new Set<string>();
+        for (const source of current.variants) {
+          if (!source.active) continue;
+          const attributes = { ...source.attributes, [name]: added };
+          const key = optionKey(attributes, options);
+          if (combinations.has(key)) continue;
+          combinations.add(key);
+          const previous = variants.findIndex(item => optionKey(item.attributes, options) === key);
+          if (previous >= 0) {
+            variants[previous] = { ...variants[previous], active: true };
+          } else {
+            variants.push({
+              localKey: crypto.randomUUID(), sku: makeSku(type, variants.length),
+              title: Object.values(attributes).join(" / "), attributes, active: true,
+              price: source.price, mrp: source.mrp, weightGrams: source.weightGrams,
+              inventory: { ...defaultInventory }, originalOnHand: 0,
+            });
+          }
+        }
+        return { ...current, options, variants };
+      });
+    }
+  };
   const addOption = () => applyOptions([...draft.options, { name: `Option ${draft.options.length + 1}`, values: ["Value 1"] }], "custom");
   const changeOption = (index: number, patch: Partial<VariantOption>) => {
     const next = draft.options.map((option, optionIndex) => optionIndex === index ? { ...option, ...patch } : option);
@@ -470,6 +530,7 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
     if (draft.description.trim().length < 10) return "Add a product description of at least 10 characters.";
     if (draft.category.trim().length < 2) return "Choose or enter an item category.";
     const active = draft.variants.filter((variant) => variant.active);
+    if (draft.variants.length > 200) return "Keep up to 200 variants including inactive entries.";
     if (!active.length) return "At least one active variant is required.";
     if (new Set(active.map((variant) => variant.sku.trim().toLowerCase())).size !== active.length) return "Every active variant needs a unique SKU.";
     if (active.some((variant) => variant.sku.trim().length < 3)) return "Every active variant needs a SKU of at least 3 characters.";
@@ -488,13 +549,17 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
     brand: current.brand?.trim() || undefined, status: current.status, taxRate: Number(current.taxRate), hsnCode: current.hsnCode?.trim() || undefined,
     specifications: Object.fromEntries(specifications.split("\n").map((line) => line.split(":")) .map(([key, ...value]) => [key?.trim(), value.join(":").trim()]).filter(([key, value]) => key && value)),
     seoTitle: current.seoTitle?.trim() || undefined, seoDescription: current.seoDescription?.trim() || undefined,
-    presentation: current.presentation ? { ...current.presentation, tags: current.presentation.tags?.map(tag => tag.trim()).filter(Boolean) } : undefined,
+    presentation: current.presentation ? { ...current.presentation,
+      colourSwatches: Object.fromEntries(Object.entries(current.presentation.colourSwatches ?? {}).filter(([label]) =>
+        current.variants.some(variant => variant.active && Object.entries(variant.attributes).some(([name, value]) =>
+          isColourOption(name) && value.toLowerCase() === label.toLowerCase())))),
+      tags: current.presentation.tags?.map(tag => tag.trim()).filter(Boolean) } : undefined,
     storefrontEnabled: current.storefrontEnabled,
     publishAt: current.publishAt,
     expectedUpdatedAt: current.updatedAt,
     media: [
-      ...current.media.map((media, position) => ({ ...media, position, variantId: media.variantId || undefined })),
-      ...linkedImages.map((image, index) => ({ url: image.url, alt: image.alt, type: image.type, position: current.media.length + index })),
+      ...current.media.map((media, position) => ({ ...media, position, colour: media.colour || undefined, variantId: media.variantId || undefined })),
+      ...linkedImages.map((image, index) => ({ url: image.url, alt: image.alt, type: image.type, colour: image.colour, position: current.media.length + index })),
     ],
     variants: current.variants.map((variant) => ({
       ...(variant.id ? { id: variant.id } : {}), sku: variant.sku.trim(), title: variant.title.trim(), price: Number(variant.price), mrp: Number(variant.mrp), active: variant.active,
@@ -506,6 +571,10 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
   const save = async () => {
     if (saveInFlight.current) return;
     if (validationError) { setError(validationError); return; }
+    if ([...draft.media, ...files, ...linkedImages].some(item => item.colour && !activeColours(draft).includes(item.colour))) {
+      setError("A photo belongs to a removed colour. Reassign or remove it in Media before saving.");
+      return;
+    }
     if (draft.media.length + files.length + linkedImages.length > 30) { setError("A product can have up to 30 images. Remove an image before saving."); return; }
     saveInFlight.current = true;
     setSaving(true); setError(""); setUploadMessage("");
@@ -560,16 +629,18 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
       const uploadErrors: string[] = [];
       if (queuedFiles.length && !storage.uploadsEnabled) uploadErrors.push("Uploads are unavailable. Queued files were kept; check the image storage settings and try again.");
       else for (let index = 0; index < queuedFiles.length; index++) {
-        const file = queuedFiles[index]!;
+        const queued = queuedFiles[index]!;
+        const { file, colour } = queued;
         setUploadMessage(`Converting and uploading image ${index + 1} of ${queuedFiles.length}…`);
-        const body = new FormData(); body.append("image", file); body.append("alt", `${snapshot.name} product image`); body.append("position", String(acknowledged.media.length));
+        const body = new FormData(); body.append("image", file); body.append("alt", [snapshot.name, colour, "product image"].filter(Boolean).join(" ").slice(0, 200)); body.append("position", String(acknowledged.media.length));
+        if (colour) body.append("colour", colour);
         try {
           const uploaded = await commerceApi<{ media: ProductMedia }>(`/api/v1/admin/products/${saved.id}/media/upload`, { method: "POST", body });
           acknowledged = { ...acknowledged, media: [...acknowledged.media.filter(media => media.id !== uploaded.media.id), uploaded.media].sort((left, right) => left.position - right.position) };
           setDraft(acknowledged);
           setFiles(current => {
             const remaining = [...current];
-            const position = remaining.indexOf(file);
+            const position = remaining.indexOf(queued);
             if (position >= 0) remaining.splice(position, 1);
             return remaining;
           });
@@ -646,7 +717,7 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
       await commerceApi(`/api/v1/admin/products/${draft.id}/media/order`, { method: "PUT", body: JSON.stringify({ mediaIds: next.map((media) => media.id) }) });
       notifyStoreCatalogChanged();
       const saved = await commerceApi<ProductDetail>(`/api/v1/admin/products/${draft.id}`);
-      setDraft(current => ({ ...current, media: saved.media, updatedAt: saved.updatedAt })); toast.success("Media order updated");
+      setDraft(current => ({ ...current, media: next.map((item, position) => ({ ...item, position })), updatedAt: saved.updatedAt })); toast.success("Media order updated");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Image order could not be updated"); }
     finally { setSaving(false); }
   };
@@ -654,7 +725,7 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
   const updateMedia = async (media: ProductMedia) => {
     if (!draft.id) return;
     setSaving(true); setError("");
-    try { await commerceApi(`/api/v1/admin/products/${draft.id}/media/${media.id}`, { method: "PATCH", body: JSON.stringify({ alt: media.alt, variantId: media.variantId || null }) }); const saved = await commerceApi<ProductDetail>(`/api/v1/admin/products/${draft.id}`); setDraft(current => ({ ...current, updatedAt: saved.updatedAt })); notifyStoreCatalogChanged(); toast.success("Media details updated"); }
+    try { await commerceApi(`/api/v1/admin/products/${draft.id}/media/${media.id}`, { method: "PATCH", body: JSON.stringify({ alt: media.alt, colour: media.colour || null, variantId: media.variantId || null }) }); const saved = await commerceApi<ProductDetail>(`/api/v1/admin/products/${draft.id}`); setDraft(current => ({ ...current, updatedAt: saved.updatedAt })); notifyStoreCatalogChanged(); toast.success("Media details updated"); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Image details could not be updated"); }
     finally { setSaving(false); }
   };
@@ -692,9 +763,16 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
           </section>
           {draft.id && <AdminRecordHistory key={draft.id} kind="product" id={draft.id} />}
           <AdminProductPresentation productId={draft.id} value={draft.presentation ?? {}} onChange={updatePresentation} />
-          <ProductMediaEditor draft={draft} files={files} linkedImages={linkedImages} onLinkedImages={setLinkedImages} saving={saving} uploadMessage={uploadMessage} fileInput={fileInput} onFiles={setFiles} onDraft={setDraft} onReorder={reorderMedia} onUpdate={updateMedia} onRemove={removeMedia} storage={storage} />
+
           <section className="panel product-admin-card"><header><div><h3>Selling model</h3><p>Start with a template, then customize the option names and values.</p></div></header><div className="product-type-grid">{(Object.keys(productTypeTemplates) as ProductType[]).map((item) => <button type="button" key={item} className={type === item ? "active" : ""} onClick={() => chooseType(item)}><b>{item === "apparel" ? "L · XL" : item === "custom" ? "+" : "1"}</b><span>{productTypeTemplates[item].label}</span><small>{productTypeTemplates[item].description}</small></button>)}</div></section>
-          <section className="panel product-admin-card"><header><div><h3>Options</h3><p>Every combination becomes a controlled sellable variant.</p></div><button type="button" className="secondary" onClick={addOption} disabled={draft.options.length >= 3}><Plus /> Add option</button></header>{draft.options.length ? <div className="product-options">{draft.options.map((option, index) => <div key={`${option.name}-${index}`}><label>Option name<input value={option.name} onChange={(event) => changeOption(index, { name: event.target.value })} /></label><label>Values<input value={option.values.join(", ")} onChange={(event) => changeOption(index, { values: event.target.value.split(",") })} aria-label={`${option.name} values`} /></label><button type="button" aria-label={`Remove ${option.name}`} onClick={() => applyOptions(draft.options.filter((_, itemIndex) => itemIndex !== index), type)}><X /></button></div>)}</div> : <p className="product-empty-inline">One standard variant; no customer selection required.</p>}</section>
+          <section className="panel product-admin-card"><header><div><h3>Options</h3><p>Every combination becomes a controlled sellable variant.</p></div><button type="button" className="secondary" onClick={addOption} disabled={draft.options.length >= 3}><Plus /> Add option</button></header>{draft.options.length ? <div className="product-options">{draft.options.map((option, index) => option === colourOption ? <p key={index}>Manage {option.name} below.</p> : <div key={index}><label>Option name<input value={option.name} onChange={(event) => changeOption(index, { name: event.target.value })} /></label><label>Values<input value={option.values.join(", ")} onChange={(event) => changeOption(index, { values: event.target.value.split(",") })} aria-label={`${option.name} values`} /></label><button type="button" aria-label={`Remove ${option.name}`} onClick={() => applyOptions(draft.options.filter((_, itemIndex) => itemIndex !== index), type)}><X /></button></div>)}</div> : <p className="product-empty-inline">One standard variant; no customer selection required.</p>}</section>
+          <ProductColours values={colours} colours={draft.presentation?.colourSwatches}
+            blocked={(!colourOption && draft.options.length >= 3) || colours.length >= 20 ||
+              (colours.length + 1) * draft.options.filter(option => option !== colourOption).reduce((total, option) => total * option.values.length, 1) > 200}
+            onAdd={(name, hex) => { changeColours([...colours, name]); setSwatch(name, hex); }}
+            onChange={setSwatch}
+            onRemove={name => changeColours(colours.filter(value => value !== name))} />
+          <ProductMediaEditor draft={draft} files={files} linkedImages={linkedImages} onLinkedImages={setLinkedImages} saving={saving} uploadMessage={uploadMessage} fileInput={fileInput} onFiles={setFiles} onDraft={setDraft} onReorder={reorderMedia} onUpdate={updateMedia} onRemove={removeMedia} storage={storage} />
           <VariantTable variants={draft.variants} onUpdate={updateVariant} onDelete={canDelete ? removeVariant : undefined} />
           <section className="panel product-admin-card"><header><div><h3>Specifications & search</h3><p>Structured details and optional search preview content.</p></div></header><label>Specifications, one “Label: Value” per line<textarea value={specifications} onChange={(event) => setSpecifications(event.target.value)} placeholder="Material: Linen&#10;Country of origin: India" /></label><div className="product-form-grid"><label>SEO title<input maxLength={70} value={draft.seoTitle || ""} onChange={(event) => updateDraft("seoTitle", event.target.value)} placeholder={draft.name || "Product title"} /></label><label>URL handle<input value={draft.slug} onChange={(event) => { setSlugTouched(true); updateDraft("slug", slugify(event.target.value)); }} placeholder="product-url-handle" /><small>Public URL: /product/{draft.slug || "your-product-name"}</small><small>Generated from the title for new products. Edit this handle to customize the URL.</small></label></div><label>SEO description<textarea maxLength={170} value={draft.seoDescription || ""} onChange={(event) => updateDraft("seoDescription", event.target.value)} /></label></section>
         </div>
@@ -706,19 +784,34 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
 
 type MediaEditorProps = {
   draft: ProductDraft;
-  files: File[];
+  files: QueuedImage[];
   linkedImages: LinkedProductImage[];
   onLinkedImages: (images: LinkedProductImage[]) => void;
   saving: boolean;
   uploadMessage: string;
   fileInput: React.RefObject<HTMLInputElement | null>;
-  onFiles: (files: File[]) => void;
+  onFiles: (files: QueuedImage[]) => void;
   onDraft: React.Dispatch<React.SetStateAction<ProductDraft>>;
   onReorder: (index: number, direction: -1 | 1) => Promise<void>;
   onUpdate: (media: ProductMedia) => Promise<void>;
   onRemove: (media: ProductMedia) => Promise<void>;
   storage: MediaStorageState;
 };
+
+function activeColours(draft: ProductDraft) {
+  return [...new Set(draft.variants.filter(item => item.active).flatMap(item =>
+    Object.entries(item.attributes).filter(([key]) => isColourOption(key)).map(([, value]) => value)))];
+}
+
+function UploadPreview({ file }: { file: File }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const preview = URL.createObjectURL(file);
+    setUrl(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [file]);
+  return url ? <img src={url} alt={file.name} /> : <ImagePlus />;
+}
 
 function ProductMediaEditor({ draft, files, linkedImages, onLinkedImages, saving, uploadMessage, fileInput, onFiles, onDraft, onReorder, onUpdate, onRemove, storage }: MediaEditorProps) {
   const [linkedUrl, setLinkedUrl] = useState("");
@@ -735,6 +828,17 @@ function ProductMediaEditor({ draft, files, linkedImages, onLinkedImages, saving
       setLibrary(entries); setLibraryMessage(entries.length ? "" : "No media matched your search.");
     } catch { setLibrary([]); setLibraryMessage("The media library could not be loaded."); }
   };
+  const colours = activeColours(draft);
+  const [target, setTarget] = useState("");
+  const uploadColour = colours.includes(target) ? target : "";
+  const colourSelect = (value: string | null | undefined, change: (colour?: string) => void) =>
+    (colours.length > 0 || value) && <label>Photo colour
+      <select value={value || ""} onChange={event => change(event.target.value || undefined)}>
+        <option value="">Shared</option>
+        {value && !colours.includes(value) && <option disabled value={value}>{value} (removed)</option>}
+        {colours.map(name => <option key={name}>{name}</option>)}
+      </select>
+    </label>;
   const mediaCount = draft.media.length + files.length + linkedImages.length;
   const queueAsset = (url: string, alt: string, asset: ProductAssetKind) => {
     setLinkedError("");
@@ -744,15 +848,31 @@ function ProductMediaEditor({ draft, files, linkedImages, onLinkedImages, saving
       setLinkedError("This media is already attached or queued.");
       return false;
     }
-    onLinkedImages([...linkedImages, { localKey: crypto.randomUUID(), url, type: asset, alt: (alt.trim() || `${draft.name.trim() || "Product"} ${asset.toLowerCase()}`).slice(0, 200) }]);
+    onLinkedImages([...linkedImages, { localKey: crypto.randomUUID(), url, type: asset, colour: asset === "IMAGE" ? uploadColour || undefined : undefined, alt: (alt.trim() || `${draft.name.trim() || "Product"} ${asset.toLowerCase()}`).slice(0, 200) }]);
     return true;
   };
   const addImageUrl = () => { if (queueAsset(linkedUrl.trim(), linkedAlt, assetType)) { setLinkedUrl(""); setLinkedAlt(""); } };
   const changeMedia = (id: string, patch: Partial<ProductMedia>) => onDraft((current) => ({ ...current, media: current.media.map((media) => media.id === id ? { ...media, ...patch } : media) }));
   const removeFile = (index: number) => onFiles(files.filter((_, itemIndex) => itemIndex !== index));
-  return <section className="panel product-admin-card product-media"><header><div><h3>Media</h3><p>Uploaded images are converted to WebP. Reorder them to choose the storefront cover.</p></div><button type="button" className="secondary" onClick={() => fileInput.current?.click()} disabled={saving || !storage.uploadsEnabled || mediaCount >= 30}><ImagePlus /> Add images</button></header>
+  return <section className="panel product-admin-card product-media"><header><div><h3>Media</h3><p>Uploaded images are converted to WebP. Reorder them to choose the storefront cover.</p></div><button type="button" className="secondary" onClick={() => fileInput.current?.click()} disabled={saving || !storage.uploadsEnabled || mediaCount >= 30}><ImagePlus /> Add images{uploadColour && ` · ${uploadColour}`}</button></header>
     <MediaStorageStatus storage={storage} />
-    <input ref={fileInput} className="product-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic" multiple disabled={saving || !storage.uploadsEnabled} onChange={(event) => { if (storage.uploadsEnabled && !saving) onFiles([...files, ...Array.from(event.target.files || [])].slice(0, Math.max(0, 30 - draft.media.length - linkedImages.length))); event.target.value = ""; }} />
+    {colours.length > 0 && <div className="media-colour-batch">
+      <label>Upload images for
+        <select value={uploadColour} onChange={event => setTarget(event.target.value)}>
+          <option value="">Shared across colours</option>
+          {colours.map(name => <option key={name} value={name}>{name} ({[...draft.media, ...files, ...linkedImages].filter(item => item.colour === name).length})</option>)}
+        </select>
+      </label>
+      <small>Choose a colour, then add multiple images. Repeat for each colour and save the product. The first photo for each colour appears first. {mediaCount}/30 media items.</small>
+    </div>}
+    <input ref={fileInput} className="product-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic" multiple disabled={saving || !storage.uploadsEnabled} onChange={event => {
+      const batch = Array.from(event.target.files || []);
+      event.target.value = "";
+      if (mediaCount + batch.length > 30) { setLinkedError(`Select at most ${30 - mediaCount} more images. No files were added.`); return; }
+      if (batch.some(file => file.size > 10 * 1024 * 1024)) { setLinkedError("Choose images up to 10 MB each. No files were added."); return; }
+      setLinkedError("");
+      onFiles([...files, ...batch.map(file => ({ file, key: crypto.randomUUID(), colour: uploadColour || undefined }))]);
+    }} />
     <div className="product-form-grid" style={{ paddingTop: 16 }}>
       <label>Media type<select value={assetType} onChange={event => setAssetType(event.target.value as ProductAssetKind)}><option value="IMAGE">Image</option><option value="VIDEO">Video</option><option value="MODEL">Interactive 3D model (OBJ)</option></select></label>
       <label>Media URL<input value={linkedUrl} onChange={(event) => { setLinkedUrl(event.target.value); setLinkedError(""); }} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={assetType === "MODEL" ? "/models/product.obj" : assetType === "VIDEO" ? "https://example.com/product.mp4" : "https://example.com/product.webp"} maxLength={2000} disabled={saving || mediaCount >= 30} aria-describedby="product-image-url-help" aria-invalid={Boolean(linkedError)} /></label>
@@ -765,9 +885,15 @@ function ProductMediaEditor({ draft, files, linkedImages, onLinkedImages, saving
     </details>
     {linkedError && <p className="catalog-alert" role="alert">{linkedError}</p>}
     {!mediaCount ? <button type="button" className="product-dropzone" disabled={saving || !storage.uploadsEnabled} onClick={() => fileInput.current?.click()}><UploadCloud /><b>Upload product images</b><span>JPEG, PNG, WebP, AVIF or HEIC · up to 10 MB each</span></button> : <div className="product-media-grid">
-      {draft.media.map((media, index) => <article key={media.id}><div>{media.type === "IMAGE" ? <img src={media.url} alt={media.alt} /> : <span>{media.type === "MODEL" ? "3D model" : "Video"}</span>}{media.type === "IMAGE" && draft.media.findIndex(item => item.type === "IMAGE") === index && <em>Cover</em>}</div><label>Alt text<input value={media.alt} onChange={(event) => changeMedia(media.id, { alt: event.target.value })} /></label><label>Variant<select value={media.variantId || ""} onChange={(event) => changeMedia(media.id, { variantId: event.target.value || null })}><option value="">All variants</option>{draft.variants.filter((variant) => variant.active && variant.id).map((variant) => <option key={variant.id} value={variant.id}>{variant.title}</option>)}</select></label><footer><button type="button" disabled={saving || index === 0} aria-label="Move image up" onClick={() => void onReorder(index, -1)}><ArrowUp /></button><button type="button" disabled={saving || index === draft.media.length - 1} aria-label="Move image down" onClick={() => void onReorder(index, 1)}><ArrowDown /></button><button type="button" disabled={saving} onClick={() => void onUpdate(media)}><Save /> Details</button><button type="button" disabled={saving} className="danger-text" aria-label="Remove image" onClick={() => void onRemove(media)}><Trash2 /></button></footer></article>)}
-      {linkedImages.map((image, index) => <article className="product-media-pending" key={image.localKey}><div>{image.type === "IMAGE" ? <img src={image.url} alt={image.alt} referrerPolicy="no-referrer" /> : <span>{image.type === "MODEL" ? "3D model" : "Video"}</span>}<em>On save</em></div><b>{image.alt}</b><small title={image.url} style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{image.url}</small><footer><button type="button" disabled={saving} onClick={() => onLinkedImages(linkedImages.filter((entry) => entry.localKey !== image.localKey))} aria-label={`Remove queued image ${index + 1}`}><Trash2 /> Remove</button></footer></article>)}
-      {files.map((file, index) => <article className="product-media-pending" key={`${file.name}-${file.lastModified}`}><div><ImagePlus /><em>On save</em></div><b>{file.name}</b><small>{(file.size / 1024 / 1024).toFixed(1)} MB · queued for WebP conversion</small><footer><button type="button" disabled={saving} onClick={() => removeFile(index)} aria-label={`Remove ${file.name}`}><Trash2 /></button></footer></article>)}
+      {draft.media.map((media, index) => <article key={media.id}><div>{media.type === "IMAGE" ? <img src={media.url} alt={media.alt} /> : <span>{media.type === "MODEL" ? "3D model" : "Video"}</span>}{media.type === "IMAGE" && draft.media.findIndex(item => item.type === "IMAGE") === index && <em>Cover</em>}</div><label>Alt text<input value={media.alt} onChange={(event) => changeMedia(media.id, { alt: event.target.value })} /></label>
+        {media.type === "IMAGE" && colourSelect(media.colour, colour => changeMedia(media.id, { colour, variantId: null }))}
+        <label>Variant<select value={media.variantId || ""} onChange={(event) => changeMedia(media.id, { variantId: event.target.value || null, colour: undefined })}><option value="">All variants</option>{draft.variants.filter((variant) => variant.active && variant.id).map((variant) => <option key={variant.id} value={variant.id}>{variant.title}</option>)}</select></label><footer><button type="button" disabled={saving || index === 0} aria-label="Move image up" onClick={() => void onReorder(index, -1)}><ArrowUp /></button><button type="button" disabled={saving || index === draft.media.length - 1} aria-label="Move image down" onClick={() => void onReorder(index, 1)}><ArrowDown /></button><button type="button" disabled={saving} onClick={() => void onUpdate(media)}><Save /> Details</button><button type="button" disabled={saving} className="danger-text" aria-label="Remove image" onClick={() => void onRemove(media)}><Trash2 /></button></footer></article>)}
+      {linkedImages.map((image, index) => <article className="product-media-pending" key={image.localKey}><div>{image.type === "IMAGE" ? <img src={image.url} alt={image.alt} referrerPolicy="no-referrer" /> : <span>{image.type === "MODEL" ? "3D model" : "Video"}</span>}<em>On save</em></div><b>{image.alt}</b>
+        {image.type === "IMAGE" && colourSelect(image.colour, colour => onLinkedImages(linkedImages.map(row => row === image ? { ...row, colour } : row)))}
+        <small title={image.url} style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{image.url}</small><footer><button type="button" disabled={saving} onClick={() => onLinkedImages(linkedImages.filter((entry) => entry.localKey !== image.localKey))} aria-label={`Remove queued image ${index + 1}`}><Trash2 /> Remove</button></footer></article>)}
+      {files.map(({file, key, colour}, index) => <article className="product-media-pending" key={key}><div><UploadPreview file={file} /><em>On save</em></div><b>{file.name}</b>
+        {colourSelect(colour, value => onFiles(files.map(entry => entry.key === key ? { ...entry, colour: value } : entry)))}
+        <small>{(file.size / 1024 / 1024).toFixed(1)} MB · queued for WebP conversion</small><footer><button type="button" disabled={saving} onClick={() => removeFile(index)} aria-label={`Remove ${file.name}`}><Trash2 /></button></footer></article>)}
     </div>}
     {uploadMessage && <p className="product-upload-status"><RefreshCw className="spin" />{uploadMessage}</p>}
   </section>;

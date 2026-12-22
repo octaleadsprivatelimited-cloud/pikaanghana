@@ -6,7 +6,7 @@ import type { AppConfig } from "../src/config.js";
 import { AppError } from "../src/errors.js";
 import type { PrismaPersistence } from "../src/persistence.js";
 import { signAccessToken } from "../src/security.js";
-import { CommerceStore, seedStore, type StoredOrder } from "../src/store.js";
+import { CommerceStore, seedStore } from "../src/store.js";
 import { defaultPromotionConfig } from "../src/promotions.js";
 import { memoryAdminOrderViews } from "../src/admin-order-views.js";
 

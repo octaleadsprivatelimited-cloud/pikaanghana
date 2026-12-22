@@ -1,8 +1,9 @@
 import { isVariantAvailable } from "@/lib/variant-availability";
 import { productRouteKey } from "@/lib/product-url";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
+  ChevronDown,
   Filter,
   Search,
   ShoppingBag,
@@ -23,7 +24,7 @@ import { AdditionalDisplayPrice } from "./DisplayPrices";
 import { ProductQuickAddDialog } from "./ProductQuickAddDialog";
 import { ProductComparison, comparisonLimit } from "./ProductComparison";
 import { notifyBagAdded } from "@/lib/store-notifications";
-import { catalogMatchesPrice, matchingCatalogVariant, variantOption } from "@/lib/catalog-filters";
+import { FashionFilters, hasFashionFacet, useFashionFilters } from "./FashionFilters";
 import { productFacetValue, useCategoryShopFacets } from "@/lib/category-shop-facets";
 import { commerceApi } from "@/lib/commerce-api";
 import type { PublicProductSignal } from "../../../commerce-api/src/public-product-signals-contract";
@@ -39,12 +40,19 @@ export function ShopPage() {
     [sort, setSort] = useState("featured"),
     [min, setMin] = useState(""),
     [max, setMax] = useState(""),
-    [brand, setBrand] = useState(""),
-    [size, setSize] = useState(""),
-    [colour, setColour] = useState(""),
     [rating, setRating] = useState(""),
     [inStockOnly, setInStockOnly] = useState(false),
     [filters, setFilters] = useState(false);
+  const results = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const deferredQuery = useDeferredValue(query);
+  const showResults = () => {
+    setFilters(false);
+    requestAnimationFrame(() => results.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      block: "start",
+    }));
+  };
   const [page, setPage] = useState(1);
   const [signals, setSignals] = useState<PublicProductSignal[]>([]);
   const searchRules = useCatalogSearchRules();
@@ -76,6 +84,7 @@ export function ShopPage() {
   }, [location.searchStr]);
   useEffect(() => {
     if (!filters) return;
+    dialog.current?.showModal();
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setFilters(false);
     };
@@ -91,32 +100,63 @@ export function ShopPage() {
       window.removeEventListener("resize", closeOnWideScreen);
     };
   }, [filters]);
-  const categories = ["All", ...new Set(products.map((p) => p.category))];
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const product of products) map.set(product.category, (map.get(product.category) ?? 0) + 1);
+    return map;
+  }, [products]);
+  const categoryMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: Event) => {
+      const menu = categoryMenu.current;
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("focusin", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("focusin", close);
+    };
+  }, []);
+  const ceiling = useMemo(() => {
+    let highest = 0;
+    for (const product of products) {
+      for (const row of product.variants?.length ? product.variants : [product]) {
+        highest = Math.max(highest, priceIncludingTax(row.price, product.taxRate, product.priceIncludesTax));
+      }
+    }
+    return Math.max(100, Math.ceil(highest / 100) * 100);
+  }, [products]);
+  const low = Math.max(0, Math.min(ceiling, Number(min)));
+  const high = Math.max(0, Math.min(ceiling, max ? Number(max) : ceiling));
+  const categories = ["All", ...counts.keys()];
   const categoryFacets = useCategoryShopFacets(products, category);
   const categoryAttributeFilters = categoryFacets.filters;
-  const facets = useMemo(() => {
-    const options = products.flatMap(product => product.variants || []);
-    const sorted = (values: Array<string | undefined>) => [...new Set(values.filter((value): value is string => Boolean(value)))].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
-    return { brands: sorted(products.map(product => product.brand)), sizes: sorted(options.map(variant => variantOption(variant, ["size"]))), colours: sorted(options.map(variant => variantOption(variant, ["color", "colour"]))) };
-  }, [products]);
-  const shown = useMemo(() => {
-    const target = normalizedSearch(query);
+  const target = normalizedSearch(deferredQuery);
+  const searchIndex = useMemo(() => products.map(p => ({
+    product: p,
+    text: normalizedSearch([p.name, p.category, p.brand, p.description, p.presentation?.typeLabel,
+      ...(p.presentation?.tags ?? []), ...Object.values(p.specifications ?? {})].join(" ")),
+  })), [products]);
+  const featured = useMemo(() => new Map(searchRules.featured.find(row => row.term === target)?.products.map((id, i) => [id, i])), [searchRules.featured, target]);
+  const baseProducts = useMemo(() => {
     const terms = searchRules.synonyms.find(group => group.includes(target)) || [target];
-    const featured = searchRules.featured.find(row => row.term === target)?.products || [];
-    const rank = (id: string) => { const index = featured.indexOf(id); return index < 0 ? featured.length : index; };
-    return products
-        .filter(
-          (p) =>
-            (category === "All" || p.category === category) &&
-            (!brand || p.brand === brand) &&
-            (!rating || (byProduct.get(p.id)?.rating ?? 0) >= Number(rating)) &&
-            (featured.includes(p.id) || terms.some(term => normalizedSearch(`${p.name} ${p.category} ${p.brand || ""} ${p.description || ""} ${p.presentation?.typeLabel ?? ""} ${p.presentation?.tags?.join(" ") ?? ""}`).includes(term))) &&
-            catalogMatchesPrice(p, min, max) &&
-            Object.entries(categoryAttributeFilters.product).every(([key, value]) => productFacetValue(p, key) === value) &&
-            matchingCatalogVariant(p, { size, colour, inStock: inStockOnly, attributes: categoryAttributeFilters.variant }),
-        )
+    return searchIndex.filter(({ product: p, text }) =>
+      (category === "All" || p.category === category) &&
+      (!rating || (byProduct.get(p.id)?.rating ?? 0) >= Number(rating)) &&
+      (!target || featured.has(p.id) || terms.some(term => text.includes(term))) &&
+      Object.entries(categoryAttributeFilters.product).every(([key, value]) => productFacetValue(p, key) === value)
+    ).map(row => row.product);
+  }, [searchIndex, category, rating, target, byProduct, categoryAttributeFilters, featured, searchRules.synonyms]);
+  const fashion = useFashionFilters(baseProducts, { min, max, inStock: inStockOnly, attributes: categoryAttributeFilters.variant });
+  const shown = useMemo(() => {
+    const rank = (id: string) => featured.get(id) ?? featured.size;
+    const discount = (p: typeof products[number]) => p.mrp > p.price ? 1 - p.price / p.mrp : 0;
+    return [...fashion.products]
         .sort((a, b) =>
-          sort === "low"
+          sort === "discount" ? discount(b) - discount(a)
+            : sort === "rating" ? (byProduct.get(b.id)?.rating ?? 0) - (byProduct.get(a.id)?.rating ?? 0)
+            : sort === "low"
             ? priceIncludingTax(a.price, a.taxRate, a.priceIncludesTax) - priceIncludingTax(b.price, b.taxRate, b.priceIncludesTax)
             : sort === "high"
               ? priceIncludingTax(b.price, b.taxRate, b.priceIncludesTax) - priceIncludingTax(a.price, a.taxRate, a.priceIncludesTax)
@@ -125,9 +165,9 @@ export function ShopPage() {
                   : sort === "popular" ? (byProduct.get(b.id)?.recentSales ?? 0) - (byProduct.get(a.id)?.recentSales ?? 0) : rank(a.id) - rank(b.id),
         );
     },
-    [products, category, query, sort, min, max, inStockOnly, brand, size, colour, rating, byProduct, categoryAttributeFilters, searchRules],
+    [fashion.products, sort, byProduct, featured],
   );
-  useEffect(() => setPage(1), [category, query, sort, min, max, inStockOnly, brand, size, colour, rating, categoryAttributeFilters]);
+  useEffect(() => setPage(1), [category, query, sort, min, max, inStockOnly, fashion.selection, rating, categoryAttributeFilters]);
   const pages = Math.max(1, Math.ceil(shown.length / productsPerPage));
   const currentPage = Math.min(page, pages);
   const visible = shown.slice((currentPage - 1) * productsPerPage, currentPage * productsPerPage);
@@ -139,7 +179,15 @@ export function ShopPage() {
   const recommendations = shown.length ? [] : products.filter(product => product.variants?.some(isVariantAvailable))
     .sort((a, b) => Number(b.category === category) - Number(a.category === category)).slice(0, 4);
   useCommerceImpression("view_item_list", analyticsItemsForProducts(visible), "Shop");
-  const clearFilters = () => { setCategory("All"); setQuery(""); setMin(""); setMax(""); setInStockOnly(false); setBrand(""); setSize(""); setColour(""); setRating(""); categoryFacets.clear(); };
+  const clearFilters = () => { setCategory("All"); setQuery(""); setMin(""); setMax(""); setInStockOnly(false); fashion.clear(); setRating(""); categoryFacets.clear(); };
+  const chips = [
+    ...fashion.chips,
+    ...(category !== "All" ? [{ key: "category", label: category, remove: () => { setCategory("All"); categoryFacets.clear(); } }] : []),
+    ...(inStockOnly ? [{ key: "stock", label: "In stock", remove: () => setInStockOnly(false) }] : []),
+    ...(rating ? [{ key: "rating", label: rating + "★ & up", remove: () => setRating("") }] : []),
+    ...(min || max ? [{ key: "price", label: min && max ? `₹${min} – ₹${max}` : min ? `From ₹${min}` : `Up to ₹${max}`, remove: () => { setMin(""); setMax(""); } }] : []),
+    ...categoryFacets.definitions.flatMap(({key}) => categoryFacets.values[key] ? [{ key, label: categoryFacets.values[key], remove: () => categoryFacets.setValue(key, "") }] : []),
+  ];
   const selectProduct = (product: (typeof products)[number]) => {
     const item = productAnalyticsItem(product);
     if (item) trackCommerceEvent("select_item", { items: [item], item_list_name: "Shop" });
@@ -152,23 +200,6 @@ export function ShopPage() {
           <X />
         </button>
       </div>
-      <h3>Categories</h3>
-      {categories.map((x) => (
-        <button
-          className={x === category ? "active" : ""}
-          aria-pressed={x === category}
-          onClick={() => { if (x !== category) categoryFacets.clear(); setCategory(x); }}
-          key={x}
-        >
-          {x}
-          <span>
-            {x === "All"
-              ? products.length
-              : products.filter((p) => p.category === x).length}
-          </span>
-        </button>
-      ))}
-      <hr />
       <h3>Availability</h3>
       <label>
         <input
@@ -179,16 +210,21 @@ export function ShopPage() {
         In stock only
       </label>
       <hr />
-      <div className="catalog-facets">
-        {facets.brands.length > 1 && <label>Brand<select value={brand} onChange={event => setBrand(event.target.value)}><option value="">All brands</option>{facets.brands.map(value => <option key={value}>{value}</option>)}</select></label>}
-        {facets.sizes.length > 0 && <label>Size<select value={size} onChange={event => setSize(event.target.value)}><option value="">All sizes</option>{facets.sizes.map(value => <option key={value}>{value}</option>)}</select></label>}
-        {facets.colours.length > 0 && <label>Colour<select value={colour} onChange={event => setColour(event.target.value)}><option value="">All colours</option>{facets.colours.map(value => <option key={value}>{value}</option>)}</select></label>}
-        {categoryFacets.definitions.map(facet => <label key={facet.key}>{facet.name}<select value={categoryFacets.values[facet.key] || ""} onChange={event => categoryFacets.setValue(facet.key, event.target.value)}>
+      {categoryFacets.definitions.some(facet => !hasFashionFacet(facet.name)) && <><div className="catalog-facets">
+        {categoryFacets.definitions.filter(facet => !hasFashionFacet(facet.name)).map(facet => <label key={facet.key}>{facet.name}<select value={categoryFacets.values[facet.key] || ""} onChange={event => categoryFacets.setValue(facet.key, event.target.value)}>
           <option value="">Any {facet.name.toLowerCase()}</option>{facet.values.map(value => <option key={value}>{value}</option>)}
         </select></label>)}
       </div>
-      <hr />
+      <hr /></>}
       <h3>Price</h3>
+      <div className="price-slider" role="group" aria-label="Price range">
+        <div className="price-track"><span style={{left: low / ceiling * 100 + "%", right: 100 - high / ceiling * 100 + "%"}} /></div>
+        <input type="range" min={0} max={ceiling} value={low} aria-label="Minimum price slider" aria-valuetext={money(low)}
+          style={{zIndex: low > ceiling * .94 ? 2 : 1}}
+          onChange={event => setMin(String(Math.min(high, Number(event.target.value)) || ""))} />
+        <input type="range" min={0} max={ceiling} value={high} aria-label="Maximum price slider" aria-valuetext={money(high)}
+          onChange={event => { const next = Math.max(low, Number(event.target.value)); setMax(next === ceiling ? "" : String(next)); }} />
+      </div>
       <div className="price-range">
         <input
           value={min}
@@ -197,7 +233,7 @@ export function ShopPage() {
           min="0"
           aria-label="Minimum price in rupees"
           inputMode="numeric"
-          placeholder="₹ Min"
+          placeholder="₹ 0"
         />
         <span>—</span>
         <input
@@ -207,9 +243,11 @@ export function ShopPage() {
           min="0"
           aria-label="Maximum price in rupees"
           inputMode="numeric"
-          placeholder="₹ Max"
+          placeholder={`₹ ${ceiling}`}
         />
       </div>
+      {min && max && Number(min) > Number(max) && <small role="alert">Maximum must be at least the minimum.</small>}
+      <FashionFilters model={fashion} />
       {signals.some(signal => signal.rating !== null) && <label>Customer rating<select value={rating} onChange={event => setRating(event.target.value)}>
         <option value="">Any rating</option><option value="4">4 stars and up</option><option value="3">3 stars and up</option>
       </select></label>}
@@ -236,16 +274,39 @@ export function ShopPage() {
               placeholder="Search kurtas, sarees, dresses…"
             />
           </label>
+          <details ref={categoryMenu} className="shop-category" onKeyDown={event => {
+            if (event.key === "Escape") {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+            }
+          }}>
+            <summary><span>{category === "All" ? "All categories" : category}</span><ChevronDown aria-hidden="true" /></summary>
+            <div className="shop-category-list">
+              {categories.map(item => <button type="button" key={item} aria-pressed={item === category}
+                onClick={() => {
+                  if (category !== item) categoryFacets.clear();
+                  setCategory(item);
+                  if (categoryMenu.current) {
+                    categoryMenu.current.open = false;
+                    categoryMenu.current.querySelector("summary")?.focus();
+                  }
+                }}>
+                <span>{item === "All" ? "All categories" : item}</span><small>{item === "All" ? products.length : counts.get(item)}</small>
+              </button>)}
+            </div>
+          </details>
           <button
             className="catalog-filter-toggle"
             aria-expanded={filters}
             aria-controls="mobile-product-filters"
             onClick={() => setFilters(true)}
           >
-            <Filter /> Filters
+            <Filter /> Filters{chips.length ? ` (${chips.length})` : ""}
           </button>
           <select aria-label="Sort products" value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="featured">Featured</option>
+            <option value="discount">Biggest discount</option>
+            {signals.some(row => row.rating != null) && <option value="rating">Highest rated</option>}
             <option value="newest">Newest</option>
             <option value="popular">Popular · last 14 days</option>
             <option value="best-selling">Best-selling · last 90 days</option>
@@ -253,24 +314,16 @@ export function ShopPage() {
             <option value="high">Price: high to low</option>
           </select>
         </div>
-        <div className="mobile-category-chips" aria-label="Browse product categories">
-          {categories.map((item) => (
-            <button
-              type="button"
-              className={item === category ? "active" : ""}
-              aria-pressed={item === category}
-              onClick={() => setCategory(item)}
-              key={item}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
         <div className="catalog-layout">
           <aside>{filterContent}</aside>
           <section>
+            <div ref={results} className="shop-result-anchor" />
+            {chips.length > 0 && <div className="shop-chips" aria-label="Active filters">
+              {chips.map(chip => <button key={chip.key} onClick={chip.remove} aria-label={`Remove ${chip.label}`}>{chip.label}<X size={14} /></button>)}
+              <button onClick={clearFilters}>Clear all</button>
+            </div>}
             <div className="results-title" aria-live="polite">
-              <span>{shown.length} products</span>
+              <span>{shown.length} {shown.length === 1 ? "product" : "products"}</span>
             </div>
             <ProductComparison products={compared} onRemove={removeCompared} onClear={() => setComparedIds([])} />
             {visible.length ? (
@@ -339,29 +392,22 @@ export function ShopPage() {
               </div>
             )}
             {pages > 1 && <nav className="catalog-pagination" aria-label="Product pages">
-              <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
+              <button type="button" disabled={currentPage === 1} onClick={() => { setPage(currentPage - 1); showResults(); }}>Previous</button>
               <span aria-live="polite">Page {currentPage} of {pages}</span>
-              <button type="button" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Next</button>
+              <button type="button" disabled={currentPage === pages} onClick={() => { setPage(currentPage + 1); showResults(); }}>Next</button>
             </nav>}
           </section>
         </div>
         {filters && (
-          <>
-            <button
-              className="filter-backdrop"
-              aria-label="Close filters"
-              onClick={() => setFilters(false)}
-            />
-            <aside
-              id="mobile-product-filters"
-              className="mobile-filters"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Product filters"
-            >
-              {filterContent}
-            </aside>
-          </>
+          <dialog ref={dialog} id="mobile-product-filters" className="mobile-filters"
+            aria-label="Product filters" onCancel={() => setFilters(false)}
+            onClick={event => { if (event.clientY < event.currentTarget.getBoundingClientRect().top && event.target === event.currentTarget) setFilters(false); }}>
+            {filterContent}
+            <footer className="shop-filter-footer">
+              <button onClick={clearFilters}>Reset</button>
+              <button onClick={showResults}>Show {shown.length} {shown.length === 1 ? "item" : "items"}</button>
+            </footer>
+          </dialog>
         )}
 
       </main>

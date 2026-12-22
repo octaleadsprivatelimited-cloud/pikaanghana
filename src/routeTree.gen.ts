@@ -17,6 +17,7 @@ import { Route as CheckoutRouteImport } from './routes/checkout'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as SaleRouteImport } from './routes/sale'
 import { Route as SharedWishlistRouteImport } from './routes/shared-wishlist'
 import { Route as ShippingReturnsRouteImport } from './routes/shipping-returns'
 import { Route as ShopRouteImport } from './routes/shop'
@@ -28,6 +29,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminSectionRouteImport } from './routes/admin.$section'
 import { Route as CollectionsIndexRouteImport } from './routes/collections.index'
 import { Route as CollectionsSlugRouteImport } from './routes/collections.$slug'
+import { Route as LpSlugRouteImport } from './routes/lp.$slug'
 import { Route as PagesSlugRouteImport } from './routes/pages.$slug'
 import { Route as ProductProductIdRouteImport } from './routes/product.$productId'
 import { Route as TransactionOrderNumberRouteImport } from './routes/transaction.$orderNumber'
@@ -70,6 +72,11 @@ const LoginRoute = LoginRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SaleRoute = SaleRouteImport.update({
+  id: '/sale',
+  path: '/sale',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SharedWishlistRoute = SharedWishlistRouteImport.update({
@@ -127,6 +134,11 @@ const CollectionsSlugRoute = CollectionsSlugRouteImport.update({
   path: '/collections/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LpSlugRoute = LpSlugRouteImport.update({
+  id: '/lp/$slug',
+  path: '/lp/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PagesSlugRoute = PagesSlugRouteImport.update({
   id: '/pages/$slug',
   path: '/pages/$slug',
@@ -152,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/contact': typeof ContactRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
+  '/sale': typeof SaleRoute
   '/shared-wishlist': typeof SharedWishlistRoute
   '/shipping-returns': typeof ShippingReturnsRoute
   '/shop': typeof ShopRoute
@@ -161,6 +174,7 @@ export interface FileRoutesByFullPath {
   '/wholesale': typeof WholesaleRoute
   '/admin/$section': typeof AdminSectionRoute
   '/collections/$slug': typeof CollectionsSlugRoute
+  '/lp/$slug': typeof LpSlugRoute
   '/pages/$slug': typeof PagesSlugRoute
   '/product/$productId': typeof ProductProductIdRoute
   '/transaction/$orderNumber': typeof TransactionOrderNumberRoute
@@ -175,6 +189,7 @@ export interface FileRoutesByTo {
   '/contact': typeof ContactRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
+  '/sale': typeof SaleRoute
   '/shared-wishlist': typeof SharedWishlistRoute
   '/shipping-returns': typeof ShippingReturnsRoute
   '/shop': typeof ShopRoute
@@ -184,6 +199,7 @@ export interface FileRoutesByTo {
   '/wholesale': typeof WholesaleRoute
   '/admin/$section': typeof AdminSectionRoute
   '/collections/$slug': typeof CollectionsSlugRoute
+  '/lp/$slug': typeof LpSlugRoute
   '/pages/$slug': typeof PagesSlugRoute
   '/product/$productId': typeof ProductProductIdRoute
   '/transaction/$orderNumber': typeof TransactionOrderNumberRoute
@@ -200,6 +216,7 @@ export interface FileRoutesById {
   '/contact': typeof ContactRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
+  '/sale': typeof SaleRoute
   '/shared-wishlist': typeof SharedWishlistRoute
   '/shipping-returns': typeof ShippingReturnsRoute
   '/shop': typeof ShopRoute
@@ -209,6 +226,7 @@ export interface FileRoutesById {
   '/wholesale': typeof WholesaleRoute
   '/admin/$section': typeof AdminSectionRoute
   '/collections/$slug': typeof CollectionsSlugRoute
+  '/lp/$slug': typeof LpSlugRoute
   '/pages/$slug': typeof PagesSlugRoute
   '/product/$productId': typeof ProductProductIdRoute
   '/transaction/$orderNumber': typeof TransactionOrderNumberRoute
@@ -226,6 +244,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/login'
     | '/privacy'
+    | '/sale'
     | '/shared-wishlist'
     | '/shipping-returns'
     | '/shop'
@@ -235,6 +254,7 @@ export interface FileRouteTypes {
     | '/wholesale'
     | '/admin/$section'
     | '/collections/$slug'
+    | '/lp/$slug'
     | '/pages/$slug'
     | '/product/$productId'
     | '/transaction/$orderNumber'
@@ -249,6 +269,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/login'
     | '/privacy'
+    | '/sale'
     | '/shared-wishlist'
     | '/shipping-returns'
     | '/shop'
@@ -258,6 +279,7 @@ export interface FileRouteTypes {
     | '/wholesale'
     | '/admin/$section'
     | '/collections/$slug'
+    | '/lp/$slug'
     | '/pages/$slug'
     | '/product/$productId'
     | '/transaction/$orderNumber'
@@ -273,6 +295,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/login'
     | '/privacy'
+    | '/sale'
     | '/shared-wishlist'
     | '/shipping-returns'
     | '/shop'
@@ -282,6 +305,7 @@ export interface FileRouteTypes {
     | '/wholesale'
     | '/admin/$section'
     | '/collections/$slug'
+    | '/lp/$slug'
     | '/pages/$slug'
     | '/product/$productId'
     | '/transaction/$orderNumber'
@@ -298,6 +322,7 @@ export interface RootRouteChildren {
   ContactRoute: typeof ContactRoute
   LoginRoute: typeof LoginRoute
   PrivacyRoute: typeof PrivacyRoute
+  SaleRoute: typeof SaleRoute
   SharedWishlistRoute: typeof SharedWishlistRoute
   ShippingReturnsRoute: typeof ShippingReturnsRoute
   ShopRoute: typeof ShopRoute
@@ -306,6 +331,7 @@ export interface RootRouteChildren {
   VendorRoute: typeof VendorRoute
   WholesaleRoute: typeof WholesaleRoute
   CollectionsSlugRoute: typeof CollectionsSlugRoute
+  LpSlugRoute: typeof LpSlugRoute
   PagesSlugRoute: typeof PagesSlugRoute
   ProductProductIdRoute: typeof ProductProductIdRoute
   TransactionOrderNumberRoute: typeof TransactionOrderNumberRoute
@@ -368,6 +394,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sale': {
+      id: '/sale'
+      path: '/sale'
+      fullPath: '/sale'
+      preLoaderRoute: typeof SaleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shared-wishlist': {
@@ -447,6 +480,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CollectionsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lp/$slug': {
+      id: '/lp/$slug'
+      path: '/lp/$slug'
+      fullPath: '/lp/$slug'
+      preLoaderRoute: typeof LpSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pages/$slug': {
       id: '/pages/$slug'
       path: '/pages/$slug'
@@ -492,6 +532,7 @@ const rootRouteChildren: RootRouteChildren = {
   ContactRoute: ContactRoute,
   LoginRoute: LoginRoute,
   PrivacyRoute: PrivacyRoute,
+  SaleRoute: SaleRoute,
   SharedWishlistRoute: SharedWishlistRoute,
   ShippingReturnsRoute: ShippingReturnsRoute,
   ShopRoute: ShopRoute,
@@ -500,6 +541,7 @@ const rootRouteChildren: RootRouteChildren = {
   VendorRoute: VendorRoute,
   WholesaleRoute: WholesaleRoute,
   CollectionsSlugRoute: CollectionsSlugRoute,
+  LpSlugRoute: LpSlugRoute,
   PagesSlugRoute: PagesSlugRoute,
   ProductProductIdRoute: ProductProductIdRoute,
   TransactionOrderNumberRoute: TransactionOrderNumberRoute,

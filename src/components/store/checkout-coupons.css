@@ -1,0 +1,28 @@
+.checkout-coupons {
+  display:grid;
+  gap:5px;
+  max-height:150px;
+  overflow-y:auto;
+  margin:8px 0;
+}
+.checkout-coupons .coupon-offer {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-height:44px;
+  padding:6px 12px;
+  font-size:13px;
+  color:#622f2e;
+  background:#fff9;
+  border:1px dashed #bbaa9f;
+  border-radius:8px;
+  text-align:left;
+  overflow-wrap:anywhere;
+}
+.coupon-offer span { text-align:right; }
+.coupon-offer:disabled { opacity:.6; }
+.coupon-offer:enabled:hover, .coupon-offer[aria-pressed=true] {
+  background:#622f2e; color:white; opacity:1; border-color:#622f2e;
+}
+.coupon-offer:focus-visible { outline:2px solid #777648; outline-offset:-3px; }

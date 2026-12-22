@@ -1,3 +1,4 @@
+import { LandingMediaInput } from "./LandingMediaInput";
 import { useState } from "react";
 import { contentBlockLabels, contentTemplates, type BlogDetails, type ContentBlock, type ContentLayout, type ContentTemplate } from "../../../commerce-api/src/content-layout-contract";
 import { ContentBlocks } from "@/components/store/ContentBlocks";
@@ -9,7 +10,7 @@ const newBlock = (kind: ContentBlock["kind"]): ContentBlock => ({
 const newBlog = (): BlogDetails => ({ category: "", tags: [], excerpt: "", allowComments: true });
 const allowedImage = /^\/(?:images|uploads)\/[-a-zA-Z0-9_/.]+\.(?:avif|webp|png|jpe?g)$/i;
 
-export function ContentLayoutEditor({ value, onChange }: { value: ContentLayout; onChange: (patch: ContentLayout) => void }) {
+export function ContentLayoutEditor({ value, onChange, landingOnly = false }: { landingOnly?: boolean; value: ContentLayout; onChange: (patch: ContentLayout) => void }) {
   const [template, setTemplate] = useState<ContentTemplate>("BLANK");
   const [newKind, setNewKind] = useState<ContentBlock["kind"]>("TEXT");
   const [dragging, setDragging] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export function ContentLayoutEditor({ value, onChange }: { value: ContentLayout;
     onChange({ blocks: contentTemplates[template].blocks.map(newBlock), ...(template === "BLOG" && !value.blog ? { blog: newBlog() } : {}) });
   };
   return <div className="local-content-layout">
-    <label><input type="checkbox" checked={Boolean(value.blog)} onChange={event => onChange({ blog: event.target.checked ? newBlog() : undefined })} /> Include this page in the journal</label>
+    {!landingOnly && <label><input type="checkbox" checked={Boolean(value.blog)} onChange={event => onChange({ blog: event.target.checked ? newBlog() : undefined })} /> Include this page in the journal</label>}
     {value.blog && <>
       <label>Category<input required value={value.blog.category} onChange={event => onChange({ blog: { ...value.blog!, category: event.target.value } })} maxLength={40} placeholder="Style guides" /></label>
       <label>Tags<input value={tagsText} onChange={event => {
@@ -43,7 +44,7 @@ export function ContentLayoutEditor({ value, onChange }: { value: ContentLayout;
       <summary>Page layout</summary>
       <div className="local-content-controls">
         <label>Template<select value={template} onChange={event => setTemplate(event.target.value as ContentTemplate)}>
-          {Object.entries(contentTemplates).map(([id, definition]) => <option key={id} value={id}>{definition.label}</option>)}
+          {Object.entries(contentTemplates).filter(([id]) => !landingOnly || id !== "BLOG").map(([id, definition]) => <option key={id} value={id}>{definition.label}</option>)}
         </select></label>
         <button type="button" className="secondary" onClick={applyTemplate}>Use template</button>
         <label>Section type<select value={newKind} onChange={event => setNewKind(event.target.value as ContentBlock["kind"])}>
@@ -68,10 +69,12 @@ export function ContentLayoutEditor({ value, onChange }: { value: ContentLayout;
         <label>{block.kind === "IMAGE" ? "Caption" : block.kind === "LINK" ? "Link label" : "Heading"}
           <input required={block.kind === "LINK"} maxLength={130} value={block.heading} onChange={event => update(block.id, { heading: event.target.value })} />
         </label>
+        {["IMAGE", "VIDEO", "YOUTUBE"].includes(block.kind) &&
+          <LandingMediaInput block={block} update={patch => update(block.id, patch)} />}
         {block.kind === "IMAGE" ? <>
           <label>Store image path<input required value={block.image} maxLength={400} placeholder="/images/editorial.webp" onChange={event => update(block.id, { image: event.target.value })} /></label>
           <label>Alternative text<input required value={block.alt} maxLength={160} onChange={event => update(block.id, { alt: event.target.value })} /></label>
-        </> : <label>{block.kind === "QUOTE" ? "Quote" : "Text"}<textarea required={block.kind !== "LINK"} maxLength={2500} value={block.text} onChange={event => update(block.id, { text: event.target.value })} /></label>}
+        </> : block.kind === "VIDEO" || block.kind === "YOUTUBE" ? null : <label>{block.kind === "QUOTE" ? "Quote" : "Text"}<textarea required={block.kind !== "LINK"} maxLength={2500} value={block.text} onChange={event => update(block.id, { text: event.target.value })} /></label>}
         {block.kind === "LINK" && <label>Store page path<input required placeholder="/shop" maxLength={300} value={block.href} onChange={event => update(block.id, { href: event.target.value })} /></label>}
       </fieldset>)}
       {rows.length > 0 && <details><summary>Layout preview</summary>

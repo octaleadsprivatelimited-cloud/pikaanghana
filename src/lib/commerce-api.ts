@@ -88,7 +88,7 @@ async function commerceFetch(
   retryAfterRefresh = true,
 ) {
   const pathname = path.split("?", 1)[0];
-  const optionalSessionRequest = /^\/api\/v1\/(?:cart(?:\/|$)|checkout(?:\/quote)?$|coupons\/validate$|payments\/providers$)/.test(pathname);
+  const optionalSessionRequest = /^\/api\/v1\/(?:cart(?:\/|$)|checkout(?:\/quote)?$|coupons\/(?:validate|available)$|payments\/providers$)/.test(pathname);
   // sessionStorage is empty in a newly opened tab, even while the secure
   // refresh cookie still represents a signed-in customer.
   if (optionalSessionRequest && !accessToken() && !guestSessionChecked)

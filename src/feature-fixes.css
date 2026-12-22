@@ -32,3 +32,44 @@ p.customer-service-note{display:block;margin:16px 0;font-size:13px;line-height:1
 .inline-policy-button{display:inline;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}
 .cookie-preferences-link:focus-visible,.inline-policy-button:focus-visible{outline:2px solid currentColor;outline-offset:4px}
 .acquisition-panel{margin:24px 0}.acquisition-panel p{font-size:13px;line-height:1.6;margin:12px 0}.acquisition-panel h3{margin:26px 0 8px;font-size:17px}.acquisition-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0}.acquisition-status>div{border:1px solid #dfe5e0;padding:14px;border-radius:8px}.acquisition-status dt{font-size:12px;color:#5f6c64}.acquisition-status dd{font-size:14px;overflow-wrap:anywhere;margin-top:6px}.acquisition-links,.acquisition-actions{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}.acquisition-links a{display:inline-flex;align-items:center;gap:5px;text-decoration:underline;font-size:13px}.acquisition-issues{padding-left:20px;list-style:disc;font-size:12px;line-height:1.7}.acquisition-warning{background:#fff3da;padding:12px;border-radius:8px;color:#67461c}.acquisition-issues small{overflow-wrap:anywhere}
+
+.information-page.landing-page {
+  width: min(1100px, calc(100% - 32px));
+  padding-top: clamp(24px, 5vw, 64px);
+  overflow-wrap: anywhere;
+}
+.information-page.landing-page > header {
+  max-width: none;
+  padding: clamp(24px, 6vw, 80px);
+  background: #f1e7df;
+  border-radius: 18px;
+  text-align: center;
+  color: #1c0710;
+}
+.information-page.landing-page > header h1 {
+  margin: 0 auto 18px;
+  font-size: clamp(2rem, 5vw, 4.5rem);
+  text-wrap: balance;
+}
+.information-page.landing-page > header > p:last-child {
+  margin: auto;
+  max-width: 62ch;
+  color: #622f2e;
+  font-size: clamp(1rem, 1.6vw, 1.25rem);
+  white-space: pre-line;
+}
+.information-page.landing-page > section,
+.information-page.landing-page > .store-content-blocks {
+  max-width: 800px;
+  margin-inline: auto;
+}
+.information-page.landing-page .store-content-blocks .btn {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  padding: 12px 24px;
+  background: #622f2e;
+  color: #fffdfa;
+  text-decoration: none;
+  white-space: normal;
+}

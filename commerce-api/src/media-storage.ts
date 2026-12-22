@@ -7,7 +7,7 @@ import type { AppConfig } from "./config.js";
 import { AppError } from "./errors.js";
 
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
-const generatedName = new RegExp(`^(?:${uuid}(?:-thumb)?\\.webp|brand-${uuid}\\.png)$`, "i");
+const generatedName = new RegExp(`^(?:${uuid}(?:-thumb)?\\.webp|landing-${uuid}\\.mp4|brand-${uuid}\\.png)$`, "i");
 export const mediaRetentionPolicy = "retain-published" as const;
 export type MediaStorageStatus = {
   provider: "local" | "s3";
@@ -18,7 +18,7 @@ export type MediaStorageStatus = {
   reason: "S3_CONFIGURATION_INCOMPLETE" | "EPHEMERAL_LOCAL_STORAGE" | null;
   retentionPolicy: typeof mediaRetentionPolicy;
 };
-export type MediaFile = { name: string; data: Buffer; contentType: "image/webp" | "image/png" };
+export type MediaFile = { name: string; data: Buffer; contentType: "image/webp" | "image/png" | "video/mp4" };
 export interface MediaStorage {
   readonly status: MediaStorageStatus;
   readonly publicBaseUrl: string;

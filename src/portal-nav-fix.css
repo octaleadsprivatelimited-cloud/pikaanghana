@@ -634,67 +634,6 @@
   border-color: #b94334;
   box-shadow: 0 0 0 1px #b94334;
 }
-.account-auth-methods {
-  display: grid;
-  padding: 0 20px;
-}
-.account-auth-methods article {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--p-line);
-}
-.account-auth-methods article:first-child {
-  border-top: 1px solid var(--p-line);
-}
-.account-auth-methods article > svg,
-.account-google-mark {
-  width: 34px;
-  height: 34px;
-  padding: 9px;
-  border-radius: 8px;
-  background: #f0f3f1;
-  color: #34453e;
-}
-.account-google-mark {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  color: #3565b8;
-  font-size: 14px;
-  font-weight: 750;
-}
-.account-auth-methods article > span:not(.account-google-mark) {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-.account-auth-methods strong {
-  font-size: 10px;
-}
-.account-auth-methods small {
-  margin-top: 4px;
-  color: var(--p-muted);
-  font-size: 8px;
-  line-height: 1.45;
-}
-.account-auth-methods em {
-  padding: 5px 8px;
-  border-radius: 20px;
-  font-size: 7px;
-  font-style: normal;
-  white-space: nowrap;
-}
-.account-auth-methods em.is-on {
-  background: #e7f4ed;
-  color: #337553;
-}
-.account-auth-methods em.is-off {
-  background: #f2f3f2;
-  color: #737b77;
-}
 .account-google-link {
   margin: 18px 20px 0;
   padding: 17px;
@@ -860,13 +799,6 @@
   margin-top: 13px;
 }
 @media (max-width: 700px) {
-  .account-auth-methods article {
-    grid-template-columns: 34px minmax(0, 1fr);
-  }
-  .account-auth-methods em {
-    grid-column: 2;
-    justify-self: start;
-  }
   .account-reauth-methods > div {
     grid-template-columns: 1fr;
   }

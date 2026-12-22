@@ -50,6 +50,12 @@ export function MobileAppNav() {
       </Link>
       <Link
         to="/cart"
+        aria-haspopup={path === "/" ? "dialog" : undefined}
+        onClick={event => {
+          if (path !== "/" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          event.currentTarget.dispatchEvent(new Event("store:open-bag", { bubbles: true }));
+        }}
         className={path === "/cart" ? "active cart-tab" : "cart-tab"}
         aria-current={path === "/cart" ? "page" : undefined}
       >

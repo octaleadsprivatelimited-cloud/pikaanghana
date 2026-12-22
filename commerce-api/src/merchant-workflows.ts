@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type express from "express";
 import { z } from "zod";
-import { automationTriggers, type AutomationTrigger } from "./commerce-workflow-contract.js";
+import { automationTriggers } from "./commerce-workflow-contract.js";
 import { requireWorkflowDb, type WorkflowAccess } from "./commerce-workflow-approval.js";
 import { AppError } from "./errors.js";
 import { localCampaignsAllowed } from "./local-campaigns.js";

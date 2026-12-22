@@ -1,3 +1,5 @@
+import { galleryForOptions } from "@/lib/product-gallery";
+import { ColourDot } from "@/lib/colour-swatches";
 import { isVariantAvailable } from "@/lib/variant-availability";
 import { useState, type ReactElement } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -64,17 +66,18 @@ function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { pro
     finally { setPending(false); }
   };
   const variantLabel = (variant: Variant) => variant.title || Object.values(variant.options).join(" / ") || variant.sku;
-  const photo = chosen?.image || product.image;
+  const preview = galleryForOptions(product.media ?? [], selected, chosen?.id).find(item => item.type === "IMAGE");
+  const photo = product.media?.length ? preview?.url : chosen?.image || product.image;
 
   return <div className="product-quick-add-body" aria-busy={pending}>
     <div className="product-quick-add-intro" data-has-photo={Boolean(photo)}>
-      {photo && (failedPhotos.has(photo) ? <div className="product-quick-add-photo-fallback" role="img" aria-label="Product photo unavailable"><ImageOff aria-hidden="true" /></div> : <img src={photo} alt={chosen?.imageAlt || product.imageAlt || product.name} onError={() => setFailedPhotos(previous => new Set(previous).add(photo))} />)}
+      {photo && (failedPhotos.has(photo) ? <div className="product-quick-add-photo-fallback" role="img" aria-label="Product photo unavailable"><ImageOff aria-hidden="true" /></div> : <img src={photo} alt={preview?.alt || chosen?.imageAlt || product.imageAlt || product.name} onError={() => setFailedPhotos(previous => new Set(previous).add(photo))} />)}
       <div><p>{product.category}</p><Dialog.Title>{product.name}</Dialog.Title><strong>{money(priceIncludingTax(price, product.taxRate, product.priceIncludesTax))}</strong><Dialog.Description>Choose your options before adding this piece to your bag.</Dialog.Description></div>
     </div>
     <div className="product-quick-add-selections">
       {groups.map(group => <fieldset key={group.name} disabled={pending}>
         <legend>{group.name}{selected[group.name] && <span>{selected[group.name]}</span>}</legend>
-        <div>{group.values.map(value => <button key={value} type="button" aria-pressed={selected[group.name] === value} disabled={!canChoose(group.name, value) && selected[group.name] !== value} onClick={() => choose(group.name, value)}>{value}</button>)}</div>
+        <div>{group.values.map(value => <button key={value} type="button" aria-pressed={selected[group.name] === value} disabled={!canChoose(group.name, value) && selected[group.name] !== value} onClick={() => choose(group.name, value)}><ColourDot product={product} name={group.name} value={value} />{value}</button>)}</div>
       </fieldset>)}
       {groups.length === 0 && <fieldset disabled={pending}><legend>Choose an option</legend><div className="product-quick-add-variant-list">{variants.map(variant => <button key={variant.id} type="button" aria-pressed={variantId === variant.id} disabled={!isVariantAvailable(variant)} onClick={() => { setVariantId(variant.id); setError(""); }}>{variantLabel(variant)} <strong>{money(priceIncludingTax(variant.price, product.taxRate, product.priceIncludesTax))}</strong></button>)}</div></fieldset>}
     </div>

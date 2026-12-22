@@ -1,3 +1,4 @@
+import { validateMediaColour } from "./media-colours.js";
 import crypto from "node:crypto";
 import { AppError } from "./errors.js";
 import { refundMinorUnits, requireRefundAmount } from "./refund-amounts.js";
@@ -59,7 +60,7 @@ export type StoredProduct = import("./product-presentation-contract.js").Product
   specifications: Record<string, string>;
   seoTitle?: string;
   seoDescription?: string;
-  media: Array<{ id: string; url: string; alt: string; type: import("./product-presentation-contract.js").ProductAssetKind; position: number; variantId?: string }>;
+  media: Array<{ id: string; url: string; alt: string; type: import("./product-presentation-contract.js").ProductAssetKind; position: number; variantId?: string; colour?: string | null }>;
   variants: StoredVariant[];
   createdAt: string;
   updatedAt: string;
@@ -362,6 +363,7 @@ export class CommerceStore {
     }
     const mediaIds = new Set<string>();
     for (const media of input.media) {
+      validateMediaColour(input.variants, media);
       if (mediaIds.has(media.id))
         throw new AppError(
           409,

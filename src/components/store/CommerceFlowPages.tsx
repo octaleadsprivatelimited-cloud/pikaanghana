@@ -1,3 +1,4 @@
+import { CheckoutCoupons } from "./CheckoutCoupons";
 import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { loadPortalSession } from "@/lib/portal-auth";
 import { AccountGiftCards, chooseGiftCard, chosenGiftCard } from "../portal/AccountCommerceTools";
@@ -15,6 +16,7 @@ import {
   Plus,
   ShieldCheck,
   ShoppingBag,
+  Trash2,
   Truck,
 } from "lucide-react";
 import { trackCommerceEvent } from "@/lib/analytics";
@@ -79,6 +81,7 @@ type CheckoutQuote = {
   freeShipping: boolean;
 };
 type PendingPayment = {
+  provider: string;
   analytics: ReturnType<typeof analyticsPurchase>;
   orderNumber: string;
   total: number;
@@ -135,7 +138,7 @@ function useCoupon(lines: ReturnType<typeof useCommerceCart>["lines"]) {
     if (saved) void apply(saved, false);
     return invalidate;
   }, [apply, invalidate]);
-  return { input, setInput, applied: result?.cartKey === cartKey ? result.coupon : null, busy, error, apply: (code = input) => apply(code), remove };
+  return { cartKey, input, setInput, applied: result?.cartKey === cartKey ? result.coupon : null, busy, error, apply: (code = input) => apply(code), remove };
 }
 function CouponEntry({ coupon }: { coupon: ReturnType<typeof useCoupon> }) {
   return <div className="store-coupon-entry">
@@ -168,7 +171,6 @@ export function CartPage() {
     <StorePage>
       <main className="cart-page">
         <div className="flow-title">
-          <p className="eyebrow">Your selection</p>
           <h1>Shopping bag</h1>
           <span>
             {cart.count} {cart.count === 1 ? "item" : "items"}
@@ -202,10 +204,9 @@ export function CartPage() {
                       product.glyph
                     )}
                   </div>
-                  <div>
-                    <small>{product.category}</small>
+                  <div className="bag-item-info">
                     <h2>{product.name}</h2>
-                    {variant && (
+                    {variant && (!workspace.loaded || (product.variants?.length ?? 0) < 2) && (
                       <p>
                         {variant.title || Object.entries(variant.options)
                           .map(([k, v]) => `${k}: ${v}`)
@@ -215,15 +216,11 @@ export function CartPage() {
                     {unresolved && (
                       <p role="alert">This option changed. Remove it and select an available option again.</p>
                     )}
-                    {workspace.loaded && variant && (product.variants?.length || 0) > 1 && <label className="bag-option">Change option
+                    {workspace.loaded && variant && (product.variants?.length || 0) > 1 && <label className="bag-option">
                       <select value={variant.id} aria-label={`Change option for ${product.name}`} disabled={cart.pending || workspace.busy} onChange={event => void workspace.update({ action: "replace", variantId: variant.id, nextVariantId: event.target.value, quantity: entry.quantity })}>
                         {product.variants?.map(option => <option key={option.id} value={option.id} disabled={option.id !== variant.id && variantPurchaseLimit(option) < entry.quantity}>{option.title || Object.values(option.options).join(" / ")}</option>)}
                       </select>
                     </label>}
-                    {workspace.loaded && entry.variantId && <button type="button" disabled={cart.pending || workspace.busy} onClick={() => void workspace.update({ action: "save", variantId: entry.variantId!, quantity: entry.quantity })}>Save for later</button>}
-                    <button disabled={cart.pending} onClick={() => { void cart.update(index, 0); }}>
-                      Remove
-                    </button>
                   </div>
                   <div className="line-qty">
                     <button
@@ -240,6 +237,12 @@ export function CartPage() {
                       aria-label={`Increase ${product.name} quantity`}
                     >
                       <Plus />
+                    </button>
+                  </div>
+                  <div className="bag-item-actions">
+                    {workspace.loaded && entry.variantId && <button type="button" disabled={cart.pending || workspace.busy} onClick={() => void workspace.update({ action: "save", variantId: entry.variantId!, quantity: entry.quantity })}>Save for later</button>}
+                    <button disabled={cart.pending} onClick={() => { void cart.update(index, 0); }}>
+                      Remove
                     </button>
                   </div>
                   <strong>{money(unitPrice * entry.quantity)}</strong>
@@ -271,9 +274,17 @@ export function CartPage() {
                 <span>{storefront.gstPricing === "INCLUSIVE" ? "Estimated total" : !qualifiesForFreeShipping && !fixedDelivery ? "Estimated total before delivery and GST" : "Estimated total before GST"}</span>
                 <b>{money(estimatedTotal)}</b>
               </div>
-              {storefrontPreview ? <p>Sample prices for this website preview.</p> : <CouponEntry coupon={coupon} />}
+              {storefrontPreview ? <p>Sample prices for this website preview.</p> : <>
+                <CouponEntry coupon={coupon} />
+                <CheckoutCoupons lines={cart.lines} applied={coupon.applied?.code}
+                  disabled={cart.loading || cart.pending || workspace.busy || coupon.busy}
+                  apply={code => void coupon.apply(code)} />
+              </>}
               {storefront.settingsLoaded !== false && storefront.freeShippingThreshold > 0 && <p className="bag-progress">{qualifiesForFreeShipping ? "Free delivery reached" : `${money(Math.max(0, storefront.freeShippingThreshold - cart.subtotal))} more in items for free delivery`}<progress aria-label="Progress toward free delivery" max={storefront.freeShippingThreshold} value={qualifiesForFreeShipping ? storefront.freeShippingThreshold : Math.min(cart.subtotal, storefront.freeShippingThreshold)} /></p>}
-              {workspace.loaded && <CartNote key={workspace.note} savedNote={workspace.note} disabled={workspace.busy} save={workspace.saveNote} />}
+              {workspace.loaded && <details className="order-extra">
+                <summary>{workspace.note ? "Edit delivery note" : "Add delivery note"}</summary>
+                <CartNote key={workspace.note} savedNote={workspace.note} disabled={workspace.busy} save={workspace.saveNote} />
+              </details>}
               <Link to="/checkout">
                 {storefrontPreview ? "Ordering opens soon" : "Proceed to checkout"} <ArrowRight />
               </Link>
@@ -317,10 +328,16 @@ export function CheckoutPage() {
   const editedDetails = useRef(new Set<string>());
   const checkoutProfile = useRef<(CheckoutProfile & { role: string }) | null>(null);
   const [savedAddresses, setSavedAddresses] = useState<SavedCheckoutAddress[]>([]);
+  const [savingAddress, setSavingAddress] = useState(false);
+  const [makePrimary, setMakePrimary] = useState(false);
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const streetInput = useRef<HTMLInputElement>(null);
+  const phoneInput = useRef<HTMLInputElement>(null);
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [savedDetailsStatus, setSavedDetailsStatus] = useState<"loading" | "ready" | "guest" | "error">("loading");
   const [savedDetailsAttempt, setSavedDetailsAttempt] = useState(0);
   const quoteRequestSequence = useRef(0);
+  const [areaIndex, setAreaIndex] = useState("");
   const [lookupPin, setLookupPin] = useState("");
   const [sameBillingAddress, setSameBillingAddress] = useState(true);
   const [billingAddress, setBillingAddress] = useState<CheckoutAddress & { postalCode: string }>({ line1: "", line2: "", city: "", state: "", postalCode: "", country: "IN" });
@@ -335,18 +352,21 @@ export function CheckoutPage() {
     [contact, setContact] = useState<CheckoutContact>({ name: "", email: "", phone: "" }),
     [address, setAddress] = useState<CheckoutAddress>({ line1: "", line2: "", city: "", state: "", country: "IN" }),
     [paymentProvider, setPaymentProvider] = useState("cod"),
-    [cashfreeEnabled, setCashfreeEnabled] = useState(false),
+    [onlineGateway, setOnlineGateway] = useState<"cashfree" | "razorpay" | "">(""),
     [manualBankEnabled, setManualBankEnabled] = useState(false),
     [manualPayment, setManualPayment] = useState<{ instructions: string; number: string; total: number } | null>(null),
     [codEnabled, setCodEnabled] = useState(false),
     [checkoutAvailability, setCheckoutAvailability] = useState<"loading" | "ready" | "unavailable" | "error">("loading"),
     [selectedService, setSelectedService] = useState(""),
-    [quote, setQuote] = useState<CheckoutQuote | null>(null),
+    [quoted, setQuote] = useState<{ cartKey: string; value: CheckoutQuote } | null>(null),
     [quoteBusy, setQuoteBusy] = useState(false),
     [quoteError, setQuoteError] = useState(""),
     [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null),
     [paymentSubmitted, setPaymentSubmitted] = useState<PendingPayment | null>(null),
     [busy, setBusy] = useState(false);
+  const quote = quoted?.cartKey === coupon.cartKey ? quoted.value : null;
+  const cartUpdating = !backorderId && (cart.pending || cart.loading || workspace.busy);
+  const quantityLocked = cartUpdating || busy || quoteBusy || coupon.busy;
   useCommerceImpression("begin_checkout", analyticsItemsForCart(cart.lines), undefined, !backorderId && checkoutAvailability === "ready");
   const postalLookup = usePostalLookup(lookupPin, location => {
     const suggestion = { ...(location.city ? { city: location.city } : {}), ...(location.state ? { state: location.state } : {}) };
@@ -354,23 +374,30 @@ export function CheckoutPage() {
     for (const field of Object.keys(suggestion)) editedDetails.current.add(field);
   });
 
+  const canSaveAddress = savedDetailsStatus === "ready" && checkoutProfile.current?.role === "CUSTOMER";
+  const selectedAddress = savedAddresses.find(item => item.id === selectedAddressId);
+  const validPhone = /^[6-9]\d{9}$/.test(contact.phone);
+  const selectedArea = areaIndex ? postalLookup.location?.areas[Number(areaIndex)] : undefined;
+  const deliveryLine2 = [address.line2.trim(), selectedArea?.name].filter(Boolean).join(", ");
+
   const checkCheckoutAvailability = useCallback(async () => {
     setCheckoutAvailability(current => current === "ready" ? current : "loading");
     try {
-      const result = await commerceApi<{ cashfree: { enabled: boolean }; cod: { enabled: boolean }; manualBank?: { enabled: boolean }; giftCard?: { enabled: boolean };
+      const result = await commerceApi<{ onlineGateway?: "cashfree" | "razorpay" | null; cashfree: { enabled: boolean }; cod: { enabled: boolean }; manualBank?: { enabled: boolean }; giftCard?: { enabled: boolean };
         testPayment?: { mode: "AUTO" | "MANUAL"; methods: SimulatedPaymentMethod[] }; checkout: { enabled: boolean } }>("/api/v1/payments/providers");
-      setCashfreeEnabled(!backorderId && result.cashfree.enabled);
+      const gateway = backorderId ? "" : result.onlineGateway ?? (result.cashfree.enabled ? "cashfree" : "");
+      setOnlineGateway(gateway);
       setCodEnabled(result.cod.enabled);
       setManualBankEnabled(result.manualBank?.enabled === true);
       setTestPayment(result.testPayment);
       setPaymentProvider(current => {
-        if (!backorderId && current === "gift_card" && result.giftCard?.enabled || current === "cod" && result.cod.enabled || !backorderId && current === "cashfree" && result.cashfree.enabled || current === "manual_bank" && result.manualBank?.enabled ||
+        if (!backorderId && current === "gift_card" && result.giftCard?.enabled || current === "cod" && result.cod.enabled || gateway && current === gateway || current === "manual_bank" && result.manualBank?.enabled ||
           result.testPayment?.methods.some(method => method === current)) return current;
-        return !backorderId && result.cashfree.enabled ? "cashfree" : result.cod.enabled ? "cod" : result.manualBank?.enabled ? "manual_bank" : !backorderId && result.giftCard?.enabled ? "gift_card" : result.testPayment?.methods[0] ?? "";
+        return gateway ? gateway : result.cod.enabled ? "cod" : result.manualBank?.enabled ? "manual_bank" : !backorderId && result.giftCard?.enabled ? "gift_card" : result.testPayment?.methods[0] ?? "";
       });
       setCheckoutAvailability(result.checkout?.enabled && (!backorderId || result.cod.enabled || result.manualBank?.enabled || result.testPayment?.methods.length) ? "ready" : "unavailable");
     } catch {
-      setCashfreeEnabled(false);
+      setOnlineGateway("");
       setCodEnabled(false);
       setManualBankEnabled(false);
       setTestPayment(undefined);
@@ -448,6 +475,9 @@ export function CheckoutPage() {
     setAddress((current) => ({ ...current, [field]: value }));
   };
   const chooseSavedAddress = (id: string) => {
+    setMakePrimary(false);
+    setPhoneTouched(false);
+    setAreaIndex("");
     setLookupPin("");
     setSelectedAddressId(id);
     for (const field of deliveryFields) editedDetails.current.add(field);
@@ -527,7 +557,7 @@ export function CheckoutPage() {
         }
       }
       if (sequence !== quoteRequestSequence.current) return null;
-      setQuote(nextQuote);
+      setQuote({ cartKey: coupon.cartKey, value: nextQuote });
       setSelectedService(!service && step === 1 && nextQuote.selectedShipping.fulfillment === "PICKUP" ? "" : nextQuote.selectedShipping.service);
       return nextQuote;
     } catch (error) {
@@ -547,12 +577,15 @@ export function CheckoutPage() {
     }
   };
 
-  const validateDeliveryDetails = () => {
+  const validateDeliveryDetails = (deliveryOnly = false) => {
+    if (deliveryLine2.length > 200) { toast.error("Shorten the apartment or area details to 200 characters."); return false; }
     if (!/^[1-9]\d{5}$/.test(postalCode)) {
       toast.error("Enter a valid 6-digit PIN code");
       return false;
     }
-    if (!/^[6-9]\d{9}$/.test(contact.phone)) {
+    if (!validPhone) {
+      setPhoneTouched(true);
+      phoneInput.current?.focus();
       toast.error("Enter a valid 10-digit Indian mobile number. The +91 country code is already selected.");
       return false;
     }
@@ -566,17 +599,45 @@ export function CheckoutPage() {
       toast.error("Complete your contact and delivery address");
       return false;
     }
-    if (!sameBillingAddress && (billingAddress.line1.trim().length < 3 || billingAddress.city.trim().length < 2 || billingAddress.state.trim().length < 2 || !/^[1-9]\d{5}$/.test(billingAddress.postalCode))) {
+    if (!deliveryOnly && !sameBillingAddress && (billingAddress.line1.trim().length < 3 || billingAddress.city.trim().length < 2 || billingAddress.state.trim().length < 2 || !/^[1-9]\d{5}$/.test(billingAddress.postalCode))) {
       toast.error("Complete the billing address and enter a valid PIN code.");
       return false;
     }
     return true;
   };
 
+  const saveDeliveryAddress = async (existing?: SavedCheckoutAddress) => {
+    if (!canSaveAddress || savingAddress || (!existing && !validateDeliveryDetails(true))) return;
+    setSavingAddress(true);
+    try {
+      const payload = existing
+        ? { ...existing, line2: existing.line2 ?? undefined, phone: existing.phone || undefined, isDefault: true }
+        : { ...address, line2: deliveryLine2, postalCode, label: "Delivery", phone: normalizeMobile(contact.phone), isDefault: makePrimary };
+      const saved = await commerceApi<SavedCheckoutAddress>(
+        existing ? `/api/v1/account/addresses/${encodeURIComponent(existing.id)}` : "/api/v1/account/addresses",
+        { method: existing ? "PUT" : "POST", body: JSON.stringify(payload) },
+      );
+      setSavedAddresses(current => [saved, ...current.filter(item => item.id !== saved.id)
+        .map(item => saved.isDefault ? { ...item, isDefault: false } : item)]);
+      if (!existing) {
+        setAddress(current => ({ ...current, line2: deliveryLine2 }));
+        setAreaIndex("");
+        setLookupPin("");
+        setMakePrimary(false);
+      }
+      setSelectedAddressId(saved.id);
+      toast.success(saved.isDefault ? "Primary delivery address saved" : "Delivery address saved");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the address. Please try again.");
+    } finally {
+      setSavingAddress(false);
+    }
+  };
+
   const continueToDelivery = async () => {
     if (!validateDeliveryDetails()) return;
     if (!backorderId) trackCampaignCheckoutStart();
-    const defaultProvider = cashfreeEnabled ? "cashfree" : manualBankEnabled ? "manual_bank" : codEnabled ? "cod" : testPayment?.methods[0] ?? "";
+    const defaultProvider = onlineGateway ? onlineGateway : manualBankEnabled ? "manual_bank" : codEnabled ? "cod" : testPayment?.methods[0] ?? "";
     const alternative = paymentProvider === "cod" && defaultProvider !== "cod" || paymentProvider === "gift_card" ? defaultProvider : "";
     if (await requestQuote(paymentProvider, "", !alternative)) { setStep(2); return; }
     if (!alternative) return;
@@ -600,10 +661,11 @@ export function CheckoutPage() {
   };
 
   useEffect(() => {
-    if (step >= 2 && !coupon.busy) void requestQuote(paymentProvider, selectedService);
-  // Requote only when the applied coupon changes; requestQuote reads current checkout state.
+    if (step >= 2 && checkoutCount && !cartUpdating && !coupon.busy && !busy && !pendingPayment && !paymentSubmitted)
+      void requestQuote(paymentProvider, selectedService);
+  // A changed bag needs fresh delivery rates even when no coupon is applied.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coupon.applied?.code, coupon.applied?.discount, coupon.applied?.freeShipping, coupon.busy]);
+  }, [coupon.cartKey, cartUpdating, coupon.applied?.code, coupon.applied?.discount, coupon.applied?.freeShipping, coupon.busy]);
   useEffect(() => {
     if (step >= 2 && paymentProvider) void requestQuote(paymentProvider, selectedService);
   // An admin pricing update replaces the displayed quote; placement also revalidates it.
@@ -640,8 +702,30 @@ export function CheckoutPage() {
     setPaymentSubmitted(null);
     setPlaced(true);
   };
-  const openCashfree = async (payment: { externalId: string; clientToken?: string; environment?: "TEST" | "LIVE"; attemptToken: string }, _number: string) => {
+  const openGateway = async (payment: { externalId: string; clientToken?: string; environment?: "TEST" | "LIVE" }, provider: string) => {
     if (!payment.clientToken) throw new Error("Payment session is unavailable. Please retry.");
+    if (provider === "razorpay") {
+      const browser = window as Window & { Razorpay?: new (options: {
+        key: string; order_id: string; name: string; handler: () => void; modal: { ondismiss: () => void };
+      }) => { open: () => void } };
+      if (!browser.Razorpay) await new Promise<void>((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.onload = () => resolve();
+        script.onerror = () => { script.remove(); reject(new Error("Unable to load Razorpay. Please retry.")); };
+        document.head.appendChild(script);
+      });
+      const Razorpay = browser.Razorpay;
+      if (!Razorpay) throw new Error("Razorpay is unavailable.");
+      return new Promise<void>((resolve, reject) => {
+        new Razorpay({
+          key: payment.clientToken!, order_id: payment.externalId, name: "pikaanghana",
+          handler: () => resolve(),
+          modal: { ondismiss: () => reject(new Error("Payment window closed. You can retry this order.")) },
+        }).open();
+      });
+    }
+    if (provider !== "cashfree") throw new Error("Unsupported payment method.");
     if (!(window as any).Cashfree) await new Promise<void>((resolve, reject) => {
       const script = document.createElement("script");
       script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
@@ -655,7 +739,7 @@ export function CheckoutPage() {
     if (result?.error) throw new Error(result.error.message || "Payment was not completed. You can retry safely.");
   };
   const placeOrder = async () => {
-    if (coupon.busy) return;
+    if (coupon.busy || cartUpdating) return;
     if (!acceptedTerms) { toast.error("Accept the store terms and returns policy to continue."); return; }
     if (!validateDeliveryDetails()) {
       setStep(1);
@@ -690,7 +774,7 @@ export function CheckoutPage() {
         {
           method: "POST",
           headers: { "idempotency-key": backorderId ? `retail-backorder:${backorderId}` : checkoutKey.current },
-          body: JSON.stringify({ lines: submittedLines, retailBackorderId: backorderId, postalCode, paymentProvider, shippingService: latestQuote.selectedShipping.service, expectedTotal: latestQuote.total, contact: { ...contact, phone: normalizeMobile(contact.phone) }, shippingAddress: address, billingAddress: sameBillingAddress ? undefined : billingAddress, couponCode: coupon.applied?.code, giftCardId: paymentProvider === "gift_card" ? giftId : undefined, gstin:gstin||undefined, deliveryInstructions: backorderId ? undefined : workspace.note || undefined, acceptedTerms: "2026-12-07", campaignToken: backorderId ? undefined : readLocalCampaignToken() }),
+          body: JSON.stringify({ lines: submittedLines, retailBackorderId: backorderId, postalCode, paymentProvider, shippingService: latestQuote.selectedShipping.service, expectedTotal: latestQuote.total, contact: { ...contact, phone: normalizeMobile(contact.phone) }, shippingAddress: { ...address, line2: deliveryLine2 }, billingAddress: sameBillingAddress ? undefined : billingAddress, couponCode: coupon.applied?.code, giftCardId: paymentProvider === "gift_card" ? giftId : undefined, gstin:gstin||undefined, deliveryInstructions: backorderId ? undefined : workspace.note || undefined, acceptedTerms: "2026-12-07", campaignToken: backorderId ? undefined : readLocalCampaignToken() }),
         },
       );
       // An accepted order consumes only its submitted quantities. Later bag
@@ -701,7 +785,7 @@ export function CheckoutPage() {
         items: orderAnalytics.items,
         currency: orderAnalytics.currency,
         value: orderAnalytics.value,
-        payment_type: paymentProvider === "cod" ? "Cash on delivery" : paymentProvider === "manual_bank" ? "Manual bank transfer" : paymentProvider === "gift_card" ? "Gift card" : "Cashfree",
+        payment_type: paymentProvider === "cod" ? "Cash on delivery" : paymentProvider === "manual_bank" ? "Manual bank transfer" : paymentProvider === "gift_card" ? "Gift card" : paymentProvider === "razorpay" ? "Razorpay" : "Cashfree",
       }, { dedupeKey: `payment-info:${result.order.number}` });
       setOrderNumber(result.order.number);
       const etaDays = result.shipping?.etaDays ?? latestQuote.selectedShipping.etaDays;
@@ -719,7 +803,7 @@ export function CheckoutPage() {
         const message =
           "The selected payment gateway is temporarily unavailable. Your saved order can be retried safely below.";
         setPendingPayment({
-          analytics: orderAnalytics,
+          provider: paymentProvider, analytics: orderAnalytics,
           orderNumber: result.order.number,
           total: result.order.total,
           etaDays,
@@ -732,7 +816,7 @@ export function CheckoutPage() {
       if (paymentProvider !== "cod" && paymentProvider !== "gift_card") {
         if (!result.payment) {
           setPendingPayment({
-            analytics: orderAnalytics,
+            provider: paymentProvider, analytics: orderAnalytics,
             orderNumber: result.order.number,
             total: result.order.total,
             etaDays,
@@ -743,14 +827,14 @@ export function CheckoutPage() {
           return;
         }
         try {
-          await openCashfree({ ...result.payment, attemptToken: result.paymentAttemptToken! }, result.order.number);
+          await openGateway(result.payment, paymentProvider);
         } catch (error) {
           const message =
             error instanceof Error
               ? error.message
               : "The payment attempt could not be completed.";
           setPendingPayment({
-            analytics: orderAnalytics,
+            provider: paymentProvider, analytics: orderAnalytics,
             orderNumber: result.order.number,
             total: result.order.total,
             etaDays,
@@ -761,7 +845,7 @@ export function CheckoutPage() {
           return;
         }
         const submitted = {
-          analytics: orderAnalytics,
+          provider: paymentProvider, analytics: orderAnalytics,
           orderNumber: result.order.number,
           total: result.order.total,
           etaDays,
@@ -789,8 +873,8 @@ export function CheckoutPage() {
   const verifySubmittedPayment = async (submitted: PendingPayment) => {
     setBusy(true);
     try {
-      const result = await commerceApi<{ status: string; orderStatus: string }>("/api/v1/payments/verify", { method: "POST", body: JSON.stringify({ orderNumber: submitted.orderNumber, provider: "cashfree", attemptToken: submitted.attemptToken }) });
-      if (purchaseIsConfirmed("cashfree", result.orderStatus, result.status)) completeOrder(submitted.orderNumber, submitted.total, submitted.etaDays, submitted.analytics);
+      const result = await commerceApi<{ status: string; orderStatus: string }>("/api/v1/payments/verify", { method: "POST", body: JSON.stringify({ orderNumber: submitted.orderNumber, provider: submitted.provider, attemptToken: submitted.attemptToken }) });
+      if (purchaseIsConfirmed(submitted.provider, result.orderStatus, result.status)) completeOrder(submitted.orderNumber, submitted.total, submitted.etaDays, submitted.analytics);
       else toast.info("Payment is still awaiting confirmation. Please check again shortly.");
     } catch (error) { toast.error(error instanceof Error ? error.message : "Payment verification is temporarily unavailable"); }
     finally { setBusy(false); }
@@ -807,11 +891,11 @@ export function CheckoutPage() {
         method: "POST",
         body: JSON.stringify({
           orderNumber: pendingPayment.orderNumber,
-          provider: "cashfree",
+          provider: pendingPayment.provider,
           attemptToken: pendingPayment.attemptToken,
         }),
       });
-      await openCashfree({ ...result.payment, attemptToken: result.paymentAttemptToken }, result.order.number);
+      await openGateway(result.payment, pendingPayment.provider);
       setPendingPayment(null);
       const submitted = {
         ...pendingPayment,
@@ -839,7 +923,7 @@ export function CheckoutPage() {
     }} /></StorePage>;
   if (backorderId && !checkoutCount && !placed)
     return <StorePage><main className="confirmation"><div role={backorderError ? "alert" : "status"}><h1>{backorderError || "Loading approved backorder…"}</h1><Link to="/account">Return to My account</Link></div></main></StorePage>;
-  if (!placed && checkoutAvailability !== "ready")
+  if (!placed && !pendingPayment && !paymentSubmitted && !manualPayment && !testOrder && checkoutAvailability !== "ready")
     return (
       <StorePage>
         <main className="confirmation">
@@ -954,6 +1038,12 @@ export function CheckoutPage() {
         </main>
       </StorePage>
     );
+  if (!backorderId && !checkoutCount && !cartUpdating && !busy) {
+    return <StorePage><main className="information-page">
+      <h1>Your bag is empty</h1>
+      <Link to="/shop">Continue shopping <ArrowRight /></Link>
+    </main></StorePage>;
+  }
   if (storefront.requireCheckoutAccount && checkoutProfile.current?.role !== "CUSTOMER") {
     return <StorePage><main className="information-page">
       <h1>Sign in to check out</h1>
@@ -989,19 +1079,26 @@ export function CheckoutPage() {
             ))}
           </div>
           {step === 1 && (
-            <div className="checkout-form">
-              <p className="eyebrow">Step 1 of 3</p>
-              <h1>Where should we send it?</h1>
+            <fieldset className="checkout-form" disabled={savingAddress} style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}>
+              <h1>Delivery details</h1>
               {savedDetailsStatus === "loading" ? <p role="status">Loading your saved details… You can also enter them below.</p> : null}
               {savedDetailsStatus === "error" ? <p role="status">Your saved details could not be loaded. Enter them below or <button type="button" onClick={() => setSavedDetailsAttempt((attempt) => attempt + 1)}>try again</button>.</p> : null}
+              {savedDetailsStatus === "ready" && <small>We autofill saved account details. You can edit them for this order.</small>}
               {savedAddresses.length ? <label>
                 Delivery address
                 <select value={selectedAddressId} onChange={(event) => chooseSavedAddress(event.target.value)} autoComplete="off">
                   <option value="">Enter a different address</option>
-                  {savedAddresses.map((item) => <option value={item.id} key={item.id}>{item.label}{item.isDefault ? " (default)" : ""} — {item.line1}, {item.city} {item.postalCode}</option>)}
+                  {savedAddresses.map((item) => <option value={item.id} key={item.id}>{item.label}{item.isDefault ? " (primary)" : ""} — {item.line1}, {item.city} {item.postalCode}</option>)}
                 </select>
-                <small>Check your details below. You can edit every field for this order.</small>
               </label> : null}
+              {selectedAddress && (
+                <div className="checkout-address-actions">
+                  <button type="button" onClick={() => { chooseSavedAddress(""); streetInput.current?.focus(); }}>Add new address</button>
+                  {canSaveAddress && !selectedAddress.isDefault &&
+                    <button type="button" onClick={() => void saveDeliveryAddress(selectedAddress)}>Make primary</button>}
+                </div>
+              )}
+              <div className="checkout-pair">
               <label>
                 Email address
                 <input value={contact.email} onChange={(event) => changeContact("email", event.target.value)} type="email" autoComplete="email" required />
@@ -1011,22 +1108,25 @@ export function CheckoutPage() {
                 Full name
                 <input value={contact.name} onChange={(event) => changeContact("name", event.target.value)} autoComplete="name" required />
               </label>
+              </div>
+              <div className="checkout-pair">
               <label>
                 Address
-                <input value={address.line1} onChange={(event) => changeAddress("line1", event.target.value)} placeholder="House number and street" autoComplete="address-line1" required />
+                <input ref={streetInput} maxLength={200} value={address.line1} onChange={(event) => changeAddress("line1", event.target.value)} placeholder="House number and street" autoComplete="address-line1" required />
               </label>
               <label>
-                Apartment, suite, etc. <small>(optional)</small>
+                Apartment / suite (optional)
                 <input value={address.line2} onChange={(event) => changeAddress("line2", event.target.value)} autoComplete="address-line2" />
               </label>
+              </div>
               <div className="three-fields">
                 <label>
                   City
-                  <input value={address.city} onChange={(event) => changeAddress("city", event.target.value)} autoComplete="address-level2" required />
+                  <input maxLength={100} value={address.city} onChange={(event) => changeAddress("city", event.target.value)} autoComplete="address-level2" required />
                 </label>
                 <label>
                   State
-                  <input value={address.state} onChange={(event) => changeAddress("state", event.target.value)} autoComplete="address-level1" placeholder="State or union territory" required />
+                  <input maxLength={100} value={address.state} onChange={(event) => changeAddress("state", event.target.value)} autoComplete="address-level1" placeholder="State or union territory" required />
                 </label>
                 <label>
                   PIN code
@@ -1037,6 +1137,7 @@ export function CheckoutPage() {
                       editedDetails.current.add("postalCode");
                       setSelectedAddressId("");
                       const pin = event.target.value.replace(/\D/g, "").slice(0, 6);
+                      setAreaIndex("");
                       postalEdits.current.clear();
                       setPostalCode(pin); setLookupPin(pin);
                     }}
@@ -1047,12 +1148,57 @@ export function CheckoutPage() {
                   />
                 </label>
               </div>
-              {postalLookup.message ? <p role="status">{postalLookup.message}{!postalLookup.loading && !postalLookup.location ? <> <button type="button" onClick={postalLookup.retry}>Retry lookup</button></> : null}</p> : <p><small>Enter your PIN code to suggest the city and state. Your house number and street are still required.</small></p>}
+              {postalLookup.location?.areas.length ? (
+                <label>Postal area (optional)
+                  <select value={areaIndex} onChange={event => {
+                    const index = event.target.value;
+                    setAreaIndex(index);
+                    const area = index && postalLookup.location?.areas[Number(index)];
+                    if (area) {
+                      changeAddress("city", area.district);
+                      changeAddress("state", area.state);
+                    }
+                  }}>
+                    <option value="">Select your area</option>
+                    {postalLookup.location.areas.map((area, i) => (
+                      <option key={i} value={i}>{area.name} — {area.district}</option>
+                    ))}
+                  </select>
+                  <small>Area selection autofills city and state. Both are editable.</small>
+                </label>
+              ) : <small role="status">{postalLookup.message || "Enter your PIN to autofill city and state."}
+                {postalLookup.message && !postalLookup.loading && !postalLookup.location && <button type="button" onClick={postalLookup.retry}>Retry lookup</button>}
+              </small>}
               <label>
-                Phone number <small>(required for delivery)</small>
-                <div className="indian-phone-input"><span>+91</span><input aria-label="10-digit mobile number" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={20} pattern="[6-9][0-9]{9}" value={contact.phone} onChange={(event) => changeContact("phone", checkoutMobileInput(event.target.value))} placeholder="9876543210" required /></div>
+                Mobile number
+                <div className="indian-phone-input"><span>+91</span>
+                  <input ref={phoneInput} aria-label="10-digit mobile number" type="tel" inputMode="numeric"
+                    autoComplete="tel-national" pattern="[6-9][0-9]{9}" value={contact.phone}
+                    aria-invalid={phoneTouched && !validPhone} aria-describedby="delivery-phone-help"
+                    onBlur={() => setPhoneTouched(true)}
+                    onChange={event => {
+                      const raw = event.target.value;
+                      const digits = raw.replace(/\D/g, "");
+                      const phone = digits.length > 10 && !(digits.length === 12 && digits.startsWith("91"))
+                        ? digits : checkoutMobileInput(raw);
+                      changeContact("phone", phone);
+                      if (phone.length >= 10) setPhoneTouched(true);
+                    }} placeholder="9876543210" required />
+                </div>
+                <small id="delivery-phone-help" aria-live="polite" style={phoneTouched && !validPhone ? { color: "#922c26" } : undefined}>
+                  {phoneTouched && !validPhone ? "Enter 10 digits starting with 6, 7, 8 or 9. +91 is already included." : null}
+                </small>
               </label>
-              <label>GSTIN <small>(optional, shown on invoice)</small><input value={gstin} onChange={event=>setGstin(event.target.value.toUpperCase())} maxLength={15} placeholder="22AAAAA0000A1Z5" /></label>
+              {canSaveAddress && !selectedAddress && <>
+                <div className="checkout-address-options">
+                  <label><input type="checkbox" checked={makePrimary} onChange={event => setMakePrimary(event.target.checked)} /> Make this my primary delivery address</label>
+                </div>
+                <div className="checkout-address-actions">
+                  <button type="button" onClick={() => void saveDeliveryAddress()}>{savingAddress ? "Saving…" : "Save new address"}</button>
+                </div>
+                <small>Continue without saving to use this address for this order only.</small>
+              </>}
+              <details className="order-extra"><summary>{gstin || "Add GSTIN for invoice"}</summary><label>GSTIN<input value={gstin} onChange={event=>setGstin(event.target.value.toUpperCase())} maxLength={15} placeholder="22AAAAA0000A1Z5" /></label></details>
               <label className="checkout-billing-checkbox"><input type="checkbox" checked={sameBillingAddress} onChange={event => { editedDetails.current.add("billing"); setSameBillingAddress(event.target.checked); }} /> Billing address is the same as delivery</label>
               {!sameBillingAddress && <fieldset className="checkout-billing">
                 <legend>Billing address</legend>
@@ -1064,10 +1210,10 @@ export function CheckoutPage() {
                   <label>Billing PIN code<input autoComplete="billing postal-code" inputMode="numeric" required pattern="[1-9][0-9]{5}" maxLength={6} value={billingAddress.postalCode} onChange={event => setBillingAddress({ ...billingAddress, postalCode: event.target.value.replace(/\D/g, "").slice(0, 6) })} /></label>
                 </div>
               </fieldset>}
-              <button className="continue" onClick={continueToDelivery} disabled={quoteBusy || coupon.busy || !checkoutCount}>
+              <button className="continue" onClick={continueToDelivery} disabled={cartUpdating || quoteBusy || coupon.busy || !checkoutCount}>
                 {quoteBusy ? "Checking delivery…" : "Continue to delivery"} <ArrowRight />
               </button>
-            </div>
+            </fieldset>
           )}
           {step === 2 && (
             <div className="checkout-form">
@@ -1098,7 +1244,7 @@ export function CheckoutPage() {
                   <strong>{rate.shipping ? money(rate.shipping) : "Free"}</strong>
                 </label>
               ))}
-              <button className="continue" onClick={continueToPayment} disabled={quoteBusy || coupon.busy || !quote || !selectedService}>
+              <button className="continue" onClick={continueToPayment} disabled={cartUpdating || quoteBusy || coupon.busy || !quote || !selectedService}>
                 {quoteBusy ? "Updating total…" : "Continue to payment"} <ArrowRight />
               </button>
             </div>
@@ -1113,14 +1259,14 @@ export function CheckoutPage() {
                   <input
                     type="radio"
                     name="pay"
-                    checked={paymentProvider === "cashfree"}
-                    onChange={() => void choosePayment("cashfree")}
-                    disabled={quoteBusy || !cashfreeEnabled}
+                    checked={Boolean(onlineGateway) && paymentProvider === onlineGateway}
+                    onChange={() => void choosePayment(onlineGateway)}
+                    disabled={quoteBusy || !onlineGateway}
                   />
                   <span>
                     <b>Cards, UPI & Netbanking</b>
-                    <small>{cashfreeEnabled ? "Processed securely by Cashfree" : "Online payment is currently unavailable."}</small>
-                    {cashfreeEnabled && storefront.onlinePaymentDiscountEnabled && storefront.onlinePaymentDiscountValue > 0 && <small className="online-offer-note">Save up to {storefront.onlinePaymentDiscountType === "PERCENTAGE" ? `${storefront.onlinePaymentDiscountValue}%` : money(storefront.onlinePaymentDiscountValue)} on items after coupons when paying online. Minimum ₹1 payable.</small>}
+                    <small>{onlineGateway ? `Processed securely by ${onlineGateway === "razorpay" ? "Razorpay" : "Cashfree"}` : "Online payment is currently unavailable."}</small>
+                    {onlineGateway && storefront.onlinePaymentDiscountEnabled && storefront.onlinePaymentDiscountValue > 0 && <small className="online-offer-note">Save up to {storefront.onlinePaymentDiscountType === "PERCENTAGE" ? `${storefront.onlinePaymentDiscountValue}%` : money(storefront.onlinePaymentDiscountValue)} on items after coupons when paying online. Minimum ₹1 payable.</small>}
                   </span>
                 </label>
                 <label>
@@ -1149,7 +1295,7 @@ export function CheckoutPage() {
                 setGiftId(next);
                 chooseGiftCard(next);
                 if (next) choosePayment("gift_card");
-                else if (paymentProvider === "gift_card") choosePayment(codEnabled ? "cod" : cashfreeEnabled ? "cashfree" : manualBankEnabled ? "manual_bank" : testPayment?.methods[0] ?? "");
+                else if (paymentProvider === "gift_card") choosePayment(codEnabled ? "cod" : onlineGateway ? onlineGateway : manualBankEnabled ? "manual_bank" : testPayment?.methods[0] ?? "");
               }}><option value="">Choose a card</option>{giftCards.map(card => <option key={card.id} value={card.id}>Ending {card.suffix} · {money(card.balanceMinor / 100)}</option>)}</select></span></label>}
               <div className="payment-note">
                 <ShieldCheck />
@@ -1165,11 +1311,11 @@ export function CheckoutPage() {
               <button
                 className="continue"
                 onClick={placeOrder}
-                disabled={busy || quoteBusy || coupon.busy || !acceptedTerms || !quote || !checkoutCount || (paymentProvider === "cod" ? !codEnabled : paymentProvider === "manual_bank" ? !manualBankEnabled : paymentProvider === "gift_card" ? quote.giftCard?.id !== giftId : simulatedPaymentMethod(paymentProvider) ? !testPayment?.methods.some(method => method === paymentProvider) : !cashfreeEnabled)}
+                disabled={cartUpdating || busy || quoteBusy || coupon.busy || !acceptedTerms || !quote || !checkoutCount || (paymentProvider === "cod" ? !codEnabled : paymentProvider === "manual_bank" ? !manualBankEnabled : paymentProvider === "gift_card" ? quote.giftCard?.id !== giftId : simulatedPaymentMethod(paymentProvider) ? !testPayment?.methods.some(method => method === paymentProvider) : !onlineGateway)}
               >
                 {busy || quoteBusy
                   ? "Confirming current total…"
-                  : paymentProvider === "gift_card" ? "Place order with gift card" : (paymentProvider === "cashfree" ? "Pay " : "Place order ") +
+                  : paymentProvider === "gift_card" ? "Place order with gift card" : (paymentProvider === onlineGateway ? "Pay " : "Place order ") +
                     money(total)}{" "}
                 <LockKeyhole />
               </button>
@@ -1178,8 +1324,8 @@ export function CheckoutPage() {
         </section>
         <aside>
           <h2>Your order</h2>
-          {backorderId && backorder ? <p>{backorder.quantity} × {backorder.name} · {backorder.title}</p> : cart.lines.map(({ product, entry, variant, unitPrice }, i) => (
-            <div className="checkout-line" key={i}>
+          {backorderId && backorder ? <p>{backorder.quantity} × {backorder.name} · {backorder.title}</p> : cart.lines.map(({ product, entry, variant, unitPrice, index, available, unresolved }) => (
+            <div className="checkout-line" key={entry.variantId || index}>
               <div style={{ background: product.tone }}>
                 {variant?.image || product.image ? (
                   <img
@@ -1189,16 +1335,54 @@ export function CheckoutPage() {
                 ) : (
                   product.glyph
                 )}
-                <i>{entry.quantity}</i>
               </div>
               <span>
                 <b>{product.name}</b>
-                <small>
-                  {variant?.title ||
-                    (variant && Object.values(variant.options).join(" / "))}
-                </small>
+                {(product.variants?.length ?? 0) <= 1 && <small>
+                  {variant?.title || (variant && Object.values(variant.options).join(" / "))}
+                </small>}
               </span>
               <strong>{money(unitPrice * entry.quantity)}</strong>
+              {variant && entry.variantId && (product.variants?.length ?? 0) > 1 && (
+                <label className="checkout-variant">
+                  <span className="sr-only">{Object.keys(variant.options).join(" / ") || "Product option"}</span>
+                  <select value={variant.id} aria-label={`Change size or colour for ${product.name}`}
+                    disabled={quantityLocked || !workspace.loaded}
+                    onChange={event => void workspace.update({
+                      action: "replace", variantId: variant.id, nextVariantId: event.target.value, quantity: entry.quantity,
+                    })}>
+                    {product.variants?.map(option => {
+                      const existing = cart.lines.find(line => line.variant?.id === option.id && line.index !== index);
+                      const unavailable = option.id !== variant.id &&
+                        entry.quantity + (existing?.entry.quantity ?? 0) > variantPurchaseLimit(option);
+                      const title = Object.values(option.options).join(" / ") || option.title || option.sku;
+                      return <option key={option.id} value={option.id} disabled={unavailable}>
+                        {title}{option.price !== variant.price ? ` · ${money(option.price)}` : ""}
+                        {unavailable ? " · Unavailable" : existing ? ` · Combine to ${existing.entry.quantity + entry.quantity}` : ""}
+                      </option>;
+                    })}
+                  </select>
+                </label>
+              )}
+              <div className="checkout-quantity" role="group" aria-label={`Quantity for ${product.name} ${variant?.title || ""}`}>
+                <button type="button" aria-label={`Decrease ${product.name} quantity`}
+                  disabled={quantityLocked || unresolved || entry.quantity <= 1 || available < 1}
+                  onClick={() => void cart.update(index, entry.quantity - 1)}><Minus size={15} /></button>
+                <output aria-live="polite">{entry.quantity}</output>
+                <button type="button" aria-label={`Increase ${product.name} quantity`}
+                  disabled={quantityLocked || unresolved || entry.quantity >= available}
+                  onClick={() => void cart.update(index, entry.quantity + 1)}><Plus size={15} /></button>
+              </div>
+              <button type="button" className="checkout-remove" disabled={quantityLocked}
+                aria-label={`Remove ${product.name} ${variant?.title || ""} from order`}
+                onClick={async () => {
+                  if (await cart.update(index, 0)) {
+                    if (cart.lines.length === 1) coupon.remove();
+                    toast.success(`${product.name} removed from your bag`);
+                  }
+                }}>
+                <Trash2 size={15} aria-hidden="true" /> Remove
+              </button>
             </div>
           ))}
           <hr />
@@ -1225,7 +1409,11 @@ export function CheckoutPage() {
           {coupon.applied&&<p className="coupon-saving"><span>Coupon {coupon.applied.code}</span><b>−{money(quote?.couponDiscount ?? coupon.applied.discount)}</b></p>}
           {quote?.automaticDiscount && <p className="coupon-saving"><span>{quote.automaticDiscount.label}</span><b>{quote.automaticDiscount.discount > 0 ? `−${money(quote.automaticDiscount.discount)}` : "Free delivery"}</b></p>}
           {quote && quote.onlinePaymentDiscount > 0 && <p className="coupon-saving"><span>Online-payment discount</span><b>−{money(quote.onlinePaymentDiscount)}</b></p>}
-          {!backorderId && <CouponEntry coupon={coupon} />}
+          {!backorderId && <>
+            <CouponEntry coupon={coupon} />
+            <CheckoutCoupons lines={cart.lines} applied={coupon.applied?.code} disabled={quantityLocked}
+              apply={code => void coupon.apply(code)} />
+          </>}
           <p className="checkout-total">
             <span>Total</span>
             <b>{money(total)}</b>
@@ -1238,6 +1426,10 @@ export function CheckoutPage() {
 }
 
 const normalizeMobile = (value: string) => { const clean = value.trim().replace(/[\s()-]/g, ""); return /^\d{10}$/.test(clean) ? `+91${clean}` : clean; };
+function staffDestination() {
+  return new URLSearchParams(window.location.search).get("returnTo") === "/admin/landing-pages"
+    ? "/admin/landing-pages" : "/admin";
+}
 function finishCustomerLogin(result: {
   accessToken: string;
   user?: { role: string };
@@ -1245,7 +1437,7 @@ function finishCustomerLogin(result: {
   if (!result.accessToken)
     throw new Error("The sign-in session could not be created.");
   saveAccessToken(result.accessToken);
-  window.location.assign(result.user?.role === "CUSTOMER" ? loginReturnPath(window.location.search) || "/account" : "/admin");
+  window.location.assign(result.user?.role === "CUSTOMER" ? loginReturnPath(window.location.search) || "/account" : staffDestination());
 }
 
 function authErrorMessage(
@@ -1385,7 +1577,7 @@ export function LoginPage() {
     let cancelled = false;
     loadPortalSession().then((session) => {
       if (cancelled) return;
-      const returnPath = session.role === "CUSTOMER" ? loginReturnPath(window.location.search) : null;
+      const returnPath = session.role === "CUSTOMER" ? loginReturnPath(window.location.search) : staffDestination();
       if (returnPath) window.location.replace(returnPath);
       else void navigate({ to: session.role === "CUSTOMER" ? "/account" : "/admin", replace: true });
     }).catch(reason => {

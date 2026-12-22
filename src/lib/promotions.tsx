@@ -2,7 +2,7 @@ import { productPath } from "./product-url";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { commerceApi } from "./commerce-api";
-import { canShowOfferOnPath, popupFrequencyAllows } from "./promotion-visibility";
+import { popupTargets, type PopupPage, popupFrequencyAllows } from "./promotion-visibility";
 import { priceIncludingTax } from "./catalog-price";
 import { money } from "../data/commerce";
 import { OfferDialog } from "../components/store/OfferDialog";
@@ -10,7 +10,11 @@ import { localCatalogPath, useActiveMarket } from "./local-markets";
 
 export type CampaignBase = { id: string; name: string; enabled: boolean; startsAt: string; endsAt: string; audience: "ALL" | "NEW_VISITORS" | "RETURNING_VISITORS" };
 export type Banner = CampaignBase & { eyebrow: string; headline: string; body: string; buttonLabel: string; buttonUrl: string; imageUrl: string; placement: "HOME_HERO" | "HOME_INLINE" | "SHOP_TOP"; backgroundColor: string };
-export type Popup = CampaignBase & { headline: string; body: string; couponCode: string; buttonLabel: string; buttonUrl: string; delaySeconds: number; frequency: "ONCE" | "DAILY" | "EVERY_VISIT" };
+export type Popup = CampaignBase & {
+  position?: "CENTER" | "TOP_LEFT" | "TOP_RIGHT" | "BOTTOM_LEFT" | "BOTTOM_RIGHT";
+  pages?: PopupPage[];
+  openInNewTab?: boolean;
+  headline: string; body: string; couponCode: string; buttonLabel: string; buttonUrl: string; delaySeconds: number; frequency: "ONCE" | "DAILY" | "EVERY_VISIT" };
 export type Announcement = CampaignBase & { message: string; buttonLabel: string; buttonUrl: string; backgroundColor: string; textColor: string };
 export type PromotionConfig = { welcomePopupEnabled: boolean; announcementBars: Announcement[]; banners: Banner[]; popups: Popup[] };
 // No popup is eligible until the site's persisted configuration has loaded.
@@ -62,14 +66,12 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
     };
   }, [market?.country, pathname, showPopup]);
   useEffect(() => {
-    if (!config.welcomePopupEnabled || !canShowOfferOnPath(pathname)) { showPopup(null); return; }
-    // The homepage welcome banner takes priority over a second overlapping dialog.
-    if (pathname === "/" && config.banners.some(item => item.placement === "HOME_HERO" && item.enabled)) { showPopup(null); return; }
-    const current = activePopup.current && config.popups.find(item => item.id === activePopup.current?.id && item.enabled);
+    if (!config.welcomePopupEnabled || !config.popups.some(item => item.enabled && popupTargets(pathname, item.pages))) { showPopup(null); return; }
+    const current = activePopup.current && config.popups.find(item => item.id === activePopup.current?.id && item.enabled && popupTargets(pathname, item.pages));
     // An optional settings refresh must not dismiss an offer the visitor is reading.
     if (current) { showPopup(current); return; }
     showPopup(null);
-    const candidate = config.popups.find(item => item.enabled && !shownThisVisit.current.has(item.id) && popupFrequencyAllows(item.frequency, readStorage("localStorage", `pikaanghana-campaign:${item.id}`)));
+    const candidate = config.popups.find(item => item.enabled && popupTargets(pathname, item.pages) && !shownThisVisit.current.has(item.id) && popupFrequencyAllows(item.frequency, readStorage("localStorage", `pikaanghana-campaign:${item.id}`)));
     if (!candidate) return;
     const timer = window.setTimeout(() => {
       showPopup(candidate);
@@ -87,9 +89,9 @@ export function PromotionsProvider({ children }: { children: ReactNode }) {
     if (popup?.couponCode) writeStorage("sessionStorage", "pikaanghana_commerce_coupon", popup.couponCode.trim().toUpperCase());
     close();
   };
-  const visiblePopup = config.welcomePopupEnabled && canShowOfferOnPath(pathname) ? popup : null;
-  return <Context.Provider value={config}>{children}<PersonalizedRecommendations />{visiblePopup && <OfferDialog key={visiblePopup.id} open onClose={close} onShown={markShown} headline={visiblePopup.headline} body={visiblePopup.body} eyebrow="Special offer" className="promo-popup">
-    {visiblePopup.couponCode && <strong>{visiblePopup.couponCode}</strong>}<a href={visiblePopup.buttonUrl} onClick={claim}>{visiblePopup.buttonLabel}</a>
+  const visiblePopup = config.welcomePopupEnabled && popup && popupTargets(pathname, popup.pages) ? popup : null;
+  return <Context.Provider value={config}>{children}<PersonalizedRecommendations />{visiblePopup && <OfferDialog key={visiblePopup.id} open onClose={close} onShown={markShown} headline={visiblePopup.headline} body={visiblePopup.body} eyebrow="Special offer" className={`promo-popup offer-${visiblePopup.position ?? "CENTER"}`}>
+    {visiblePopup.couponCode && <strong>{visiblePopup.couponCode}</strong>}<a href={visiblePopup.buttonUrl} target={visiblePopup.openInNewTab ? "_blank" : undefined} rel={visiblePopup.openInNewTab ? "noopener noreferrer" : undefined} onClick={claim}>{visiblePopup.buttonLabel}</a>
   </OfferDialog>}</Context.Provider>;
 }
 
@@ -109,7 +111,7 @@ function CampaignBanner({ item, modal }: { item: Banner; modal: boolean }) {
 }
 export function CampaignSlot({ placement }: { placement: Banner["placement"] }) {
   const config = useContext(Context);
-  if (placement === "HOME_HERO" && !config.welcomePopupEnabled) return null;
+  if (placement === "HOME_HERO" && (!config.welcomePopupEnabled || config.popups.some(item => item.enabled && popupTargets("/", item.pages)))) return null;
   const banners = config.banners.filter(item => item.enabled && item.placement === placement);
   return <>{(placement === "HOME_HERO" ? banners.slice(0, 1) : banners).map(item => <CampaignBanner item={item} modal={placement === "HOME_HERO"} key={item.id} />)}</>;
 }

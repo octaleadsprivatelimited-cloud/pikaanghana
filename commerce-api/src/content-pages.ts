@@ -12,16 +12,24 @@ export const pageContentSchema = z.object({
   seoDescription: z.string().trim().max(300).default(""),
   blocks: blocks.optional(),
   blog: blogFields.optional(),
+  landing: z.object({
+    description: z.string().trim().min(1).max(300),
+    productIds: z.array(z.uuid()).max(50).refine(ids => new Set(ids).size === ids.length, "Select each product once.").optional(),
+    suggested: z.boolean().optional(),
+    showSaleTag: z.boolean().optional(),
+    saleOnly: z.boolean().optional(),
+  }).strict().optional(),
 }).strict();
-export const createPageSchema = pageContentSchema.extend({ slug: pageSlugSchema }).strict();
+const singlePageType = (page: z.infer<typeof pageContentSchema>) => !(page.landing && page.blog);
+export const createPageSchema = pageContentSchema.extend({ slug: pageSlugSchema }).strict().refine(singlePageType, "Landing pages cannot be journal articles");
 const revisionSchema = z.number().int().positive();
-export const editPageSchema = pageContentSchema.extend({ revision: revisionSchema }).strict();
+export const editPageSchema = pageContentSchema.extend({ revision: revisionSchema }).strict().refine(singlePageType, "Landing pages cannot be journal articles");
 export const pagePublicationSchema = z.object({
   revision: revisionSchema,
   action: z.enum(["publish", "schedule", "unpublish", "cancel-schedule", "archive"]),
   scheduledAt: z.iso.datetime().optional(),
 }).strict().refine(input => (input.action === "schedule") === Boolean(input.scheduledAt), "Choose a date for scheduled publication");
-export const pageListQuerySchema = z.object({ page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict();
+export const pageListQuerySchema = z.object({ kind: z.literal("landing").optional(), page: z.coerce.number().int().min(1).max(Math.floor(Number.MAX_SAFE_INTEGER / 25)).default(1) }).strict();
 
 type PageCopy = z.infer<typeof pageContentSchema>;
 type PagePublication = z.infer<typeof pagePublicationSchema>;
@@ -67,30 +75,42 @@ export class ContentPages {
 
   async sitemapEntries() {
     const now = new Date();
-    const pages = this.db ? await this.db.storePage.findMany({
-      where: { deletedAt: null, OR: [{ publishedAt: { not: null } }, { scheduledAt: { lte: now } }] },
-      select: { slug: true, publishedAt: true, scheduledAt: true }, orderBy: { slug: "asc" },
-    }) : [...this.memory.values()].filter(page => !page.deletedAt).sort((a, b) => a.slug.localeCompare(b.slug));
-    return pages.flatMap(page => {
-      const at = page.scheduledAt && page.scheduledAt <= now ? page.scheduledAt : page.publishedAt;
-      return at ? [{ path: `/pages/${page.slug}`, updated: at.toISOString() }] : [];
+    if (this.db) {
+      // Project only the live page type, never full page bodies or private drafts.
+      const rows = await this.db.$queryRaw<Array<{slug: string; at: Date; landing: number | bigint}>>`
+        SELECT slug, IF(scheduledAt <= ${now} AND scheduled IS NOT NULL, scheduledAt, publishedAt) AS at,
+          JSON_CONTAINS_PATH(IF(scheduledAt <= ${now} AND scheduled IS NOT NULL, scheduled, published), 'one', '$.landing') AS landing
+        FROM StorePage WHERE deletedAt IS NULL AND (publishedAt IS NOT NULL OR scheduledAt <= ${now})
+        ORDER BY slug`;
+      return rows.filter(row => row.at).map(row => ({
+        path: `/${Number(row.landing) ? "lp" : "pages"}/${row.slug}`, updated: row.at.toISOString(),
+      }));
+    }
+    return [...this.memory.values()].filter(page => !page.deletedAt).sort((a,b) => a.slug.localeCompare(b.slug)).flatMap(page => {
+      const live = liveVersion(page, now);
+      if (!live.at || !live.content) return [];
+      const prefix = pageContentSchema.parse(live.content).landing ? "lp" : "pages";
+      return [{ path: `/${prefix}/${page.slug}`, updated: live.at.toISOString() }];
     });
   }
 
-  async list(page: number) {
+  async list(page: number, landingOnly = false) {
     const skip = (page - 1) * pageSize;
     const now = new Date();
-    const select = { slug: true, title: true, updatedAt: true, publishedAt: true, scheduledAt: true } as const;
-    const where = { deletedAt: null };
+    const select = { slug: true, draft: true, title: true, updatedAt: true, publishedAt: true, scheduledAt: true } as const;
+    const where: Prisma.StorePageWhereInput = {
+      deletedAt: null,
+      ...(landingOnly && { draft: { path: "$.landing.description", not: Prisma.AnyNull } }),
+    };
     const [records, total] = this.db ? await this.db.$transaction([
       this.db.storePage.findMany({ where, select, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], skip, take: pageSize }),
       this.db.storePage.count({ where }),
     ]) : (() => {
-      const rows = [...this.memory.values()].filter(item => !item.deletedAt).sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id));
+      const rows = [...this.memory.values()].filter(item => !item.deletedAt && (!landingOnly || pageContentSchema.parse(item.draft).landing)).sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id));
       return [rows.slice(skip, skip + pageSize), rows.length] as const;
     })();
-    return { items: records.map(({ slug, title, updatedAt, publishedAt, scheduledAt }) => ({
-      slug, title, updatedAt: updatedAt.toISOString(),
+    return { items: records.map(({ slug, draft, title, updatedAt, publishedAt, scheduledAt }) => ({
+      slug, title, ...(draft && typeof draft === "object" && "landing" in draft && { landing: true }), updatedAt: updatedAt.toISOString(),
       publishedAt: (scheduledAt && scheduledAt <= now ? scheduledAt : publishedAt)?.toISOString() ?? null,
       scheduledAt: scheduledAt && scheduledAt > now ? scheduledAt.toISOString() : null,
     })), page, pageCount: Math.max(1, Math.ceil(total / pageSize)) };

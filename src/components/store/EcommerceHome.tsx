@@ -115,19 +115,21 @@ export function EcommerceHome() {
       toast.error(error instanceof Error ? error.message : "Wishlist could not be updated");
     }
   };
+  const bagOpener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const openBag = (event: Event) => {
+      bagOpener.current = event.target instanceof HTMLElement ? event.target : bagTrigger.current;
+      setMenu(false);
+      setSearch(false);
+      setCartOpen(true);
+    };
+    window.addEventListener("store:open-bag", openBag);
+    return () => window.removeEventListener("store:open-bag", openBag);
+  }, []);
   useEffect(() => {
     if (!cartOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setCartOpen(false);
-      }
-    };
     document.body.classList.add("mobile-overlay-open");
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.body.classList.remove("mobile-overlay-open");
-      window.removeEventListener("keydown", closeOnEscape);
-    };
+    return () => document.body.classList.remove("mobile-overlay-open");
   }, [cartOpen]);
   useEffect(() => {
     const scroller = categoryScroller.current;
@@ -186,7 +188,9 @@ export function EcommerceHome() {
           <button
             ref={bagTrigger}
             aria-label={`Open bag with ${count} items`}
-            onClick={() => { setMenu(false); setSearch(false); setCartOpen(true); }}
+            aria-haspopup="dialog"
+            aria-expanded={cartOpen}
+            onClick={event => event.currentTarget.dispatchEvent(new Event("store:open-bag", { bubbles: true }))}
           >
             <ShoppingBag />
             <em>{count}</em>
@@ -464,9 +468,9 @@ export function EcommerceHome() {
         </HomeFooterSection></>}
         <StoreMarketSelector />
         <p className="developer-credit">
-          <strong className="copyright-badge">
-            © {new Date().getFullYear()} {(storefront.legalName || storefront.storeName).toUpperCase()}. All rights reserved.
-          </strong>
+          <span className="footer-copyright">
+            © {new Date().getFullYear()} {(storefront.legalName || storefront.storeName)}. All rights reserved.
+          </span>
           <span className="developer-attribution">
             Developed by{" "}
             <a href="https://octaleads.com" target="_blank" rel="noreferrer">
@@ -477,8 +481,8 @@ export function EcommerceHome() {
       </footer>
       <BagDialog.Root open={cartOpen} onOpenChange={setCartOpen}>
         <BagDialog.Portal>
-          <BagDialog.Overlay className="drawer-backdrop" />
-          <BagDialog.Content className="cart-drawer" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); bagTrigger.current?.focus(); }}>
+          <BagDialog.Overlay className="drawer-backdrop home-bag-backdrop" />
+          <BagDialog.Content className="cart-drawer home-bag" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); (bagOpener.current ?? bagTrigger.current)?.focus({ preventScroll: true }); }}>
             <div className="drawer-head">
               <div>
                 <BagDialog.Title asChild><p>Your bag</p></BagDialog.Title>

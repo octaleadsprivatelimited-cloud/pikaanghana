@@ -59,9 +59,21 @@ export const productSchema = z.object({
     alt: z.string().trim().min(1).max(200),
     type: z.enum(productAssetKinds).default("IMAGE"),
     position: z.number().int().min(0).max(1000).default(0),
+    colour: z.string().trim().min(1).max(100).nullable().optional(),
     variantId: z.string().uuid().optional(),
   }).refine(item => !isManagedHeroMedia(item.url) && safeProductAsset(item.url, item.type), { path: ["url"], message: "Use a product media URL or path. 3D models must be same-origin OBJ files." })).max(30).optional(),
   variants: z.array(variant).min(1).max(200),
+}).superRefine(({ presentation, variants }, ctx) => {
+  if (!presentation?.colourSwatches) return;
+  const labels = new Set(variants.flatMap(({ attributes }) => Object.entries(attributes)
+    .filter(([key]) => /^(colou?r|shade)$/i.test(key.trim()))
+    .map(([, value]) => value.trim().toLowerCase())));
+  for (const label of Object.keys(presentation.colourSwatches)) {
+    if (!labels.has(label.toLowerCase())) ctx.addIssue({
+      code: "custom", path: ["presentation", "colourSwatches", label],
+      message: "Choose a colour used by a product variant.",
+    });
+  }
 });
 export const productMediaOrderSchema = z.object({
   mediaIds: z.array(z.string().uuid()).max(30),
@@ -69,10 +81,11 @@ export const productMediaOrderSchema = z.object({
 export const productMediaUpdateSchema = z
   .object({
     alt: z.string().trim().min(1).max(200).optional(),
+    colour: z.string().trim().min(1).max(100).nullable().optional(),
     variantId: z.string().uuid().nullable().optional(),
   })
-  .refine((value) => value.alt !== undefined || value.variantId !== undefined, {
-    message: "Provide an alt value or variant assignment",
+  .refine((value) => value.alt !== undefined || value.variantId !== undefined || value.colour !== undefined, {
+    message: "Provide alt text, a colour or a variant assignment",
   });
 const checkoutLinesSchema = z
   .array(

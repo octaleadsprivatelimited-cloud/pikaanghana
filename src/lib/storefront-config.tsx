@@ -26,6 +26,7 @@ export type StorefrontConfig = {
   configuredDeliveryEnabled?: boolean;
   configuredDeliveryHasRegionalServices?: boolean;
   returnRequestWindowDays: number;
+  onlineGateway: "cashfree" | "razorpay" | "off";
   codEnabled: boolean; onlinePaymentDiscountEnabled: boolean; onlinePaymentDiscountType: "PERCENTAGE" | "FIXED_AMOUNT"; onlinePaymentDiscountValue: number;
   codFee: number; requireCodConfirmation: boolean; manualBankTransferEnabled: boolean; manualBankInstructions: string;
   seoTitle: string; seoDescription: string; primaryDomain: string;
@@ -41,7 +42,7 @@ export const defaultStorefrontConfig: StorefrontConfig = {
   freeShippingThreshold: 999, manualDeliveryEnabled: false, deliveryCharge: 59, deliveryMinDays: 3, deliveryMaxDays: 6, announcement: "",
   manualDeliveryZones: [], manualDeliveryZonesOnly: false,
   returnRequestWindowDays: 0,
-  codEnabled: true, codFee: 0, requireCodConfirmation: false, manualBankTransferEnabled: false, manualBankInstructions: "",
+  onlineGateway: "cashfree", codEnabled: true, codFee: 0, requireCodConfirmation: false, manualBankTransferEnabled: false, manualBankInstructions: "",
   onlinePaymentDiscountEnabled: false, onlinePaymentDiscountType: "PERCENTAGE", onlinePaymentDiscountValue: 0,
   footerTagline: "Thoughtful clothing for everyday moments.",
   seoTitle: "pikaanghana | Women's Clothing",

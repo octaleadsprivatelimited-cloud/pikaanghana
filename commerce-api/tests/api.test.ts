@@ -173,6 +173,21 @@ describe("commerce API", () => {
   it("serves and securely updates white-label storefront settings", async () => {
     const initial = await request("/api/v1/storefront/config");
     expect(initial.body.data.storeName).toBe("pikaanghana");
+    expect(initial.body.data.onlineGateway).toBe("cashfree");
+    for (const onlineGateway of ["razorpay", "off", "unsupported"]) {
+      const result = await request("/api/v1/admin/storefront-config", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ ...initial.body.data, onlineGateway }),
+      });
+      if (onlineGateway === "unsupported") {
+        expect(result.status).toBeGreaterThanOrEqual(400);
+        expect(result.status).toBeLessThan(500);
+      } else {
+        expect(result.body.data.onlineGateway).toBe(onlineGateway);
+        expect((await request("/api/v1/payments/providers")).body.data.onlineGateway).toBeNull();
+      }
+    }
     expect(initial.body.data.freeShippingThreshold).toBe(999);
     const unauthorized = await request("/api/v1/admin/storefront-config");
     expect(unauthorized.status).toBe(401);

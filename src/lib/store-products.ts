@@ -1,3 +1,4 @@
+import { selectedColour } from "./product-gallery";
 import { useEffect, useSyncExternalStore } from "react";
 import {
   type Product,
@@ -31,6 +32,7 @@ export type StoreProduct = {
     type: ProductAssetKind;
     position: number;
     variantId?: string;
+    colour?: string | null;
   }>;
   variants: Array<{
     id: string;
@@ -100,7 +102,11 @@ export function mapProduct(item: StoreProduct, index: number): Product {
     seoDescription: item.seoDescription,
     options,
     variants: available.map((entry) => {
-      const variantImage = images.find((media) => media.variantId === entry.id);
+      const colour = selectedColour(entry.attributes);
+      const variantImage = images.find(media => media.variantId === entry.id)
+        ?? images.find(media => colour && media.colour?.trim().toLowerCase() === colour)
+        ?? images.find(media => !media.colour && !media.variantId)
+        ?? (colour ? undefined : image);
       return {
         id: entry.id,
         sku: entry.sku,
@@ -110,7 +116,7 @@ export function mapProduct(item: StoreProduct, index: number): Product {
         mrp: entry.mrp,
         stock: entry.stock,
         inventoryTracked: entry.inventoryTracked,
-        image: variantImage?.url || image?.url,
+        image: variantImage?.url,
         imageAlt: variantImage?.alt || image?.alt || item.name,
       };
     }),

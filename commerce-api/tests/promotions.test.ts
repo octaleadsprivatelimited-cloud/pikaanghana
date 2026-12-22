@@ -83,3 +83,28 @@ it("publishes the admin switch, retains editable content and restores it when en
   expect(restored.banners).toHaveLength(2);
   expect(restored.popups).toHaveLength(1);
 });
+
+it("saves popup position, pages and safe destinations through to the storefront", async () => {
+  expect(campaigns.popups[0]).toMatchObject({ position: "CENTER", pages: ["ALL"], openInNewTab: false });
+  const popup = { ...campaigns.popups[0], couponCode: "", position: "BOTTOM_RIGHT", pages: ["SHOP", "LANDING"], openInNewTab: true };
+  for (const buttonUrl of ["/lp/summer?source=popup", "https://example.com/offer"]) {
+    const payload = { ...campaigns, popups: [{ ...popup, buttonUrl }] };
+    const result = await fetch(`${base}/api/v1/admin/promotions`, {
+      method: "PUT", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    expect(result.status).toBe(200);
+    const visible = await (await fetch(`${base}/api/v1/storefront/promotions`)).json();
+    expect(visible.data.popups).toEqual(payload.popups);
+  }
+});
+
+it("rejects invalid popup targets and ambiguous placements", () => {
+  for (const patch of [
+    { pages: [] }, { pages: ["ALL", "HOME"] }, { pages: ["ADMIN"] }, { pages: ["SHOP", "SHOP"] },
+    { position: "OFFSCREEN" }, { buttonUrl: "//example.com" }, { buttonUrl: "http://example.com" },
+    { buttonUrl: "javascript:alert(1)" }, { buttonUrl: "https://user@example.com" },
+  ]) {
+    expect(promotionConfigSchema.safeParse({ ...campaigns, popups: [{ ...campaigns.popups[0], ...patch }] }).success).toBe(false);
+  }
+});

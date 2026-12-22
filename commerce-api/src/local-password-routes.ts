@@ -1,7 +1,6 @@
 import { randomInt } from "node:crypto";
 import { brandedEmail } from "./branded-email.js";
 import { isEmailMailbox, notificationText } from "./email-template-safety.js";
-import { createEmailCode, emailRequest, emailVerify, redeemEmailCode, verifyCustomerPassword } from "./local-password.js";
 import type { PrismaClient } from "@prisma/client";
 import type express from "express";
 import type { AppConfig } from "./config.js";
@@ -10,6 +9,7 @@ import { authorize, type SecretVault } from "./security.js";
 import { validate } from "./validate.js";
 import { localPasswordOwnerPath, localPasswordPath } from "./local-password-contract.js";
 import {
+  createEmailCode, emailRequest, emailVerify, redeemEmailCode, verifyCustomerPassword,
   changeLocalPassword, confirmRecovery, confirmRegistration, discardPasswordDelivery, enrollLocalPassword, isLocalPasswordRequest,
   listPasswordDeliveries, localPasswordStatus, outboxDiscard, outboxReveal, passwordChange, passwordEnrollment, passwordLogin,
   requestPasswordLink, requestRecovery, requestRegistration, revealPasswordDelivery, usePasswordLink, verifyLocalPassword, type LocalPasswordIdentity,
@@ -60,11 +60,6 @@ export function registerLocalPasswordRoutes(app: express.Express, props: {
   app.post(`${emailPath}/request`, requests, validate(emailRequest), async (req, res) => {
     const { email, purpose } = req.body;
     const value = randomInt(1_000_000).toString().padStart(6, "0");
-    if (isLocalPasswordRequest(config, req) && email.endsWith("@example.test")) {
-      if (await createEmailCode(database, vault, req.body, value))
-        console.info("Local fixture email", email, purpose, value);
-      return send(res, { accepted: true }, 202);
-    }
     const integration = await database.integrationConfig.findFirst({
       where: { kind: "EMAIL", provider: "resend", enabled: true, environment: config.NODE_ENV === "production" ? "LIVE" : "TEST" },
       orderBy: [{ priority: "asc" }, { updatedAt: "desc" }, { id: "asc" }],

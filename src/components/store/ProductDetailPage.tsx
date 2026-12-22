@@ -1,3 +1,5 @@
+import { galleryForOptions, selectedColour } from "@/lib/product-gallery";
+import { ColourDot } from "@/lib/colour-swatches";
 import { productPath, productRouteKey } from "@/lib/product-url";
 import { ProductAlertControls } from "./ProductAlertControls";
 import { ProductRetailBackorder, useProductRetailBackorderOptions } from "./ProductRetailBackorder";
@@ -123,6 +125,7 @@ export function ProductDetailPage() {
     : "Select a variant";
   const chooseOption = (name: string, value: string) => {
     const next = { ...selected, [name]: value };
+    setGallerySelection({ key: "", url: "" });
     setSelection({ productId: product.id, requestedVariantId, options: next });
     setQty(1);
     const variant = product.variants?.find((candidate) => Object.keys(candidate.options).length === Object.keys(next).length && Object.entries(next).every(([key, selectedValue]) => candidate.options[key] === selectedValue));
@@ -141,13 +144,13 @@ export function ProductDetailPage() {
     );
   const primaryImage = selectedVariant?.image || product.image;
   const primaryAlt = selectedVariant?.imageAlt || product.imageAlt || product.name;
-  const typedMedia = product.media?.filter(item => !item.variantId || selectedVariant?.id === item.variantId);
+  const typedMedia = galleryForOptions(product.media ?? [], selected, selectedVariant?.id);
   const galleryImages = (product.media?.length ? typedMedia ?? [] : [
     ...(primaryImage ? [{ url: primaryImage, alt: primaryAlt, type: "IMAGE" as const }] : []),
     ...(product.images || []).map(item => ({ ...item, type: "IMAGE" as const })),
   ]).filter((image, index, images) => images.findIndex((item) => item.url === image.url) === index);
-  const galleryKey = `${product.id}:${selectedVariant?.id || "default"}`;
-  const defaultAsset = galleryImages.find(item => item.type === "IMAGE" && item.url === primaryImage) ?? galleryImages[0];
+  const galleryKey = JSON.stringify([product.id, selectedColour(selected), selectedVariant?.id]);
+  const defaultAsset = galleryImages.find(item => item.type === "IMAGE") ?? galleryImages[0];
   const activeImage = gallerySelection.key === galleryKey
     ? galleryImages.find((image) => image.url === gallerySelection.url) || defaultAsset
     : defaultAsset;
@@ -234,14 +237,14 @@ export function ProductDetailPage() {
                       disabled={adding || !optionAvailable(opt.name, v)}
                       key={v}
                     >
-                      {v}
+                      <ColourDot product={product} name={opt.name} value={v} />{v}
                     </button>
                   ))}
                 </div>
               </div>
             ))}
             {selectableOptions.length === 0 && selectedVariant && Object.keys(selectedVariant.options).length > 0 && <div className="product-pack-details">
-              {Object.entries(selectedVariant.options).map(([name, value]) => <p key={name}><span>{name}</span><strong>{value}</strong></p>)}
+              {Object.entries(selectedVariant.options).map(([name, value]) => <p key={name}><span>{name}</span><strong><ColourDot product={product} name={name} value={value} />{value}</strong></p>)}
             </div>}
             <p className="quantity-label">Quantity</p>
             <div className="buy-actions">

@@ -348,6 +348,7 @@ model ProductVariant {
 }
 
 model ProductMedia {
+  colour    String?         @db.VarChar(100)
   id        String          @id @default(uuid()) @db.Char(36)
   productId String          @db.Char(36)
   variantId String?         @db.Char(36)

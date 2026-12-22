@@ -1,3 +1,4 @@
+import { videoPath, youtubeId } from "./content-layout-contract.js";
 import { z } from "zod";
 
 export const safeContentLink = z.string().trim().max(300).regex(/^\/(?:[a-zA-Z0-9._~-]+\/?)*(?:#[a-zA-Z0-9_-]+)?$/)
@@ -6,13 +7,20 @@ const imagePath = z.string().trim().max(400).regex(/^\/(?:images|uploads)\/[-a-z
   .refine(value => !value.includes(".."), "Choose a store media path.");
 const contentBlock = z.object({
   id: z.uuid(),
-  kind: z.enum(["TEXT", "IMAGE", "LINK", "QUOTE"]),
+  kind: z.enum(["TEXT", "IMAGE", "LINK", "QUOTE", "VIDEO", "YOUTUBE"]),
+  video: z.string().trim().max(500).optional(),
+  autoplay: z.boolean().optional(),
+  muted: z.boolean().optional(),
   heading: z.string().trim().max(130),
   text: z.string().trim().max(2500),
   image: z.union([imagePath, z.literal("")]),
   alt: z.string().trim().max(160),
   href: z.union([safeContentLink, z.literal("")]),
 }).strict().superRefine((block, ctx) => {
+  if (block.kind === "VIDEO" && !videoPath.test(block.video ?? ""))
+    ctx.addIssue({ code: "custom", path: ["video"], message: "Upload an MP4 video." });
+  if (block.kind === "YOUTUBE" && !youtubeId(block.video ?? ""))
+    ctx.addIssue({ code: "custom", path: ["video"], message: "Enter a YouTube video URL." });
   if (block.kind === "IMAGE" && (!block.image || !block.alt))
     ctx.addIssue({ code: "custom", path: ["image"], message: "An image and alternative text are required." });
   if (block.kind === "LINK" && (!block.heading || !block.href))

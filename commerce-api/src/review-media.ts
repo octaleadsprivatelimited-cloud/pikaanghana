@@ -58,7 +58,7 @@ function videoTrack(input: Buffer, container: Box) {
   return input.readUInt32BE(descriptions.start + 4) === sampleEntries.length && sampleEntries.some(entry => supportedVideo.has(entry.type) && entry.end - entry.start >= 78);
 }
 
-function isReviewVideo(input: Buffer) {
+export function isReviewVideo(input: Buffer) {
   const atoms = boxes(input, 0, input.length);
   const [file] = atoms, movie = atoms.find(box => box.type === "moov");
   if (!file || file.type !== "ftyp" || file.end - file.start < 8 || file.end - file.start > 256 || (file.end - file.start) % 4 !== 0 || !movie) return false;

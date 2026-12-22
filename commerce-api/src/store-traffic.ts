@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { Prisma, type PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { indiaCalendarDate } from "./store-performance.js";
 import { insightEvents, type StoreTraffic } from "./store-insights-contract.js";

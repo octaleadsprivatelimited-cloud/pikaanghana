@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 const requireApi = createRequire(new URL('./commerce-api/package.json', import.meta.url));
+import { coalescePublicReads } from './commerce-api/dist/src/public-reads.js';
 import { prepareHostingerDatabase } from './commerce-api/dist/src/hostinger-startup.js';
 import { baseSecurityHeaders, storefrontRequestPath } from './commerce-api/dist/src/http-security.js';
 
@@ -82,14 +83,14 @@ const { app, config, store, persistence, readStorefront, readContentPage, readCo
 globalThis[Symbol.for('pikaanghana.publicStorefrontReader')] = readStorefront;
 globalThis[Symbol.for('pikaanghana.publicContentPageReader')] = readContentPage;
 globalThis[Symbol.for('pikaanghana.publicCollectionsReader')] = readCollections;
-globalThis[Symbol.for('pikaanghana.publicStoreThemeReader')] = readStoreTheme;
-globalThis[Symbol.for('pikaanghana.publicHeroSlidesReader')] = () => readHeroSlides(new URL(origin).hostname);
-globalThis[Symbol.for('pikaanghana.publicCatalogReader')] = async () => {
+globalThis[Symbol.for('pikaanghana.publicStoreThemeReader')] = coalescePublicReads(readStoreTheme);
+globalThis[Symbol.for('pikaanghana.publicHeroSlidesReader')] = coalescePublicReads(() => readHeroSlides(new URL(origin).hostname));
+globalThis[Symbol.for('pikaanghana.publicCatalogReader')] = coalescePublicReads(async () => {
   const products = persistence ? await persistence.readStorefrontProducts() : store.listProducts();
   const { policy } = await loadGst(persistence?.db, new URL(origin).hostname);
   return products.filter(product => isStorefrontProduct(product)).map(product => storefrontProductDto(product, policy));
-};
-globalThis[Symbol.for('pikaanghana.publicProductReader')] = async (key) => {
+});
+globalThis[Symbol.for('pikaanghana.publicProductReader')] = coalescePublicReads(async (key) => {
   const products = persistence ? null : store.listProducts().filter(product => isStorefrontProduct(product));
   const product = persistence ? await persistence.readStorefrontProduct(key) : products.find(item => item.id === key || item.slug === key);
   if (!product) return null;
@@ -97,7 +98,7 @@ globalThis[Symbol.for('pikaanghana.publicProductReader')] = async (key) => {
   const visible = ids.length ? (persistence ? await persistence.readStorefrontProducts(ids) : products.filter(item => ids.includes(item.id))) : [];
   const { policy } = await loadGst(persistence?.db, new URL(origin).hostname);
   return storefrontProductDetailDto(product, new Set(visible.map(item => item.id)), policy);
-};
+});
 const stopNotifications = persistence && config.NODE_ENV === 'production'
   ? startNotificationWorker({ db: persistence.db, config }) : async () => {};
 ready = true;

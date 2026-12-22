@@ -10,3 +10,22 @@
 .store-content-blocks blockquote { padding: .7rem 1rem; border-inline-start: 3px solid var(--store-accent, #622f2e); }
 .journal-page article { padding: 1.2rem 0; border-bottom: 1px solid var(--portal-line, #bbaa9f); }
 .journal-labels { text-transform: capitalize; }
+
+.landing-workspace { container-type: inline-size; }
+.landing-workspace .coupon-admin-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.landing-workspace .coupon-list:only-child { grid-column: 1 / -1; }
+.landing-workspace .coupon-list article { grid-template-columns: auto minmax(0, 1fr) auto; }
+.landing-workspace :is(.coupon-edit, small, .panel-head, .editor-top) { overflow-wrap: anywhere; }
+.landing-workspace :is(.panel-head, .editor-top, .form-row) { flex-wrap: wrap; gap: .75rem; }
+.landing-workspace :is(fieldset, label, input, textarea) { min-width: 0; max-width: 100%; }
+.landing-preview { border: 1px solid var(--p-line); border-radius: .75rem; overflow-wrap: anywhere; }
+.landing-preview summary { cursor: pointer; padding: 1rem; font-weight: 600; }
+.landing-preview > div { background: #fffaf4; padding: clamp(1rem, 3vw, 2rem); color: #1c0710; }
+.landing-preview > div > h2 { font: 500 2rem/1.2 Georgia, serif; }
+.landing-preview > div > p { margin-top: 1rem; white-space: pre-line; font: 400 .95rem/1.65 system-ui, sans-serif; }
+.landing-preview > div > p:first-of-type { color: #622f2e; font: 400 1.2rem/1.45 Georgia, serif; }
+@container (max-width: 760px) {
+  .landing-workspace .coupon-admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .landing-workspace .coupon-editor { grid-row: 1; }
+  .landing-workspace .form-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+}

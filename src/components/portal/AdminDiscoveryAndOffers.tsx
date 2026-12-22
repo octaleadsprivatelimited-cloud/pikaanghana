@@ -56,11 +56,19 @@ const localField = (value: string) => new Date(new Date(value).getTime() - new D
 
 export function AdminAutomaticOffers() {
   const [data, setData] = useState<Offers>();
+  const [products, setProducts] = useState<{ id: string; name: string; category: string }[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    commerceApi<typeof products>("/api/v1/products", { signal: controller.signal }).then(setProducts)
+      .catch(() => { if (!controller.signal.aborted) toast.error("Unable to load sale products."); });
+    return () => controller.abort();
+  }, []);
   const [busy, setBusy] = useState(false);
   useEffect(() => { void commerceApi<Offers>("/api/v1/admin/automatic-discounts").then(value => { if (Array.isArray(value?.rules)) setData(value); }).catch(() => {}); }, []);
   if (!data) return null;
   const replace = (next: Offer) => setData({ ...data, rules: data.rules.map(rule => rule.id === next.id ? next : rule) });
-  return <details className="panel admin-commerce-evidence"><summary>Automatic checkout offers</summary>
+  return <details className="panel admin-commerce-evidence"><summary>Sale rules and automatic checkout offers</summary>
+    <p>Enabled percentage and fixed discounts appear on the <a href="/sale" target="_blank" rel="noreferrer">sale page</a> during their scheduled dates. Checkout applies the best eligible automatic offer.</p>
     <form onSubmit={async event => {
       event.preventDefault(); setBusy(true);
       try { setData(await commerceApi<Offers>("/api/v1/admin/automatic-discounts", { method: "PUT", body: JSON.stringify(data) })); toast.success("Automatic offers saved"); }
@@ -71,15 +79,26 @@ export function AdminAutomaticOffers() {
         <option value="BEST_ONLY">Typed code takes priority</option><option value="ALLOW_CODE_AND_AUTOMATIC">Allow one eligible automatic offer with a code</option>
       </select></label>
       {data.rules.map(offer => <fieldset key={offer.id} disabled={busy}><legend>{offer.label || "New offer"}</legend>
-        <label>Offer label<input maxLength={80} required value={offer.label} onChange={event => replace({ ...offer, label: event.target.value })} /></label>
+        <label>Public offer label<input minLength={2} maxLength={80} required value={offer.label} onChange={event => replace({ ...offer, label: event.target.value })} /></label>
         <label>Type<select value={offer.type} onChange={event => replace({ ...offer, type: event.target.value as Offer["type"] })}>
           <option value="PERCENTAGE">Percentage</option><option value="FIXED_AMOUNT">Fixed amount</option><option value="FREE_SHIPPING">Free shipping</option></select></label>
-        {offer.type !== "FREE_SHIPPING" && <label>Value<input type="number" min="0.01" step="0.01" required value={offer.value} onChange={event => replace({ ...offer, value: Number(event.target.value) })} /></label>}
+        {offer.type !== "FREE_SHIPPING" && <label>Discount {offer.type === "PERCENTAGE" ? "(%)" : "(₹)"}<input type="number" max={offer.type === "PERCENTAGE" ? 100 : 10000000} min="0.01" step="0.01" required value={offer.value} onChange={event => replace({ ...offer, value: Number(event.target.value) })} /></label>}
         <label>Minimum eligible spend<input type="number" min="0" step="0.01" value={offer.minimumSpend} onChange={event => replace({ ...offer, minimumSpend: Number(event.target.value) })} /></label>
         <label>Start<input type="datetime-local" required value={localField(offer.startsAt)} onChange={event => { if (event.target.value) replace({ ...offer, startsAt: new Date(event.target.value).toISOString() }); }} /></label>
         <label>End<input type="datetime-local" required value={localField(offer.endsAt)} onChange={event => { if (event.target.value) replace({ ...offer, endsAt: new Date(event.target.value).toISOString() }); }} /></label>
         <label>Priority<input type="number" min="0" max="1000" value={offer.priority} onChange={event => replace({ ...offer, priority: Number(event.target.value) })} /></label>
-        <label>Product IDs<input value={offer.products.join(", ")} placeholder="Empty applies storewide" onChange={event => replace({ ...offer, products: event.target.value.split(",").map(id => id.trim()) })} /></label>
+        <details>
+          <summary>{offer.products.length ? offer.products.length + " selected products" : "All products · choose specific products"}</summary>
+          <small>With no products selected, the offer applies storewide.</small>
+          <div style={{ maxHeight: 240, overflowY: "auto" }}>
+            {offer.products.filter(id => !products.some(p => p.id === id)).map(id =>
+              <button type="button" key={id} onClick={() => replace({ ...offer, products: offer.products.filter(x => x !== id) })}>Remove {id}</button>)}
+            {products.map(p => <label key={p.id}><input type="checkbox" checked={offer.products.includes(p.id)}
+              disabled={offer.products.length >= 100 && !offer.products.includes(p.id)}
+              onChange={e => replace({ ...offer, products: e.target.checked ? [...offer.products, p.id] : offer.products.filter(id => id !== p.id) })} />
+              {p.name} · {p.category}</label>)}
+          </div>
+        </details>
         <label><input type="checkbox" checked={offer.enabled} onChange={event => replace({ ...offer, enabled: event.target.checked })} /> Enabled</label>
         <label><input type="checkbox" checked={offer.combinesWithCode} onChange={event => replace({ ...offer, combinesWithCode: event.target.checked })} /> Combines with typed coupon</label>
         <label><input type="checkbox" checked={offer.combinesWithOnline} onChange={event => replace({ ...offer, combinesWithOnline: event.target.checked })} /> Combines with online-payment offer</label>

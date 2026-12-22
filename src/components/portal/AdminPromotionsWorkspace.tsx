@@ -4,6 +4,53 @@ import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
 import { emptyPromotions, type Announcement, type Banner, type CampaignBase, type Popup, type PromotionConfig } from "@/lib/promotions";
 
+import "./popup-settings.css";
+
+const popupPages = [
+  ["HOME", "Home"], ["SHOP", "Shop"], ["PRODUCT", "Product pages"],
+  ["SALE", "Sale"], ["LANDING", "Landing pages"], ["CART", "Bag"],
+] as const;
+
+function PopupSettings({ item, update }: { item: Popup; update: (patch: Partial<Popup>) => void }) {
+  const pages = item.pages?.includes("ALL") || !item.pages?.length
+    ? popupPages.map(([key]) => key).filter(key => key !== "CART")
+    : item.pages;
+  return <div className="popup-settings">
+    <fieldset>
+      <legend>Show on</legend>
+      {popupPages.map(([key, label]) => (
+        <label key={key}>
+          <input type="checkbox" checked={pages.some(page => page === key)}
+            disabled={pages.length === 1 && pages[0] === key}
+            onChange={event => update({ pages: event.target.checked ? [...pages, key] : pages.filter(page => page !== key) })} />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+    <div className="form-row">
+      <label>Screen position
+        <select value={item.position ?? "CENTER"} onChange={event => update({ position: event.target.value as Popup["position"] })}>
+          <option value="CENTER">Centre</option>
+          <option value="TOP_LEFT">Top left</option>
+          <option value="TOP_RIGHT">Top right</option>
+          <option value="BOTTOM_LEFT">Bottom left</option>
+          <option value="BOTTOM_RIGHT">Bottom right</option>
+        </select>
+      </label>
+      <label>Button label<input maxLength={40} value={item.buttonLabel} onChange={event => update({ buttonLabel: event.target.value })} /></label>
+    </div>
+    <label>Button URL
+      <input maxLength={300} inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="/sale" value={item.buttonUrl}
+        onChange={event => update({ buttonUrl: event.target.value })} />
+      <small>Use a store path such as /shop, /sale or /lp/summer, or an external HTTPS link.</small>
+    </label>
+    <label className="popup-new-tab">
+      <input type="checkbox" checked={item.openInNewTab ?? false} onChange={event => update({ openInNewTab: event.target.checked })} />
+      Open link in a new tab
+    </label>
+  </div>;
+}
+
 const couponLabel = (coupon: Record<string, unknown>) => !coupon.enabled ? "Paused"
   : new Date(coupon.startsAt as string | number).getTime() > Date.now() ? "Scheduled"
   : new Date(coupon.endsAt as string | number).getTime() < Date.now() ? "Expired"
@@ -77,7 +124,7 @@ export function AdminPromotionsWorkspace() {
     } finally { mutation.current = false; setSaving(false); }
   };
   const addBanner = () => update(current => ({ ...current, banners: [...current.banners, { id: crypto.randomUUID(), name: "New banner", enabled: true, startsAt: "", endsAt: "", audience: "ALL", eyebrow: "Featured", headline: "A new offer for your customers", body: "Describe the collection or offer here.", buttonLabel: "Shop now", buttonUrl: "/shop", imageUrl: "", placement: "HOME_HERO", backgroundColor: "#ded1bf" }] }));
-  const addPopup = () => update(current => ({ ...current, popups: [...current.popups, { id: crypto.randomUUID(), name: "New popup", enabled: false, startsAt: "", endsAt: "", audience: "ALL", headline: "Welcome offer", body: "", couponCode: "", buttonLabel: "Shop now", buttonUrl: "/shop", delaySeconds: 4, frequency: "ONCE" }] }));
+  const addPopup = () => update(current => ({ ...current, popups: [...current.popups, { id: crypto.randomUUID(), name: "New popup", enabled: false, startsAt: "", endsAt: "", audience: "ALL", headline: "Welcome offer", body: "", couponCode: "", buttonLabel: "Shop now", buttonUrl: "/shop", position: "CENTER", pages: ["ALL"], openInNewTab: false, delaySeconds: 4, frequency: "ONCE" }] }));
   const addAnnouncement = () => update(current => ({ ...current, announcementBars: [...current.announcementBars, { id: crypto.randomUUID(), name: "New announcement", enabled: false, startsAt: "", endsAt: "", audience: "ALL", message: "New collection", buttonLabel: "Shop now", buttonUrl: "/shop", backgroundColor: "#622f2e", textColor: "#f4f0e8" }] }));
   const banner = (id: string, patch: Partial<Banner>) => update(current => ({ ...current, banners: current.banners.map(item => item.id === id ? { ...item, ...patch } : item) }));
   const popup = (id: string, patch: Partial<Popup>) => update(current => ({ ...current, popups: current.popups.map(item => item.id === id ? { ...item, ...patch } : item) }));
@@ -118,12 +165,12 @@ export function AdminPromotionsWorkspace() {
         <div className="form-row"><label>Button label<input value={item.buttonLabel} onChange={event => banner(item.id, { buttonLabel: event.target.value })} /></label><label>Button URL<input value={item.buttonUrl} onChange={event => banner(item.id, { buttonUrl: event.target.value })} /></label></div>
         <CampaignSchedule item={item} onChange={patch => banner(item.id, patch)} />
       </div>)}</section>
-      <section className="panel campaign-editor"><div className="panel-head"><div><h2>Popup offers</h2><p>Frequency-controlled coupon campaigns</p></div></div>{config.popups.map(item => <div className="campaign-form" key={item.id}>
+      <section className="panel campaign-editor"><div className="panel-head"><div><h2>Popup offers</h2><p>Choose where each offer appears and where its button takes shoppers.</p></div></div>{config.popups.map(item => <div className="campaign-form" key={item.id}>
         <div className="campaign-form-head"><label><input type="checkbox" checked={item.enabled} onChange={event => popup(item.id, { enabled: event.target.checked })} /> Active</label><button aria-label={`Delete popup ${item.name}`} onClick={() => update(current => ({ ...current, popups: current.popups.filter(x => x.id !== item.id) }))}><X /></button></div>
         <label>Campaign name<input maxLength={100} value={item.name} onChange={event => popup(item.id, { name: event.target.value })} /></label>
         <div className="form-row"><label>Headline<input value={item.headline} onChange={event => popup(item.id, { headline: event.target.value })} /></label><label>Coupon code<input value={item.couponCode} onChange={event => popup(item.id, { couponCode: event.target.value.toUpperCase() })} /></label></div>
         <label>Message<textarea value={item.body} onChange={event => popup(item.id, { body: event.target.value })} /></label>
-        <div className="form-row"><label>Button label<input value={item.buttonLabel} onChange={event => popup(item.id, { buttonLabel: event.target.value })} /></label><label>Button URL<input value={item.buttonUrl} onChange={event => popup(item.id, { buttonUrl: event.target.value })} /></label></div>
+        <PopupSettings item={item} update={patch => popup(item.id, patch)} />
         <div className="form-row"><label>Delay seconds<input type="number" min="0" max="120" value={item.delaySeconds} onChange={event => popup(item.id, { delaySeconds: Number(event.target.value) })} /></label><label>Frequency<select value={item.frequency} onChange={event => popup(item.id, { frequency: event.target.value as Popup["frequency"] })}><option value="ONCE">Once per browser</option><option value="DAILY">Once a day</option><option value="EVERY_VISIT">Each visit</option></select></label></div>
         <CampaignSchedule item={item} onChange={patch => popup(item.id, patch)} />
       </div>)}</section>

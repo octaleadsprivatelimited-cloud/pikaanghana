@@ -1,3 +1,6 @@
+import { validateMediaColour } from "./media-colours.js";
+import { registerLandingMedia } from "./landing-media.js";
+import { coalescePublicReads } from "./public-reads.js";
 import { cashfreeRefundReceipt, providerBodyDigest, shiprocketTrackingReceipt, signedEventId, webhookReplayConflict } from "./provider-webhook-receipts.js";
 import { parseCallbackObject, providerMoney, providerReference, readCallbackHeader, requireCallbackBody } from "./webhook-ingress.js";
 import { assertStandardOrder } from "./pos-order-boundary.js";
@@ -987,7 +990,7 @@ export async function createApp(overrides?: {
   registerLocalStoreAccess(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL,
     secret: config.JWT_SECRET, auth: (req, res, next) => auth(req, res, next), limiter });
   const contentPages = new ContentPages(persistence?.db, entry => store.auditLogs.unshift(entry));
-  const readContentPage = (slug: string) => contentPages.getPublic(slug);
+  const readContentPage = coalescePublicReads((slug: string) => contentPages.getPublic(slug));
   const contentSlug = (value: unknown) => {
     const result = pageSlugSchema.safeParse(value);
     if (!result.success) throw new AppError(404, "PAGE_NOT_FOUND", "Page not found");
@@ -999,12 +1002,12 @@ export async function createApp(overrides?: {
     return ok(res, page);
   });
   const discoveryOrigin = () => new URL(process.env.APP_URL || "http://localhost:5190").origin;
-  const readCatalog = () => persistence ? persistence.readStorefrontProducts() : Promise.resolve(store.listProducts().filter(product => isStorefrontProduct(product)));
+  const readCatalog = coalescePublicReads(() => persistence ? persistence.readStorefrontProducts() : Promise.resolve(store.listProducts().filter(product => isStorefrontProduct(product))));
   app.get("/api/v1/catalog/signals", limiter(25, 60_000), async (_req, res) => {
     return ok(res.set("Cache-Control", "public, max-age=60"), persistence ? await readProductSignals(persistence.db) : []);
   });
-  const readCollections = (slug?: string) => slug ? persistence ? readPublishedCollection(persistence.db, slug) : Promise.resolve(null)
-    : persistence ? listPublishedCollections(persistence.db) : Promise.resolve([]);
+  const readCollections = coalescePublicReads(async (slug?: string) => slug ? persistence ? readPublishedCollection(persistence.db, slug) : Promise.resolve(null)
+    : persistence ? listPublishedCollections(persistence.db) : Promise.resolve([]));
   app.get("/api/v1/collections", async (_req, res) => ok(res, await readCollections()));
   app.get("/api/v1/catalog/categories", async (_req, res) => ok(res, persistence ? await listPublicCatalogCategoryHierarchy(persistence.db) : []));
   app.get("/api/v1/catalog/category-filters", async (_req, res) => ok(res, persistence ? await listPublicCategoryFacets(persistence.db) : []));
@@ -1045,6 +1048,13 @@ export async function createApp(overrides?: {
     return res.type("text/tab-separated-values").set("Cache-Control", "public, max-age=300").set("X-Robots-Tag", "noindex")
       .send(buildMerchantFeed(catalog, discoveryOrigin(), undefined, policy, "meta").tsv);
   });
+  if (mediaStorage.status.provider === "s3") {
+    app.get("/uploads/:name", (req, res, next) => {
+      const name = String(req.params.name);
+      if (!/^(?:landing-[a-f0-9-]{36}\.mp4|[a-f0-9-]{36}\.webp)$/.test(name)) return next();
+      res.redirect(mediaStorage.publicUrl(name));
+    });
+  }
   app.use(
     "/uploads",
     express.static(config.UPLOAD_DIR, {
@@ -1095,13 +1105,13 @@ export async function createApp(overrides?: {
     return withInvoiceProfile(baseSettings, await readInvoicingProfile(baseSettings, hostname));
   };
   const readInvoiceLogo = invoiceLogoReader(mediaStorage);
-  const readPublicStorefront = async (hostname: string) => {
+  const readPublicStorefront = coalescePublicReads(async (hostname: string) => {
     const { configuredDelivery, manualBankInstructions: _privateInstructions, invoiceEmail: _invoiceEmail, invoicePhone: _invoicePhone, invoiceLogoUrl: _invoiceLogoUrl, ...value } = await readStorefront(hostname);
     const tax = await loadGst(persistence?.db, hostname);
     return { ...value, ...(value.manualDeliveryEnabled && configuredDelivery?.services.length ? {
       configuredDeliveryEnabled: true, configuredDeliveryHasRegionalServices: configuredDeliveryHasRegionalServices(configuredDelivery),
     } : {}), ...(tax.policy.enabled && { gstPricing: tax.policy.pricing }) };
-  };
+  });
   const readCatalogTaxPolicy = async (req: express.Request) => (await loadGst(persistence?.db, requestHostname(req))).policy;
   const marketRules = (req: express.Request) => localMarketCatalogRules(persistence?.db, config.NODE_ENV, config.DATABASE_URL, req);
   const checkoutMarketEnabled = Boolean(persistence?.db) && localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL);
@@ -1860,6 +1870,7 @@ export async function createApp(overrides?: {
     ok(res, await saveRewardsPolicy(giftDb(), req.principal!.sub, req.body)));
   const { readStoreTheme } = registerStoreTheme(app, { auth, ok, db: persistence?.db, mediaStorage, readVisibleProducts: readCatalog,
     approvePublication: commerceApproval("THEME_PUBLICATION"), localAccess: req => localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname) });
+  registerLandingMedia(app, { auth, mediaStorage, uploadLimit: limiter(12, 60_000, accountRateLimitKey) });
   const readHeroSlides = registerHeroSlides(app, { db: persistence?.db, auth, ok, requestHostname,
     canonicalHostname: async hostname => (await readBaseStorefront(hostname)).primaryDomain || hostname,
     uploadLimit: limiter(12, 60_000, accountRateLimitKey), editLimit: limiter(30, 60_000, accountRateLimitKey), imageLimit: limiter(120, 60_000),
@@ -1874,7 +1885,7 @@ export async function createApp(overrides?: {
   registerLocalBuyButtons(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, secret: config.JWT_SECRET,
     storefrontUrl: process.env.APP_URL ?? "http://localhost:5190", auth, limit: limiter, ok });
   app.get("/api/v1/admin/content/pages", auth, authorize("content:read"), validate(pageListQuerySchema, "query"), async (req, res) =>
-    ok(res, await contentPages.list(Number(req.query.page))));
+    ok(res, await contentPages.list(Number(req.query.page), req.query.kind === "landing")));
   app.get("/api/v1/admin/content/pages/:slug", auth, authorize("content:read"), async (req, res) =>
     ok(res, await contentPages.readAdmin(contentSlug(req.params.slug))));
   app.post("/api/v1/admin/content/pages", auth, authorize("content:read", "content:update"), validate(createPageSchema), async (req, res) =>
@@ -2418,6 +2429,22 @@ export async function createApp(overrides?: {
     }
     return ok(res, { deleted: true }, "Address removed");
   });
+  const readSaleOffers = coalescePublicReads(() => readAutomaticDiscounts(persistence?.db));
+  app.get("/api/v1/storefront/sale-offers", async (req, res) => {
+    const { rules } = await readSaleOffers();
+    const now = Date.now();
+    const active = rules.filter(rule => rule.enabled && rule.type !== "FREE_SHIPPING" &&
+      Date.parse(rule.startsAt) <= now && Date.parse(rule.endsAt) >= now);
+    if (!active.length) return ok(res, []);
+    const [catalog, market] = await Promise.all([readCatalog(), marketRules(req)]);
+    const visible = new Set(catalog.filter(product => product.status === "ACTIVE" &&
+      !market.hiddenProducts.has(product.id)).map(product => product.id));
+    return ok(res, active.flatMap(({ label, type, value, minimumSpend, products }) => {
+      const eligible = products.filter(id => visible.has(id));
+      if (products.length && !eligible.length) return [];
+      return [{ label, type, value, minimumSpend, products: eligible }];
+    }));
+  });
   app.get("/api/v1/products", async (req, res) => {
     const [gstPolicy, { hiddenProducts: exclusions }] = await Promise.all([readCatalogTaxPolicy(req), marketRules(req)]);
     const q = String(req.query.q || "").toLowerCase(),
@@ -2853,7 +2880,7 @@ export async function createApp(overrides?: {
     "/api/v1/admin/products/:id/media/upload",
     auth,
     authorize("products:update"),
-    limiter(12, 60_000, accountRateLimitKey),
+    limiter(30, 60_000, accountRateLimitKey),
     mediaUploadReady,
     productImageUpload,
     async (req, res) => {
@@ -2871,6 +2898,8 @@ export async function createApp(overrides?: {
           "MEDIA_VARIANT_INVALID",
           "Product media can only be assigned to a variant in this product",
         );
+      const colour = String(req.body.colour || "").trim() || undefined;
+      validateMediaColour(product.variants, { type: "IMAGE", variantId, colour });
       const converted = await convertProductImage(
           req.file.buffer,
           mediaStorage,
@@ -2889,6 +2918,7 @@ export async function createApp(overrides?: {
                 Math.min(product.media.length, Math.trunc(Number(req.body.position))),
               )
             : product.media.length,
+          colour,
           ...(variantId ? { variantId } : {}),
         };
       const orderedIds = product.media.map((item) => item.id);
@@ -2900,6 +2930,7 @@ export async function createApp(overrides?: {
           url: media.url,
           alt: media.alt,
           position: media.position,
+          colour,
           variantId: media.variantId,
       }, orderedIds);
       product.media.splice(media.position, 0, media);
@@ -2966,7 +2997,11 @@ export async function createApp(overrides?: {
           "MEDIA_VARIANT_INVALID",
           "Product media can only be assigned to a variant in this product",
         );
+      if (req.body.colour && req.body.variantId === undefined) req.body.variantId = null;
+      if (req.body.variantId && req.body.colour === undefined) req.body.colour = null;
+      validateMediaColour(product.variants, { ...media, ...req.body });
       await persistence?.updateProductMedia(product.id, media.id, req.body);
+      if (req.body.colour !== undefined) media.colour = req.body.colour ?? undefined;
       if (req.body.alt !== undefined) media.alt = req.body.alt;
       if (req.body.variantId === null) delete media.variantId;
       else if (req.body.variantId !== undefined)
@@ -3301,6 +3336,50 @@ export async function createApp(overrides?: {
     if (usage && usage.used >= usage.limit)
       throw new AppError(422, "COUPON_USER_LIMIT_REACHED", "You have already used this coupon");
   };
+  app.post("/api/v1/coupons/available", optionalAuth, limiter(30, 60_000),
+    validate(couponValidationSchema.omit({ code: true })), async (req, res) => {
+      const userId = req.principal?.role === "CUSTOMER" ? req.principal.sub : undefined;
+      const [catalog, coupons, market] = await Promise.all([
+        readCheckoutCatalog(req.body.lines), persistence ? persistence.readCoupons() : [...store.coupons.values()], marketRules(req),
+      ]);
+      const lines = couponCartLines(req.body.lines, catalog);
+      const now = Date.now();
+      // Private account offers and individually issued bulk codes remain manual-entry only.
+      const active = coupons.filter(c => c.enabled && c.startsAt <= now && c.endsAt >= now &&
+        (c.usageLimit === undefined || c.used < c.usageLimit) && market.couponAllowed(c.code) &&
+        !c.customerIds?.length && !c.customerTags?.length && !/-[A-F0-9]{16}$/.test(c.code));
+      const usage = userId && persistence && active.length ? await persistence.db.coupon.findMany({
+        where: { code: { in: active.map(c => c.code) } },
+        select: { code: true, _count: { select: { orders: { where: { userId } } } } },
+      }) : [];
+      const counts = new Map(usage.map(row => [row.code, row._count.orders]));
+      const hasOrder = userId && active.some(c => c.firstOrderOnly) && (persistence
+        ? Boolean(await persistence.db.order.findFirst({ where: { userId }, select: { id: true } }))
+        : [...store.orders.values()].some(order => order.userId === userId));
+      const offers = [];
+      for (const c of active) {
+        const used = userId ? (persistence ? counts.get(c.code) ?? 0 : memoryCouponUseCount(c.code, userId)) : 0;
+        const accountRemaining = userId ? Math.max(0, c.perUserLimit - used) : null;
+        let reason = accountRemaining === 0 ? "Your account has reached its limit." :
+          c.firstOrderOnly && !userId ? "Sign in to use this first-order coupon." :
+          c.firstOrderOnly && hasOrder ? "Only available on your first order." : "";
+        let savings = 0;
+        if (!reason) {
+          try {
+            savings = (await evaluateCoupon(persistence?.db, c, lines)).discount;
+          } catch (error) {
+            if (!(error instanceof AppError) || error.status !== 422) throw error;
+            reason = error.message;
+          }
+        }
+        offers.push({ code: c.code, type: c.type, value: c.value, minimumSpend: c.minimumSpend,
+          minimumQuantity: c.minimumQuantity, maximumDiscount: c.maximumDiscount, endsAt: c.endsAt,
+          buyQuantity: c.buyQuantity, rewardQuantity: c.rewardQuantity, firstOrderOnly: c.firstOrderOnly,
+          usageLimit: c.usageLimit, remaining: c.usageLimit === undefined ? null : c.usageLimit - c.used,
+          perUserLimit: c.perUserLimit, accountRemaining, reason, savings });
+      }
+      return ok(res, offers.sort((a, b) => Number(Boolean(a.reason)) - Number(Boolean(b.reason)) || b.savings - a.savings));
+    });
   app.post("/api/v1/coupons/validate", optionalAuth, validate(couponValidationSchema), async (req, res) => {
     const code = String(req.body?.code || "").toUpperCase();
     const lines = couponCartLines(req.body.lines, await readCheckoutCatalog(req.body.lines));
@@ -3417,6 +3496,11 @@ export async function createApp(overrides?: {
       throw new AppError(409, "MANUAL_BANK_UNAVAILABLE", "Manual bank transfer is currently unavailable.");
     const simulated = assertFixtureChoice(input.paymentProvider, fixture);
     const paymentProvider = isCod || isManualBank || isGift || simulated ? null : resolvePaymentProvider(input.paymentProvider);
+    const testAdapter = config.NODE_ENV === "test" && paymentProvider === developmentPayments;
+    if (paymentProvider && !manualOrder && !testAdapter && (deliverySettings.onlineGateway === "off" ||
+        normalizeProvider(input.paymentProvider) !== deliverySettings.onlineGateway ||
+        (deliverySettings.onlineGateway === "razorpay" && !(paymentProvider instanceof RazorpayPaymentProvider))))
+      throw new AppError(409, "GATEWAY_CHANGED", "Online payment options have changed. Refresh checkout and choose an available method.");
     const codFee = isCod && !manualOrder ? deliverySettings.codFee : 0;
     const onlineOfferEligible = paymentProvider instanceof CashfreePaymentProvider || paymentProvider instanceof RazorpayPaymentProvider;
     const quantities = new Map<string, number>();
@@ -3714,7 +3798,12 @@ export async function createApp(overrides?: {
   app.get("/api/v1/payments/providers", optionalAuth, async (req, res) => {
     const settings = await readStorefront(requestHostname(req));
     let enabled = false;
-    try { resolvePaymentProvider("cashfree"); enabled = true; } catch { /* Configuration is optional until enabled by the merchant. */ }
+    try {
+      if (settings.onlineGateway !== "off") {
+        const gateway = resolvePaymentProvider(settings.onlineGateway);
+        enabled = gateway instanceof CashfreePaymentProvider || gateway instanceof RazorpayPaymentProvider;
+      }
+    } catch { /* Configuration is optional until enabled by the merchant. */ }
     let shippingEnabled = false;
     try { resolveShippingProvider(undefined, settings); shippingEnabled = true; } catch { /* Checkout stays closed until delivery is configured. */ }
     const manualBankEnabled = shippingEnabled && localPaymentsAllowed(config.NODE_ENV, config.DATABASE_URL) &&
@@ -3723,7 +3812,8 @@ export async function createApp(overrides?: {
       ? Boolean(await persistence.db.storeGiftCard.findFirst({ where: { userId: req.principal.sub, disabledAt: null, expiresAt: { gt: new Date() }, balanceMinor: { gt: 0 } }, select: { id: true } })) : false;
     const fixture = shippingEnabled ? await fixtureCheckout(req) : null;
     return ok(res, {
-      cashfree: { enabled: enabled && shippingEnabled },
+      onlineGateway: enabled && shippingEnabled ? settings.onlineGateway : null,
+      cashfree: { enabled: enabled && shippingEnabled && settings.onlineGateway === "cashfree" },
       cod: { enabled: shippingEnabled && settings.codEnabled },
       manualBank: { enabled: manualBankEnabled },
       giftCard: { enabled: giftEnabled },
@@ -4226,7 +4316,7 @@ export async function createApp(overrides?: {
           ? `pay:${order.idempotencyKey.split(".")[0]}`
           : `retry:${order.id}:${crypto.createHash("sha256").update(currentPayment.externalId!).digest("hex")}`
         : `retry:${order.id}:${crypto.randomUUID()}`;
-      const resumed = provider instanceof CashfreePaymentProvider && !missingGatewayOrder
+      const resumed = (provider instanceof CashfreePaymentProvider || provider instanceof RazorpayPaymentProvider) && !missingGatewayOrder
         ? await provider.resumeOrder(currentPayment.externalId!)
         : null;
       const releasedFailure = order.status === "FAILED";

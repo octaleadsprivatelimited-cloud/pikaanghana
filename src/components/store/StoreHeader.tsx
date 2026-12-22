@@ -52,6 +52,7 @@ export function StoreHeader() {
         <nav aria-label="Store navigation">
           {theme?.header.length ? <ThemeMenuLinks items={theme.header} /> : <>
           <Link to="/shop">Shop all</Link>
+          {!storefrontPreview && <Link to="/sale">Sale</Link>}
           {!storefrontPreview && <Link to="/collections">Collections</Link>}
           <Link to="/shop" search={{ category: "Kurtas & Sets" }}>Kurtas & sets</Link>
           <Link to="/shop" search={{ category: "Sarees" }}>Sarees</Link>
@@ -116,6 +117,7 @@ export function StoreHeader() {
             >
               {theme?.header.length ? <ThemeMenuLinks compact items={theme.header} onNavigate={() => setMenu(false)} /> : <>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.04 }}><Link to="/shop" onClick={() => setMenu(false)}>Shop all</Link></motion.div>
+              {!storefrontPreview && <div className="mobile-menu-item"><Link to="/sale" onClick={() => setMenu(false)}>Sale</Link></div>}
               {!storefrontPreview && <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.06 }}><Link to="/collections" onClick={() => setMenu(false)}>Collections</Link></motion.div>}
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.08 }}><Link to="/shop" search={{ category: "Kurtas & Sets" }} onClick={() => setMenu(false)}>Kurtas & sets</Link></motion.div>
               <motion.div className="mobile-menu-item" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ delay: 0.12 }}><Link to="/shop" search={{ category: "Sarees" }} onClick={() => setMenu(false)}>Sarees</Link></motion.div>
@@ -179,9 +181,9 @@ export function StoreFooter() {
       <DisplayCurrencySelector />
       <StoreMarketSelector />
       <p className="developer-credit">
-        <strong className="copyright-badge">
-          © {new Date().getFullYear()} {(config.legalName || config.storeName).toUpperCase()}. All rights reserved.
-        </strong>
+        <span className="footer-copyright">
+          © {new Date().getFullYear()} {(config.legalName || config.storeName)}. All rights reserved.
+        </span>
         <span className="developer-attribution">
           Developed by{" "}
           <a href="https://octaleads.com" target="_blank" rel="noreferrer">

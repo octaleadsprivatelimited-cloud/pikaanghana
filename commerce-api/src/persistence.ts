@@ -130,7 +130,7 @@ function toStoredProduct(product: PersistedProduct): StoredProduct {
     seoTitle: product.seoTitle || undefined, seoDescription: product.seoDescription || undefined,
     storefrontEnabled: product.storefrontEnabled, publishAt: product.publishAt?.toISOString() ?? null,
     presentation: presentationFromMetadata(product.metadata),
-    media: product.media.map(item => ({ id: item.id, url: item.url, alt: item.alt, type: item.type as StoredProduct["media"][number]["type"], position: item.position, variantId: item.variantId || undefined })),
+    media: product.media.map(item => ({ id: item.id, url: item.url, alt: item.alt, type: item.type as StoredProduct["media"][number]["type"], position: item.position, colour: item.colour || undefined, variantId: item.variantId || undefined })),
     createdAt: product.createdAt.toISOString(), updatedAt: product.updatedAt.toISOString(),
     variants: product.variants.map(variant => ({
       id: variant.id, sku: variant.sku, title: variant.title, active: variant.active,
@@ -1271,6 +1271,7 @@ export class PrismaPersistence {
           select: { id: true },
         });
         const mediaData = {
+          colour: item.colour ?? null,
           variantId:
             item.variantId && allowedVariantIds.has(item.variantId)
               ? item.variantId
@@ -1352,6 +1353,7 @@ export class PrismaPersistence {
     alt: string;
     position: number;
     variantId?: string;
+    colour?: string;
   }, orderedIds?: string[]) {
     return this.db.$transaction(async (tx) => {
       const media = await tx.productMedia.create({
@@ -1585,7 +1587,7 @@ export class PrismaPersistence {
   async updateProductMedia(
     productId: string,
     mediaId: string,
-    data: { alt?: string; variantId?: string | null },
+    data: { alt?: string; variantId?: string | null; colour?: string | null },
   ) {
     const updated = await this.db.productMedia.updateMany({
       where: { id: mediaId, productId },

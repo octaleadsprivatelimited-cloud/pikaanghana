@@ -8,3 +8,15 @@ export function popupFrequencyAllows(frequency: "ONCE" | "DAILY" | "EVERY_VISIT"
   const timestamp = Number(seen);
   return !Number.isFinite(timestamp) || now - timestamp >= 86400000;
 }
+
+export type PopupPage = "ALL" | "HOME" | "SHOP" | "PRODUCT" | "CART" | "SALE" | "LANDING";
+
+export function popupTargets(pathname: string, pages?: PopupPage[]) {
+  if (!pages?.length) return canShowOfferOnPath(pathname);
+  const path = pathname.replace(/\/$/, "") || "/";
+  if (path === "/cart") return pages.includes("CART");
+  const page = path === "/" ? "HOME" : path === "/shop" ? "SHOP" :
+    path === "/sale" ? "SALE" : /^\/lp\/[^/]+$/.test(path) ? "LANDING" :
+    /^\/product\/[^/]+$/.test(path) ? "PRODUCT" : null;
+  return !!page && (pages.includes("ALL") || pages.includes(page));
+}

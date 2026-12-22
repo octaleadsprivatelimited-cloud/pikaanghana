@@ -1,10 +1,11 @@
+import { matchesColour } from "./media-colours.js";
 import { publicCatalogGst } from "./gst.js";
 import type { GstPolicy } from "./gst-contract.js";
 import type { StoredProduct, StoredVariant } from "./store.js";
 import { isStorefrontProduct } from "./catalog-publication.js";
 import { plainProductDescription } from "./product-presentation-contract.js";
 
-const publicPages = ["/", "/shop", "/contact", "/shipping-returns", "/privacy", "/terms", "/pages/about", "/pages/faq"];
+const publicPages = ["/", "/shop", "/sale", "/contact", "/shipping-returns", "/privacy", "/terms", "/pages/about", "/pages/faq"];
 const sitemapPageSize = 10000;
 const escapeXml = (value: unknown) => String(value).replace(/[<>&"']/g, (character) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[character]!);
 const plainText = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
@@ -36,7 +37,10 @@ export function publicHttpUrl(value: string | undefined, origin: string) {
 
 function imageFor(product: StoredProduct, variant?: StoredVariant) {
   const images = product.media.filter((media) => media.type === "IMAGE").sort((left, right) => left.position - right.position);
-  return images.find((image) => image.variantId === variant?.id)?.url || images.find((image) => !image.variantId)?.url;
+  if (!variant) return images[0]?.url;
+  return images.find(image => image.variantId === variant.id)?.url
+    || images.find(image => image.colour && matchesColour(variant, image.colour))?.url
+    || images.find(image => !image.variantId && !image.colour)?.url;
 }
 
 const field = (attributes: Record<string, string>, name: string) => Object.entries(attributes).find(([key]) => key.toLowerCase().replace(/[ _-]/g, "") === name.toLowerCase().replace(/[ _-]/g, ""))?.[1]?.trim();
@@ -122,7 +126,7 @@ export function buildMerchantFeed(products: Iterable<StoredProduct>, origin: str
           price: grossPrice, link: link!, image_link: image!, brand, item_group_id: product.id, gtin: gtin || "", mpn: mpn || "", color: color || "", size: size || "" };
         metaItems.push(metaFeedColumns.map(column => tsvValue(row[column])).join("\t"));
       } else {
-        const additionalImages = product.media.filter((media) => media.type === "IMAGE" && (!media.variantId || media.variantId === variant.id)).map((media) => publicHttpUrl(media.url, origin)).filter((url): url is string => Boolean(url && url !== image)).slice(0, 10);
+        const additionalImages = product.media.filter((media) => media.type === "IMAGE" && (!media.colour || matchesColour(variant, media.colour)) && (!media.variantId || media.variantId === variant.id)).map((media) => publicHttpUrl(media.url, origin)).filter((url): url is string => Boolean(url && url !== image)).slice(0, 10);
         items.push(`<item>${tag("id", variant.id)}${tag("title", title)}${tag("description", description.slice(0, 5000))}${tag("link", link)}${tag("image_link", image)}${additionalImages.map((url) => tag("additional_image_link", url)).join("")}${tag("availability", available ? "in_stock" : "out_of_stock")}${tag("price", grossPrice)}${tag("condition", "new")}${brand ? tag("brand", brand) : ""}${gtin ? tag("gtin", gtin) : ""}${mpn ? tag("mpn", mpn) : ""}${explicitlyNoIdentifiers ? tag("identifier_exists", "no") : ""}${tag("item_group_id", product.id)}${tag("product_type", product.category)}${size ? tag("size", size) : ""}${color ? tag("color", color) : ""}</item>`);
       }
       report.eligibleItems += 1;

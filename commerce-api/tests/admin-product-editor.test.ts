@@ -139,6 +139,10 @@ async function save() {
 beforeEach(() => {
   vi.resetModules();
   dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://pikaanghana.example" });
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:fixture"; }
+    static revokeObjectURL() {}
+  });
   vi.stubGlobal("window", dom.window);
   vi.stubGlobal("document", dom.window.document);
   vi.stubGlobal("navigator", dom.window.navigator);
@@ -156,6 +160,27 @@ afterEach(async () => {
 });
 
 describe("admin product editor acknowledgement boundaries", () => {
+  it("assigns each image in a colour batch independently of subsequent batches", async () => {
+    const fixture = apiFixture({ existing: true, secondVariant: true });
+    const saved = fixture.current();
+    saved.options = [{ name: "Colour", values: ["Teal", "Rose"] }];
+    saved.variants[0]!.attributes = { Colour: "Teal" };
+    saved.variants[1]!.attributes = { Colour: "Rose" };
+    await mount(fixture, true);
+    const target = host.querySelector<HTMLSelectElement>(".media-colour-batch select")!;
+    for (const colour of ["Teal", "Rose"]) {
+      await act(async () => {
+        target.value = colour;
+        target.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      });
+      await queueFiles(colour + "-front.png", colour + "-back.png");
+    }
+    await save();
+    const batches = fixture.api.mock.calls.flatMap(([path, init]) =>
+      path.endsWith("/media/upload") ? [(init!.body as FormData).get("colour")] : []);
+    expect(batches).toEqual(["Teal", "Teal", "Rose", "Rose"]);
+  });
+
   it("reuses a draft duplication request after an interrupted response and opens the copy", async () => {
     const fixture = apiFixture({ existing: true, duplicateFailure: true });
     const openCopy = vi.fn();

@@ -17,6 +17,13 @@ const metafield = z.object({
 });
 
 export const productPresentationSchema = z.object({
+  colourSwatches: z.record(
+    z.string().min(1).max(100).refine(key => key === key.trim() && !["__proto__", "constructor", "prototype"].includes(key), "Enter a valid colour name."),
+    z.string().regex(/^#[0-9a-f]{6}$/i, "Enter a six-digit hex colour, such as #622F2E."),
+  ).refine(map => {
+    const keys = Object.keys(map);
+    return keys.length <= 200 && new Set(keys.map(key => key.toLowerCase())).size === keys.length;
+  }, "Provide at most 200 unique colour names.").optional(),
   descriptionFormat: z.enum(["plain", "formatted"]).optional(),
   typeLabel: z.string().trim().max(80).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).transform(tags => [...new Map(tags.map(tag => [tag.toLowerCase(), tag])).values()]).optional(),

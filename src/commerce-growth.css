@@ -14,3 +14,17 @@
 @media(prefers-reduced-motion:reduce){.store-offer-dialog{animation:none}}
 @media(max-width:700px){.campaign-banner.campaign-popup{min-height:300px;padding:48px 25px 30px}.campaign-popup .campaign-popup-close{right:10px;top:10px}}
 .campaign-edit-fields{border:0;padding:0;margin:0;min-width:0}.campaign-editor .welcome-popup-toggle{display:flex!important;flex-direction:row!important;align-items:center;justify-content:flex-start;gap:12px!important;min-height:44px;font-size:14px!important;font-weight:600;text-align:left}.campaign-editor .welcome-popup-toggle input{width:20px!important;height:20px!important;min-height:20px!important;margin:0;padding:0;flex:none;accent-color:#4b263d}.welcome-popup-toggle~p{max-width:72ch;font-size:13px;line-height:1.6;margin:12px 0 0}.campaign-edit-fields:disabled{opacity:.7}.promo-popup>button,.campaign-popup .campaign-popup-close{min-width:44px;min-height:44px}
+
+.store-offer-dialog.promo-popup { overflow-wrap:anywhere; }
+.store-offer-dialog.promo-popup:not(.offer-CENTER) {
+  inset:auto;
+  transform:none;
+  width:min(380px,calc(100vw - 32px));
+  padding:44px 24px 26px;
+  animation-name:offer-corner;
+}
+.store-offer-dialog.promo-popup:is(.offer-TOP_LEFT,.offer-TOP_RIGHT) { top:max(16px,env(safe-area-inset-top)); }
+.store-offer-dialog.promo-popup:is(.offer-BOTTOM_LEFT,.offer-BOTTOM_RIGHT) { bottom:max(16px,env(safe-area-inset-bottom)); }
+.store-offer-dialog.promo-popup:is(.offer-TOP_LEFT,.offer-BOTTOM_LEFT) { left:16px; }
+.store-offer-dialog.promo-popup:is(.offer-TOP_RIGHT,.offer-BOTTOM_RIGHT) { right:16px; }
+@keyframes offer-corner { from { opacity:0; transform:scale(.96); } }

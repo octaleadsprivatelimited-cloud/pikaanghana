@@ -24,6 +24,21 @@ function input(handle: string) {
     taxRate: 5, status: "ACTIVE", variants: [{ sku: `${handle}-V`, title: "Sample", stock: 3, price: 200, mrp: 220, attributes: {}, weightGrams: 400 }] };
 }
 
+it("accepts only named variant swatches and round trips them through product metadata", async () => {
+  const { presentationFromMetadata } = await import("../src/product-presentation.js");
+  const fixture = input("colour-test");
+  fixture.variants[0]!.attributes = { Color: "Dusty rose" };
+  const parse = (colourSwatches: Record<string, string>) => productSchema.safeParse({ ...fixture, presentation: { colourSwatches } });
+  const colourSwatches = { "Dusty rose": "#Ba6071" };
+  const result = parse(colourSwatches);
+  expect(result.success).toBe(true);
+  expect(presentationFromMetadata({ productPresentation: result.data?.presentation })).toEqual({ colourSwatches });
+  expect(parse({ "Dusty rose": "red" }).success).toBe(false);
+  expect(parse({ ...colourSwatches, "dusty rose": "#ffffff" }).success).toBe(false);
+  expect(parse({ Mint: "#abc123" }).success).toBe(false);
+  expect(parse({}).success).toBe(true);
+});
+
 it("supports formatting and inert escaped text and validates media types and custom fields", async () => {
   const { ProductDescription } = await import(descriptionModule);
   const { parseProductGeometry } = await import(geometryModule);
@@ -80,7 +95,9 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("publishes the right products and me
         descriptionFormat: "formatted", template: "gallery", typeLabel: "Casual wear", tags: [fixture, fixture.toUpperCase().slice(-35)], warranty: "Local quality policy",
         metafields: [{ key: "machine-washable", label: "Machine washable", type: "boolean", value: "true" }],
         relationships: { related: [hidden.data.id, visible.data.id], complementary: [manual.data.id], boughtTogether: [visible.data.id] },
-      }, media: [{ type: "IMAGE", alt: "Gallery cover", url: "/images/clothing/blush-wrap-dress.svg" }, { type: "VIDEO", alt: "Product video", url: "/media/sample.mp4" }, { type: "MODEL", alt: "Product shape", url: "/models/sample.obj" }] };
+      }, media: [{ type: "IMAGE", colour: "Teal", alt: "Detail", url: "/images/clothing/blush-wrap-dress-detail.svg" }, { type: "IMAGE", colour: "Teal", alt: "Gallery cover", url: "/images/clothing/blush-wrap-dress.svg" }, { type: "VIDEO", alt: "Product video", url: "/media/sample.mp4" }, { type: "MODEL", alt: "Product shape", url: "/models/sample.obj" }] };
+      details.variants[0]!.attributes = { Colour: "Teal" };
+      Object.assign(details.presentation, { colourSwatches: { Teal: "#008080" } });
       details.presentation.tags = ["Fixture presentation", "fixture presentation"];
       const created = await request(admin, "POST", details, true);
       expect(created.status).toBe(201);
@@ -89,7 +106,17 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("publishes the right products and me
       expect((await request(`${publicProducts}/${manual.data.id}`)).status).toBe(404);
       const detail = await request(`${publicProducts}/${created.data.slug}`);
       expect(detail.data.presentation).toMatchObject({ descriptionFormat: "formatted", template: "gallery", warranty: "Local quality policy", relationships: { related: [visible.data.id], complementary: [], boughtTogether: [visible.data.id] } });
-      expect(detail.data.media.map((item: { type: string }) => item.type)).toEqual(["IMAGE", "VIDEO", "MODEL"]);
+      expect(detail.data.presentation.colourSwatches).toEqual({ Teal: "#008080" });
+      expect(detail.data.media.map((item: { type: string }) => item.type)).toEqual(["IMAGE", "IMAGE", "VIDEO", "MODEL"]);
+      const [front, back] = detail.data.media;
+      expect([front.colour, back.colour]).toEqual(["Teal", "Teal"]);
+      const mediaPath = `${admin}/${created.data.id}/media/${front.id}`;
+      expect((await request(mediaPath, "PATCH", { colour: "Unknown" }, true)).status).toBe(422);
+      expect((await request(mediaPath, "PATCH", { colour: null }, true)).status).toBe(200);
+      expect((await db.productMedia.findUnique({ where: { id: front.id } }))?.colour).toBeNull();
+      expect((await request(mediaPath, "DELETE", undefined, true)).status).toBe(200);
+      expect((await db.productMedia.findUnique({ where: { id: front.id } }))).toBeNull();
+      expect((await db.productMedia.findUnique({ where: { id: back.id } }))?.colour).toBe("Teal");
       const search = await request(`${publicProducts}?q=Fixture%20presentation`);
       expect(search.data.map((item: { id: string }) => item.id)).toEqual([created.data.id]);
       expect((await request(`${admin}/media/library`)).status).toBe(401);

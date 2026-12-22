@@ -1,0 +1,1 @@
+ALTER TABLE `ProductMedia` ADD COLUMN `colour` VARCHAR(100) NULL;
