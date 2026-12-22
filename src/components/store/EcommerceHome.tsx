@@ -1,9 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as BagDialog from "@radix-ui/react-dialog";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
-  ChevronDown,
   Menu,
   Minus,
   Plus,
@@ -15,11 +14,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { openAnalyticsPreferences } from "@/lib/analytics";
-import { localJournalAvailable } from "@/lib/content-page";
-import { StorefrontLanguageSelector } from "./StorefrontLanguageSelector";
-import { StoreMarketSelector } from "./StoreMarketSelector";
-import { SkipToStoreContent } from "./StoreHeader";
+import { SkipToStoreContent, StoreFooter } from "./StoreHeader";
 import { analyticsItemsForCart, analyticsItemsForProducts } from "@/lib/commerce-analytics";
 import { useCommerceImpression } from "@/lib/commerce-analytics-hooks";
 import { Route } from "@/routes/index";
@@ -41,7 +36,7 @@ import { NewsletterSignup } from "./NewsletterSignup";
 import { useStoreNavigation } from "./useStoreNavigation";
 import { ManagedCollectionTiles } from "./ManagedCollectionTiles";
 import { storeThemeDesign, useStoreTheme } from "@/lib/store-theme";
-import { ThemeFooterLinks, ThemeMenuLinks } from "./ThemeNavigation";
+import { ThemeMenuLinks } from "./ThemeNavigation";
 import { StoreThemeHeroImage, StoreThemeHomeSections, StoreThemeSlideControls } from "./ThemeHomeContent";
 import { commerceApi } from "@/lib/commerce-api";
 import { heroSlideChangeKey, publicHeroSlidesPath, type HeroSlideList } from "@/lib/hero-slides";
@@ -54,7 +49,6 @@ export function EcommerceHome() {
   const bagTrigger = useRef<HTMLButtonElement>(null);
   useEditorialMotion(storefrontRoot);
   const initial = Route.useLoaderData();
-  const { hostname } = useRouter().options.context;
   const storefront = useStorefrontConfig(),
     products = useStoreProducts(initial.products),cart = useCommerceCart();
   const wishlist = useCommerceWishlist();
@@ -406,62 +400,7 @@ export function EcommerceHome() {
         </section>
         </>}
       </main>
-      <footer>
-        <div>
-          <Logo />
-          <p>
-            <strong>{(storefront.legalName || storefront.storeName).toUpperCase()}</strong>
-            <br />
-            {storefront.footerTagline}
-            <br />
-            Client preview · Sample styles and illustrative prices.
-            <br />
-            <a href={`mailto:${storefront.supportEmail}`}>{storefront.supportEmail}</a>
-          </p>
-        </div>
-        {theme?.footer.length ? <>
-          <ThemeFooterLinks groups={theme.footer} renderGroup={(title, children) => <HomeFooterSection title={title}>{children}</HomeFooterSection>} />
-          <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
-        </> : <><HomeFooterSection title="Shop">
-          <Link to="/shop" search={{ category: "Kurtas & Sets" }}>Kurtas & Sets</Link>
-          <Link to="/shop" search={{ category: "Sarees" }}>Sarees</Link>
-          <Link to="/shop" search={{ category: "Dresses" }}>Dresses</Link>
-          <Link to="/shop" search={{ category: "Co-ords" }}>Co-ords</Link>
-        </HomeFooterSection>
-        <HomeFooterSection title="Company">
-          {!theme?.replaceDefaultHome && <a href="#values">Our promise</a>}
-          {localJournalAvailable(hostname) ? <Link to="/pages/$slug" params={{ slug: "journal" }}>Style journal</Link> : !theme?.replaceDefaultHome && <a href="#journal">Style journal</a>}
-          <StorefrontLanguageSelector />
-          <a href="/pages/about">About</a>
-        <a href="/pages/faq">FAQ</a>
-        <Link to="/privacy">Privacy</Link>
-          <Link to="/terms">Terms</Link>
-          <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
-        </HomeFooterSection>
-        <HomeFooterSection title="Help">
-          <Link to="/contact">Contact</Link>
-          <Link to="/shipping-returns">Shipping & returns</Link>
-          <Link to="/track">Track order</Link>
-          <Link to="/account" search={{ tab: "Support" }}>Support</Link>
-        </HomeFooterSection>
-        <HomeFooterSection title="Portals">
-          <a href="/account">Customer account</a>
-          <a href="/admin">Store admin</a>
-          <Link to="/account" search={{ tab: "Support" }}>Support</Link>
-        </HomeFooterSection></>}
-        <StoreMarketSelector />
-        <p className="developer-credit">
-          <span className="footer-copyright">
-            © {new Date().getFullYear()} {(storefront.legalName || storefront.storeName)}. All rights reserved.
-          </span>
-          <span className="developer-attribution">
-            Developed by{" "}
-            <a href="https://octaleads.com" target="_blank" rel="noreferrer">
-              Octaleads
-            </a>
-          </span>
-        </p>
-      </footer>
+      <StoreFooter />
       <BagDialog.Root open={cartOpen} onOpenChange={setCartOpen}>
         <BagDialog.Portal>
           <BagDialog.Overlay className="drawer-backdrop home-bag-backdrop" />
@@ -556,20 +495,5 @@ export function EcommerceHome() {
         </BagDialog.Portal>
       </BagDialog.Root>
     </div>
-  );
-}
-
-function HomeFooterSection({ title, children }: { title: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const content = useId();
-
-  return (
-    <section className="footer-section">
-      <button type="button" aria-expanded={open} aria-controls={content} onClick={() => setOpen((value) => !value)}>
-        <span>{title}</span>
-        <ChevronDown />
-      </button>
-      <div id={content} className={`footer-section-content${open ? " open" : ""}`}>{children}</div>
-    </section>
   );
 }

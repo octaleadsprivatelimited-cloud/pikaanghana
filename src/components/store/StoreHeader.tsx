@@ -6,7 +6,6 @@ import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { useCommerceCartCount } from "@/lib/commerce-cart";
 import { FloatingProductSearch } from "./FloatingProductSearch";
 import { AccountLink } from "./AccountLink";
-import { openAnalyticsPreferences } from "@/lib/analytics";
 import { localJournalAvailable } from "@/lib/content-page";
 import { StorefrontLanguageSelector } from "./StorefrontLanguageSelector";
 import { additionalAnnouncement, deliveryAnnouncement } from "@/lib/delivery-policy";
@@ -139,12 +138,10 @@ export function StoreFooter() {
   const theme = useStoreTheme();
   const { hostname } = useRouter().options.context;
   return (
-    <footer className="page-footer">
+    <footer className="page-footer compact-footer">
       <div>
         <StoreBrand footer />
         <p>
-          <strong>{(config.legalName || config.storeName).toUpperCase()}</strong>
-          <br />
           {config.footerTagline}
           <br />
           Client preview · Sample styles and illustrative prices.
@@ -152,31 +149,26 @@ export function StoreFooter() {
             <a href={`mailto:${config.supportEmail}`}>{config.supportEmail}</a>
         </p>
       </div>
-      {theme?.footer.length ? <>
+      {theme?.footer.length ? (
         <ThemeFooterLinks groups={theme.footer} renderGroup={(title, children) => <FooterSection title={title}>{children}</FooterSection>} />
-        <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
-      </> : <><FooterSection title="Shop">
-        <Link to="/shop">All products</Link>
-        <Link to="/shop" search={{ category: "Sarees" }}>Sarees</Link>
-        <Link to="/shop" search={{ category: "Dresses" }}>Dresses</Link>
-      </FooterSection>
-      <FooterSection title="Customer care">
-        <AccountLink>My account</AccountLink>
-        <Link to="/track">Track order</Link>
-        <Link to="/account" search={{ tab: "Returns" }}>Returns</Link>
-        <Link to="/shipping-returns">Returns &amp; refund policy</Link>
-        <Link to="/contact">Contact</Link>
-      </FooterSection>
-      <FooterSection title="Company">
-        <Link to="/" hash="values">Our promise</Link>
-        {localJournalAvailable(hostname) ? <Link to="/pages/$slug" params={{ slug: "journal" }}>Style journal</Link> : <Link to="/" hash="journal">Style journal</Link>}
-        <Link to="/admin">Admin portal</Link>
-        <a href="/pages/about">About</a>
-        <a href="/pages/faq">FAQ</a>
-        <Link to="/privacy">Privacy</Link>
-        <Link to="/terms">Terms</Link>
-        <button type="button" className="cookie-preferences-link" onClick={openAnalyticsPreferences}>Cookie preferences</button>
-      </FooterSection></>}
+      ) : (
+        <>
+          <FooterSection title="Help">
+            <Link to="/track">Track order</Link>
+            <Link to="/shipping-returns">Shipping &amp; returns</Link>
+            <Link to="/contact">Contact</Link>
+            <Link to="/account" search={{ tab: "Support" }}>Support</Link>
+          </FooterSection>
+          {(!theme?.replaceDefaultHome || localJournalAvailable(hostname)) && (
+            <FooterSection title="Company">
+              {!theme?.replaceDefaultHome && <Link to="/" hash="values">Our promise</Link>}
+              {localJournalAvailable(hostname)
+                ? <Link to="/pages/$slug" params={{ slug: "journal" }}>Style journal</Link>
+                : <Link to="/" hash="journal">Style journal</Link>}
+            </FooterSection>
+          )}
+        </>
+      )}
       <StorefrontLanguageSelector />
       <DisplayCurrencySelector />
       <StoreMarketSelector />
