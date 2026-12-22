@@ -88,8 +88,11 @@ export function registerLocalMarkets(app: express.Express, { db, environment, da
   app.put(marketPaths.admin, available, auth, owner, limiter(25, 60_000), validate(mutation), async (req, res) => {
     const input = mutation.parse(req.body);
     const value = await db.$transaction(async tx => {
-      await tx.setting.createMany({ data: { key, value: blank }, skipDuplicates: true });
-      await tx.$queryRaw`SELECT \`key\` FROM Setting WHERE \`key\` = ${key} FOR UPDATE`;
+      // Acquire an exclusive row lock immediately. INSERT IGNORE followed by
+      // FOR UPDATE can deadlock two writers upgrading shared duplicate-key locks.
+      await tx.$executeRaw`INSERT INTO Setting (\`key\`, \`value\`, updatedAt)
+        VALUES (${key}, ${JSON.stringify(blank)}, CURRENT_TIMESTAMP(3))
+        ON DUPLICATE KEY UPDATE \`key\` = ${key}`;
       const current = await readLocalMarketWorkspace(tx);
       if (current.revision !== input.revision) throw new AppError(409, "MARKETS_CHANGED", "Reload market settings before saving.");
       const exists = current.markets.some(row => row.country === input.market.country);
