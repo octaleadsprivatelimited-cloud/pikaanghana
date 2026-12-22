@@ -126,3 +126,8 @@
   .home-product-photo-link .home-product-photo.is-visible { transform: none !important; }
   .product-quick-add-backdrop, .product-quick-add-dialog, .product-quick-add-spinner { animation: none !important; }
 }
+.home-storefront #new.home-products-section { padding:22px clamp(12px,2vw,34px) 40px; }
+.home-storefront #new .home-products-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:16px; }
+.home-storefront #new .home-products-heading h2 { margin:0; font-size:clamp(22px,2.2vw,32px); }
+.home-storefront #new .home-products-note { margin-top:4px; }
+.home-storefront #new .home-products-heading > a { flex:none; border:1px solid var(--line); border-radius:24px; padding:10px 16px; min-height:40px; }

@@ -165,9 +165,7 @@ export function EcommerceHome() {
         <nav aria-label="Store navigation">
           {theme?.header.length ? <ThemeMenuLinks items={theme.header} /> : <>
           {!storefrontPreview ? <Link to="/collections">Collections</Link> : <Link to="/shop">The collection</Link>}
-          <Link to="/shop">
-            Shop <ChevronDown />
-          </Link>
+          <Link to="/shop">Shop</Link>
           {theme?.replaceDefaultHome ? <a href="/pages/about">About</a> : <>
             <a href="#journal">Style journal</a><a href="#values">Our promise</a>
           </>}
@@ -193,7 +191,7 @@ export function EcommerceHome() {
             onClick={event => event.currentTarget.dispatchEvent(new Event("store:open-bag", { bubbles: true }))}
           >
             <ShoppingBag />
-            <em>{count}</em>
+            {count > 0 && <em>{count}</em>}
           </button>
           <button
             ref={navigation.triggerRef}
@@ -271,30 +269,15 @@ export function EcommerceHome() {
           <div className="hero-masthead">
             <div className="masthead-name" aria-hidden="true"><span data-wordmark-source>{storefront.storeName}</span></div>
           </div>
-          <div className="hero-copy" data-reveal>
+          <div className={slide ? "hero-copy" : "hero-copy hero-shop-link"}>
             {slide ? <>
               {slide.eyebrow && <p className="eyebrow">{slide.eyebrow}</p>}
               <h1>{slide.heading}</h1>
               {slide.body && <p>{slide.body}</p>}
               {slide.link && <div><a className="btn dark" href={slide.link.href}>{slide.link.label} <ArrowRight /></a></div>}
             </> : <>
-            <p className="eyebrow">Everyday elegance · pikaanghana</p>
-            <h1>
-              Made for your<br />
-              <em>everyday moments.</em>
-            </h1>
-            <p>
-              Explore effortless kurtas, graceful sarees and modern silhouettes,
-              thoughtfully styled for the way you move through life.
-            </p>
-            <div>
-              <Link className="btn dark" to="/shop">
-                Shop clothing <ArrowRight />
-              </Link>
-              {!theme?.replaceDefaultHome && <a className="text-link home-hero-secondary" href="#values">
-                Why pikaanghana
-              </a>}
-            </div>
+              <h1 className="sr-only">{storefront.storeName} clothing</h1>
+              <a className="btn dark" href="#new">Shop the collection <ArrowRight /></a>
             </>}
           </div>
           <StoreThemeSlideControls count={slideCount} active={slideIndex} onSelect={setActiveSlide} />
@@ -305,8 +288,8 @@ export function EcommerceHome() {
         {!theme?.replaceDefaultHome && <>
         <section id="new" className="section home-products-section" aria-label="The wardrobe edit">
           <div className="section-head home-products-heading" data-reveal>
-            <div><p className="eyebrow">The wardrobe edit</p><h2>Pieces you’ll reach for.</h2><p className="home-products-note">Sample styles · Illustrative prices</p></div>
-            <Link to="/shop">Explore the collection <ArrowRight /></Link>
+            <div><h2>New arrivals</h2><p className="home-products-note">Sample styles · Illustrative prices</p></div>
+            <Link to="/shop">Shop all <ArrowRight /></Link>
           </div>
           <div className="home-product-grid">
             {products.map((p) => (
