@@ -351,3 +351,53 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 @media(min-width:1001px) {
   .store-shell.home-storefront .home-hero { min-height:max(640px,calc(100svh - 30px)); }
 }
+
+.store-shell .empty-cart > a {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 12px clamp(16px, 4vw, 26px);
+  border: 1px solid var(--store-primary);
+  border-radius: 14px;
+  background: linear-gradient(155deg, var(--store-accent), var(--store-primary) 90%);
+  box-shadow: inset 0 1px 0 #ffffff38, 0 3px 0 var(--store-primary), 0 8px 16px #1c071024;
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  letter-spacing: .01em;
+}
+
+.store-shell .empty-cart > a svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: currentColor;
+  margin: 0;
+}
+
+.store-shell .empty-cart > a:focus-visible {
+  outline: 2px solid var(--store-accent);
+  outline-offset: 6px;
+}
+
+@media (hover: hover) {
+  .store-shell .empty-cart > a:hover {
+    box-shadow: inset 0 1px 0 #ffffff45, 0 4px 0 var(--store-primary), 0 10px 20px #1c071035;
+  }
+}
+
+.store-shell .empty-cart > a:active {
+  box-shadow: inset 0 2px 4px #0003, 0 1px 0 var(--store-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .store-shell .empty-cart > a { transition: transform .18s ease, box-shadow .18s ease; }
+  @media (hover: hover) {
+    .store-shell .empty-cart > a:hover { transform: translateY(-1px); }
+  }
+  .store-shell .empty-cart > a:active { transform: translateY(2px); }
+}
