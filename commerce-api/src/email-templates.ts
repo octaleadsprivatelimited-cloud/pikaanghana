@@ -124,6 +124,8 @@ export function renderTransactionalEmail(template: string, payload: Payload, opt
     const contact = object(payload.customer), business = object(payload.business), charges = object(payload.charges);
     subject = `Order ${number} confirmed — ${storeName}`; title = "Order confirmed"; eyebrow = "Thoughtfully chosen";
     introduction = [`Thank you, ${text(contact.name, "Customer", 100)}. Your order ${number} is confirmed.`];
+    if (payload.guestCheckout === true)
+      introduction.push("To view your invoice or request a return, sign in with your checkout email and request a six-digit code. You don’t need a password.");
     const rows: Array<[string, string]> = [["Order ID", number], ["Order reference", text(payload.orderId, "", 80)], ...(payload.placedAt ? [["Placed at", text(payload.placedAt, "", 80)] as [string, string]] : []),
       ["Customer", text(contact.name, "Customer", 100)], ["Email", text(contact.email, "Not provided", 254)], ["Phone", text(contact.phone, "Not provided", 30)],
       ["Delivery address", text(payload.address, "Not provided", 1000)], ["Payment", text(payload.paymentLabel, "See your order for payment details", 100)]];

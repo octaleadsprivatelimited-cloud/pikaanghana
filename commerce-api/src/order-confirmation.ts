@@ -19,6 +19,7 @@ export function orderConfirmationMessage(order: ConfirmationOrder) {
   return {
       userId: order.userId, channel: "EMAIL", template: "order.confirmed" as const, destination,
       payload: {
+        ...(snapshot.guestAccountId && !order.userId ? { guestCheckout: true } : {}),
         orderId: order.id, orderNumber: order.number, placedAt: order.createdAt.toISOString(), storeName: business.storeName, currency: order.currency,
         customer: { name: String(contact.name || ""), email: destination, phone: String(contact.phone || "") },
         address: [shipping.line1, shipping.line2, shipping.city, shipping.state, shipping.postalCode, shipping.country].filter(Boolean).join(", "),

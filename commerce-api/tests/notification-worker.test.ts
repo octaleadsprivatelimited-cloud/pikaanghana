@@ -31,12 +31,20 @@ describe("notification delivery", () => {
   });
   it("claims MySQL rows and sends a stable Resend idempotency key before marking SENT", async () => {
     const f = fixture(); const request = vi.fn(async () => new Response(JSON.stringify({ id: "resend-id" }), { status: 200 }));
+    f.notification.payload.guestCheckout = true;
     expect(await processNotificationBatch({ ...f, config, request })).toMatchObject({ processed: 1, sent: 1 });
     expect(f.query.mock.calls[0]?.[0].join(" ")).toContain("`Notification`");
     const call = request.mock.calls[0] as unknown as [string, RequestInit];
     expect(call[0]).toBe("https://api.resend.com/emails");
     expect(call[1].headers).toMatchObject({ "idempotency-key": "notification-1" });
-    expect(JSON.parse(String(call[1].body))).toMatchObject({ to: "buyer@example.com", subject: expect.stringContaining("PG-1") });
+    const message = JSON.parse(String(call[1].body));
+    expect(message).toMatchObject({ to: "buyer@example.com", subject: expect.stringContaining("PG-1") });
+    expect(message.html).toContain("#622F2E");
+    for (const part of [message.html, message.text]) {
+      expect(part).toContain("PG-1");
+      expect(part).toContain("Grand total");
+      expect(part).toContain("sign in with your checkout email");
+    }
     expect(f.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SENT", providerMessageId: "resend-id" }) }));
   });
   it("defers missing credentials without exhausting attempts or pretending mail was sent", async () => {

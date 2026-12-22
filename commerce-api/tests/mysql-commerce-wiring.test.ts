@@ -7,7 +7,8 @@ import { createApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { manualReimbursementSource, noReimbursementCompletionSource } from "../src/manual-reimbursements.js";
 import { PrismaPersistence } from "../src/persistence.js";
-import { signAccessToken } from "../src/security.js";
+import { processNotificationBatch } from "../src/notification-worker.js";
+import { SecretVault, signAccessToken } from "../src/security.js";
 import { defaultStorefrontConfig } from "../src/storefront-config.js";
 
 const fixtureAuth = vi.hoisted(() => {
@@ -22,6 +23,14 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
   let persistence: PrismaPersistence;
   let ownerId: string, otherId: string, adminId: string, roleId: string, productId: string, variantId: string, host: string, email: string;
   let first: ReturnType<typeof caller>, second: ReturnType<typeof caller>;
+  const inbox: Array<{ subject: string; html: string; text: string; to: string | string[] }> = [];
+  let rejectNext = false;
+  const mailTransport: typeof fetch = async (url, init) => {
+    if (String(url) !== "https://api.resend.com/emails") throw new Error("Unexpected provider");
+    if (rejectNext) { rejectNext = false; return new Response(null, { status: 503 }); }
+    inbox.push(JSON.parse(String(init?.body)));
+    return Response.json({ id: "mail-" + inbox.length });
+  };
   const servers: Server[] = [];
   const config: AppConfig = {
     NODE_ENV: "test", PORT: 4020, DATABASE_URL: process.env.DATABASE_URL || "mysql://unused", USE_DATABASE: true,
@@ -37,7 +46,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
       const text = await response.text(); return { status: response.status, body: response.headers.get("content-type")?.includes("application/json") ? JSON.parse(text) as any : undefined, text };
     };
   }
-  beforeEach(async () => {
+  beforeEach(async (context) => {
     persistence = new PrismaPersistence();
     ownerId = crypto.randomUUID(); otherId = crypto.randomUUID(); adminId = crypto.randomUUID(); productId = crypto.randomUUID(); variantId = crypto.randomUUID();
     host = `wiring-${ownerId}.example.test`; email = `buyer-${ownerId}@example.com`;
@@ -52,7 +61,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
       variants: [{ ...template.variants[0]!, id: variantId, sku: `WIRE-${variantId}`, price: 100, mrp: 100, stock: 50, reserved: 0 }] });
     await persistence.saveSetting(`storefront:${host}`, { ...defaultStorefrontConfig, primaryDomain: host, manualDeliveryEnabled: true, deliveryCharge: 59, freeShippingThreshold: 100000 });
     const callers = await Promise.all([1, 2].map(async () => {
-      const { app } = await createApp({ config, persistence });
+      const { app } = await createApp({ config, persistence, ...(context.task.name.startsWith("claims guest checkout") && { providerRequest: mailTransport }) });
       const server = app.listen(0); servers.push(server); await new Promise<void>(resolve => server.once("listening", resolve));
       return caller(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
     }));
@@ -96,8 +105,14 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
 
   it("claims guest checkout orders by email, then resets the password and retires the original session", async () => {
     const db = persistence.db;
-    const address = `guest-${ownerId}@example.test`;
-    const delivery = vi.spyOn(console, "info").mockImplementation(() => {});
+    const address = `guest-${ownerId}@example.com`;
+    inbox.length = 0;
+    const vault = new SecretVault(config.INTEGRATION_ENCRYPTION_KEY);
+    const delivery = vi.spyOn(db.integrationConfig, "findFirst").mockResolvedValue({
+      id: "test-email", kind: "EMAIL", provider: "resend", environment: "TEST", enabled: true, priority: 1,
+      publicConfig: { fromEmail: "orders@example.com", fromName: "pikaanghana" },
+      encryptedCredentials: Buffer.from(vault.encrypt({ apiKey: "fixture" }), "base64"), updatedAt: new Date(),
+    });
     const auth = (action: string, data: object) => second(`/api/v1/auth/email/${action}`, "POST",
       { email: address, ...data }, null, undefined, { origin: "http://localhost:5190" });
     const orders = (token: string) => first("/api/v1/account/orders", "GET", undefined, null, undefined,
@@ -105,8 +120,12 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
     async function requestCode(purpose: "LOGIN" | "RESET") {
       const result = await auth("request", { purpose });
       expect(result.status, result.body.error?.message).toBe(202);
-      const code = delivery.mock.calls.find(([label, recipient, action]) =>
-        label === "Local fixture email" && recipient === address && action === purpose)?.[3];
+      const message = inbox.at(-1)!;
+      expect(message.to).toEqual([address]);
+      expect(message.subject).toContain(purpose === "LOGIN" ? "sign-in" : "password");
+      const code = message.text.match(/\b[0-9]{6}\b/)?.[0];
+      expect(message.html).toContain("pikaanghana");
+      expect(message.html).toContain(code!);
       expect(code).toMatch(/^\d{6}$/);
       return code;
     }
@@ -125,6 +144,17 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
       expect(users).toHaveLength(1);
       expect(users[0]).toMatchObject({ role: "CUSTOMER", email: address, verifiedAt: null });
       expect(await db.order.count({ where: { id: { in: ids }, userId: null } })).toBe(2);
+      const onlyIds = ids.map(orderConfirmationId);
+      await db.notification.updateMany({ where: { id: { in: onlyIds } }, data: { nextAttemptAt: new Date(0) } });
+      const batch = await processNotificationBatch({ db, config, request: mailTransport, onlyIds });
+      expect(batch.sent).toBe(2);
+      expect(inbox).toHaveLength(2);
+      for (const message of inbox) {
+        expect(message.html).toContain("Database wiring kurta");
+        expect(message.text).toContain("pikaanghana");
+      }
+      rejectNext = true;
+      expect((await auth("request", { purpose: "LOGIN" })).status).toBe(503);
       const login = await auth("verify", { purpose: "LOGIN", code: await requestCode("LOGIN") });
       expect(login.status, login.body.error?.message).toBe(200);
       expect(login.body.data.user.id).toBe(users[0]!.id);

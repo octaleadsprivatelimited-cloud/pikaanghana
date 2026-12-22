@@ -1782,7 +1782,7 @@ export async function createApp(overrides?: {
       void check().then(() => next(), next);
     });
   const auth = authorizeIdentity(true), identityAuth = authorizeIdentity(false);
-  registerLocalPasswordRoutes(app, { auth, limiter, config, db: persistence?.db, vault, issueSession: async (result, res, method = "PASSWORD") => {
+  registerLocalPasswordRoutes(app, { providerRequest, auth, limiter, config, db: persistence?.db, vault, issueSession: async (result, res, method = "PASSWORD") => {
     const user = await persistence?.findAuthUser({ id: result.id });
     if (!user || (method !== "PASSWORD" && user.role !== "CUSTOMER")) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired.");
     return issueCustomerSession(user, res, Math.floor(Date.now() / 1000), method, result.authVersion);

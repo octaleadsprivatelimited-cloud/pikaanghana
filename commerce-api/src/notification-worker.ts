@@ -12,7 +12,7 @@ import { canUseOrderEmail, isAcceptedEmailOrder } from "./order-messages.js";
 class DeliveryNotConfigured extends Error {}
 class DeliveryWindowExpired extends Error {}
 class DeliveryInputInvalid extends Error {}
-export async function processNotificationBatch({ db, config, request = fetch }: { db: PrismaClient; config: AppConfig; request?: typeof fetch }) {
+export async function processNotificationBatch({ db, config, request = fetch, onlyIds }: { onlyIds?: string[]; db: PrismaClient; config: AppConfig; request?: typeof fetch }) {
 const vault = new SecretVault(config.INTEGRATION_ENCRYPTION_KEY, config.INTEGRATION_ENCRYPTION_PREVIOUS_KEY);
 const environment = config.NODE_ENV === "production" ? "LIVE" : "TEST";
 const maxAttempts = 5;
@@ -111,9 +111,11 @@ async function sendEmail(notification: {
   return body.id;
 }
 
+  if (onlyIds?.length === 0) return { processed: 0, sent: 0, retried: 0, failed: 0, deferred: 0 };
   const batch = await db.$transaction(async (tx) => {
     await tx.notification.updateMany({
       where: {
+        ...(onlyIds && { id: { in: onlyIds } }),
         status: "PROCESSING",
         channel: "EMAIL",
         template: { in: transactionalEmailTemplates },
@@ -127,6 +129,7 @@ async function sendEmail(notification: {
         AND \`channel\` = 'EMAIL'
         AND \`template\` IN (${Prisma.join(transactionalEmailTemplates)})
         AND \`nextAttemptAt\` <= NOW()
+      ${onlyIds ? Prisma.sql`AND id IN (${Prisma.join(onlyIds)})` : Prisma.empty}
       ORDER BY \`createdAt\` ASC
       LIMIT 50
       FOR UPDATE SKIP LOCKED

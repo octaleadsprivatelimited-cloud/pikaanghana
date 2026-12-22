@@ -353,7 +353,7 @@ export async function createEmailCode(db: PrismaClient, vault: SecretVault, inpu
     const data = { userId: user.id, authVersion: user.authVersion, expires: Date.now() + codeLifetime,
       attempts: 0, encrypted: vault.encrypt({ key, value }) };
     await tx.setting.upsert({ where: { key }, create: { key, value: data }, update: { value: data } });
-    return true;
+    return { key, encrypted: data.encrypted };
   }, { isolationLevel: "ReadCommitted" });
 }
 

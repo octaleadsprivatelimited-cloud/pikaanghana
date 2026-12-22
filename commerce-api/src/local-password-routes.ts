@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
-import { isEmailMailbox } from "./email-template-safety.js";
+import { brandedEmail } from "./branded-email.js";
+import { isEmailMailbox, notificationText } from "./email-template-safety.js";
 import { createEmailCode, emailRequest, emailVerify, redeemEmailCode, verifyCustomerPassword } from "./local-password.js";
 import type { PrismaClient } from "@prisma/client";
 import type express from "express";
@@ -15,6 +16,7 @@ import {
 } from "./local-password.js";
 
 export function registerLocalPasswordRoutes(app: express.Express, props: {
+  providerRequest: typeof fetch;
   auth: express.RequestHandler;
   config: AppConfig;
   db?: PrismaClient;
@@ -71,15 +73,26 @@ export function registerLocalPasswordRoutes(app: express.Express, props: {
     if (!integration || !from || !isEmailMailbox(from)) throw unavailable();
     const { apiKey } = vault.decrypt<{ apiKey: string }>(Buffer.from(integration.encryptedCredentials).toString("base64"));
     if (!apiKey || /\s/.test(apiKey)) throw unavailable();
-    if (await createEmailCode(database, vault, req.body, value)) {
+    const challenge = await createEmailCode(database, vault, req.body, value);
+    if (challenge) {
       const action = purpose === "RESET" ? "reset your password" : "sign in";
-      const response = await fetch("https://api.resend.com/emails", {
+      const subject = purpose === "RESET" ? "Reset your pikaanghana password" : "Your pikaanghana sign-in code";
+      const text = [`Enter this code to ${action} at pikaanghana.`, value,
+        "This code expires in 10 minutes. Never share it with anyone.",
+        "If you didn’t request this code, you can ignore this email."].join("\n\n");
+      const name = notificationText((integration.publicConfig as { fromName?: string }).fromName, "pikaanghana", 100).replace(/["\\]/g, "");
+      const response = await props.providerRequest("https://api.resend.com/emails", {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
         headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ from, to: [email], subject: "Your pikaanghana verification code",
-          text: `Use ${value} to ${action} at pikaanghana. This code expires in 10 minutes. Do not share it. If you did not request this code, ignore this email.` }),
+        body: JSON.stringify({ from: `"${name}" <${from}>`, to: [email], subject, text, html: brandedEmail(subject, text, value) }),
       }).catch(() => null);
-      if (!response?.ok) throw unavailable();
+      const receipt = response?.ok ? await response.json().catch(() => null) : null;
+      if (typeof receipt?.id !== "string" || !receipt.id.trim()) {
+        // A failed send must not block an immediate retry or remove a newer code.
+        await database.setting.deleteMany({ where: { key: challenge.key,
+          value: { path: "$.encrypted", equals: challenge.encrypted } } });
+        throw unavailable();
+      }
     }
     return send(res, { accepted: true }, 202);
   });
