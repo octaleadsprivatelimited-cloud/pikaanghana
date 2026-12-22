@@ -19,6 +19,8 @@ const schema = z.object({
   FIREBASE_AUTH_DOMAIN: z.string().optional(),
   FIREBASE_APP_ID: z.string().optional(),
   GOOGLE_AUTH_ENABLED: z.enum(["true", "false"]).optional(),
+  MICROSOFT_AUTH_ENABLED: z.enum(["true", "false"]).optional(),
+  FACEBOOK_AUTH_ENABLED: z.enum(["true", "false"]).optional(),
   APPLE_AUTH_ENABLED: z.enum(["true", "false"]).optional(),
   MOBILE_OTP_ENABLED: z.enum(["true", "false"]).optional(),
   LOCAL_SETTLEMENT_INBOX: z.string().trim().min(1).max(1000).optional(),

@@ -157,3 +157,26 @@
 }
 .auth-page .email-login [role="alert"] { color: #91291f; }
 .auth-page .email-login :focus-visible { outline: 2px solid #622f2e; outline-offset: 3px; }
+
+.social-login { max-width: 28rem; margin-top: 22px; }
+.social-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.social-options button {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 46px; padding: 8px 4px; background: white; color: #1c0710;
+  border: 1px solid #bbaa9f; border-radius: 12px; font-size: 14px; font-weight: 600;
+  box-shadow: 0 2px 0 #bbaa9f; cursor: pointer;
+}
+.social-options button:disabled { opacity: .62; cursor: not-allowed; box-shadow: none; }
+.social-options button:enabled:hover { border-color: #622f2e; }
+.social-options button:enabled:active { box-shadow: inset 0 2px 4px #1c07101f; }
+.social-options svg { height: 19px; width: 19px; }
+.social-login button:focus-visible { outline: 2px solid #622f2e; outline-offset: 3px; }
+.social-login p { font-size: 12px; margin-top: 10px; color: #625955; }
+.social-login [role="alert"] { color: #91291f; }
+.social-login p button { text-decoration: underline; padding: 6px; }
+.social-divider { display: flex; gap: 12px; align-items: center; margin-top: 20px; font-size: 12px; color: #625955; }
+.social-divider::before, .social-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.auth-page .social-login + form.email-login { margin-top: 12px; }
+@media (max-width: 360px) {
+  .social-options button { font-size: 13px; gap: 5px; }
+}

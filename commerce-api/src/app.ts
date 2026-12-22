@@ -192,7 +192,7 @@ import {
   publicPromotionConfig,
   type PromotionConfig,
 } from "./promotions.js";
-import { verifyFirebaseAppleToken, verifyFirebaseGoogleToken, verifyFirebasePhoneToken } from "./firebase-auth.js";
+import { createFirebaseSocialVerifier, verifyFirebaseAppleToken, verifyFirebaseGoogleToken, verifyFirebasePhoneToken } from "./firebase-auth.js";
 import {
   convertProductImage,
   productImageUpload,
@@ -338,6 +338,8 @@ export async function createApp(overrides?: {
   store?: CommerceStore;
   persistence?: PrismaPersistence | null;
   googleVerifier?: typeof verifyFirebaseGoogleToken;
+  microsoftVerifier?: typeof verifyFirebaseAppleToken;
+  facebookVerifier?: typeof verifyFirebaseAppleToken;
   appleVerifier?: typeof verifyFirebaseAppleToken;
   phoneVerifier?: typeof verifyFirebasePhoneToken;
   providerRequest?: typeof fetch;
@@ -527,10 +529,21 @@ export async function createApp(overrides?: {
       : !firebase.configured ? "FIREBASE_NOT_CONFIGURED" : !firebase.secure ? "FIREBASE_EMULATOR_FORBIDDEN" : null;
     return { enabled: reason === null, reason };
   };
-  const appleAvailable = () => {
+  const socialProviders = [
+    { provider: "apple", method: "APPLE", verify: appleVerifier },
+    { provider: "microsoft", method: "MICROSOFT", verify: overrides?.microsoftVerifier ?? createFirebaseSocialVerifier("microsoft") },
+    { provider: "facebook", method: "FACEBOOK", verify: overrides?.facebookVerifier ?? createFirebaseSocialVerifier("facebook") },
+  ] as const;
+  type SocialMethod = typeof socialProviders[number]["method"];
+  const socialAvailable = (method: SocialMethod) => {
     const settings = googleAuthConfiguration();
-    return config.NODE_ENV !== "production" && config.APPLE_AUTH_ENABLED === "true" && Boolean(persistence?.db) && settings.configured && settings.secure;
+    return config.NODE_ENV !== "production" && config[`${method}_AUTH_ENABLED` as const] === "true" &&
+      Boolean(persistence?.db) && settings.configured && settings.secure;
   };
+  const socialAllowed = (method: SocialMethod, req: express.Request) =>
+    socialAvailable(method) && localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req);
+  const unavailableSocialSession = (method: Principal["authMethod"], req: express.Request) =>
+    socialProviders.some(item => item.method === method && !socialAllowed(item.method, req));
   const phoneIdentityForUser = async (userId: string) => {
     if (persistence) return persistence.getUserAuthIdentity(userId, "firebase-phone");
     for (const [subject, identity] of phoneIdentities)
@@ -563,7 +576,8 @@ export async function createApp(overrides?: {
   };
   const accountAuthMethods = async (user: StoredUser) => ({
     ...(await googleAuthMethods(user.id)),
-    ...(appleAvailable() && { apple: { enabled: true, linked: Boolean(await persistence?.getUserAuthIdentity(user.id, "apple")) } }),
+    ...Object.fromEntries(await Promise.all(socialProviders.filter(item => socialAvailable(item.method)).map(async ({ provider }) =>
+      [provider, { enabled: true, linked: Boolean(await persistence?.getUserAuthIdentity(user.id, provider)) }]))),
     mobileOtp: { linked: Boolean(await phoneIdentityForUser(user.id)), enabled: mobileAuthConfiguration().enabled, available: mobileAuthConfiguration().enabled, mobile: (await phoneIdentityForUser(user.id))?.mobile || null },
   });
   const app = express();
@@ -600,6 +614,8 @@ export async function createApp(overrides?: {
         "req.body.mobileOtp",
         "req.body.googleCredential",
         "req.body.appleCredential",
+        "req.body.microsoftCredential",
+        "req.body.facebookCredential",
         "req.body.mobileCredential",
         "req.body.credentials",
         "res.headers.set-cookie",
@@ -1432,26 +1448,30 @@ export async function createApp(overrides?: {
   app.get("/api/v1/auth/providers", (req, res) => {
     const google = googleAuthConfiguration();
     const mobile = mobileAuthConfiguration();
-    const apple = appleAvailable() && localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req);
+    const social = socialProviders.filter(item => socialAllowed(item.method, req));
     return ok(res, {
       mobileOtp: { ...mobile, provider: "firebase" },
       google: {
         enabled: google.enabled,
       },
       ...(persistence?.db && isLocalPasswordRequest(config, req) ? { password: { enabled: true } } : {}),
-      ...(apple && { apple: { enabled: true } }),
-      firebase: { enabled: google.enabled || mobile.enabled || apple, projectId: google.projectId, apiKey: google.apiKey, authDomain: google.authDomain, ...(google.appId ? { appId: google.appId } : {}) },
+      ...Object.fromEntries(social.map(({ provider }) => [provider, { enabled: true }])),
+      firebase: { enabled: google.enabled || mobile.enabled || social.length > 0, projectId: google.projectId, apiKey: google.apiKey, authDomain: google.authDomain, ...(google.appId ? { appId: google.appId } : {}) },
     });
   });
-  app.post("/api/v1/auth/apple", limiter(10, 60_000), validate(googleLoginSchema), async (req, res) => {
-    if (!appleAvailable() || !persistence || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req))
-      throw new AppError(404, "APPLE_AUTH_NOT_CONFIGURED", "Local Apple sign-in is unavailable.");
-    const claims = await appleVerifier(req.body.credential, googleAuthConfiguration().projectId);
-    if (isStoreAdminEmail(claims.email)) throw new AppError(403, "APPLE_CUSTOMER_ONLY", "Use the designated Google sign-in for administrator access.");
-    const user = await persistence.signInAppleCustomer(claims);
-    store.users.set(user.id, user);
-    return ok(res, await issueCustomerSession(user, res, claims.authTime, "APPLE"));
-  });
+  for (const { provider, method, verify } of socialProviders) {
+    app.post(`/api/v1/auth/${provider}`, limiter(10, 60_000), validate(googleLoginSchema), async (req, res) => {
+      if (!persistence || !socialAllowed(method, req))
+        throw new AppError(404, `${method}_AUTH_NOT_CONFIGURED`, "Local social sign-in is unavailable.");
+      const claims = await verify(req.body.credential, googleAuthConfiguration().projectId);
+      if (isStoreAdminEmail(claims.email))
+        throw new AppError(403, `${method}_CUSTOMER_ONLY`, "Use the designated Google sign-in for administrator access.");
+      const user = await persistence.signInSocialCustomer(provider, claims);
+      if (user.role !== "CUSTOMER") throw new AppError(403, `${method}_CUSTOMER_ONLY`, "Customer sign-in only.");
+      store.users.set(user.id, user);
+      return ok(res, await issueCustomerSession(user, res, claims.authTime, method));
+    });
+  }
   const verifyMobileCredential = async (credential: string) => {
     const configuration = mobileAuthConfiguration();
     if (!configuration.enabled)
@@ -1640,7 +1660,7 @@ export async function createApp(overrides?: {
           audience: "store-refresh",
         }) as Principal & { jti?: string };
         if (decoded.authMethod === "PASSWORD" && !isLocalPasswordRequest(config, req) ||
-            decoded.authMethod === "APPLE" && (!appleAvailable() || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)))
+            unavailableSocialSession(decoded.authMethod, req))
           throw new AppError(401, "INVALID_TOKEN", "This test sign-in session is unavailable.");
         const session = decoded.jti
           ? persistence
@@ -1763,7 +1783,7 @@ export async function createApp(overrides?: {
       if (error) return next(error);
       const check = async () => {
         if (req.principal?.authMethod === "PASSWORD" && !isLocalPasswordRequest(config, req) ||
-            req.principal?.authMethod === "APPLE" && (!appleAvailable() || !localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)))
+            unavailableSocialSession(req.principal?.authMethod, req))
           throw new AppError(401, "INVALID_TOKEN", "This test sign-in session is unavailable.");
         if (req.principal?.sessionFamily) {
           const { sub, sessionFamily } = req.principal;
@@ -2144,7 +2164,7 @@ export async function createApp(overrides?: {
     return typeof value === "number" && Number.isFinite(value) && value >= now - 300 && value <= now + 30;
   };
   const requireFreshSourceAuthentication: express.RequestHandler = (req, _res, next) => {
-    if (!freshAuthentication(req.principal?.authTime) || req.principal?.authMethod === "PASSWORD" || req.principal?.authMethod === "APPLE" || req.principal?.authMethod?.startsWith("EMAIL_"))
+    if (!freshAuthentication(req.principal?.authTime) || req.principal?.authMethod === "PASSWORD" || socialProviders.some(item => item.method === req.principal?.authMethod) || req.principal?.authMethod?.startsWith("EMAIL_"))
       return next(new AppError(401, "REAUTHENTICATION_REQUIRED", "Sign out and sign in again before connecting a sign-in method"));
     next();
   };
@@ -2306,9 +2326,11 @@ export async function createApp(overrides?: {
         const { claims, subject } = await verifyMobileCredential(req.body.mobileCredential);
         reauthenticated = identity.subject === subject && identity.audience === claims.aud && identity.mobile === claims.phone;
       }
-      if (req.body.appleCredential && appleAvailable() && localCheckoutRequest(config.NODE_ENV, config.DATABASE_URL, req)) {
-        const identity = await persistence?.getUserAuthIdentity(user.id, "apple");
-        const claims = await appleVerifier(req.body.appleCredential, googleAuthConfiguration().projectId);
+      for (const { provider, method, verify } of socialProviders) {
+        const credential = req.body[`${provider}Credential`];
+        if (!credential || !socialAllowed(method, req)) continue;
+        const identity = await persistence?.getUserAuthIdentity(user.id, provider);
+        const claims = await verify(credential, googleAuthConfiguration().projectId);
         reauthenticated = Boolean(identity && identity.subject === claims.subject && identity.audience === claims.audience && freshAuthentication(claims.authTime));
       }
       if (!reauthenticated)

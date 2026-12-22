@@ -9,7 +9,7 @@ export type Principal = {
   permissions: string[];
   authVersion?: number;
   authTime?: number;
-  authMethod?: "GOOGLE" | "PASSWORD" | "EMAIL_OTP" | "EMAIL_PASSWORD" | "APPLE";
+  authMethod?: "GOOGLE" | "PASSWORD" | "EMAIL_OTP" | "EMAIL_PASSWORD" | "APPLE" | "MICROSOFT" | "FACEBOOK";
   sessionFamily?: string;
 };
 export function signAccessToken(principal: Principal, secret: string) {
@@ -39,7 +39,7 @@ export function authenticate(secret: string): RequestHandler {
           !Number.isSafeInteger(decoded.exp) ||
           (decoded.authVersion !== undefined && (!Number.isSafeInteger(decoded.authVersion) || decoded.authVersion < 0)) ||
           (decoded.authTime !== undefined && (!Number.isFinite(decoded.authTime) || decoded.authTime < 0)) ||
-          (decoded.authMethod !== undefined && !["GOOGLE", "PASSWORD", "EMAIL_OTP", "EMAIL_PASSWORD", "APPLE"].includes(decoded.authMethod)) ||
+          (decoded.authMethod !== undefined && !["GOOGLE", "PASSWORD", "EMAIL_OTP", "EMAIL_PASSWORD", "APPLE", "MICROSOFT", "FACEBOOK"].includes(decoded.authMethod)) ||
           (decoded.sessionFamily !== undefined && (typeof decoded.sessionFamily !== "string" || !/^[a-z0-9_-]{1,128}$/i.test(decoded.sessionFamily))))
         throw new Error("Invalid access claim shape");
       req.principal = decoded as Principal;

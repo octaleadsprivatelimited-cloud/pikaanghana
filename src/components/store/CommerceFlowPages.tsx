@@ -30,6 +30,7 @@ import { storefrontPreview } from "@/lib/storefront-preview";
 import { commerceApi, saveCommerceDownload, CommerceApiError, saveAccessToken } from "@/lib/commerce-api";
 import { canAutofillDelivery, checkoutAutofill, checkoutMobileInput, defaultCheckoutAddress, defaultCheckoutBillingAddress, deliveryFields, fillUntouchedFields, type CheckoutAddress, type CheckoutContact, type CheckoutProfile, type SavedCheckoutAddress } from "@/lib/checkout-autofill";
 import { prepareFirebaseAuth, firebaseGoogleCredential, firebaseAuthMessage } from "@/lib/firebase-auth";
+import { SocialLogin } from "./SocialLogin";
 import { EmailLogin } from "./EmailLogin";
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { StorePage } from "./StoreHeader";
@@ -144,7 +145,7 @@ function CouponEntry({ coupon }: { coupon: ReturnType<typeof useCoupon> }) {
   return <div className="store-coupon-entry">
     <form onSubmit={event => { event.preventDefault(); if (!coupon.busy) { if (coupon.applied) coupon.remove(); else void coupon.apply(); } }}>
       <input aria-label="Coupon code" placeholder="Coupon code" value={coupon.input} onChange={event => coupon.setInput(event.target.value.toUpperCase())} disabled={coupon.busy || !!coupon.applied} maxLength={40} />
-      <button disabled={coupon.busy}>{coupon.busy ? "Checking…" : coupon.applied ? "Remove" : "Apply"}</button>
+      <button className={coupon.applied ? undefined : "primary"} disabled={coupon.busy}>{coupon.busy ? "Checking…" : coupon.applied ? "Remove" : "Apply"}</button>
     </form>
     {coupon.error && <small role="alert">{coupon.error}</small>}
     {coupon.applied && coupon.applied.appliesTo !== "ALL_PRODUCTS" && <small>Discount applies to eligible products only.</small>}
@@ -1597,6 +1598,7 @@ export function LoginPage() {
           </> : <>
             <h1>Sign in to your account</h1>
             <p>Use the email address you entered at checkout to see your orders and manage returns.</p>
+            <SocialLogin onSignedIn={finishCustomerLogin} />
             <EmailLogin onSignedIn={finishCustomerLogin} />
           </>}
           <LocalPasswordLogin onSignedIn={finishCustomerLogin} />

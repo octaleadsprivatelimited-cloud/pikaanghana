@@ -60,7 +60,7 @@ import { CustomerReturnsWorkspace } from "./customer-service/CustomerReturnsWork
 import { CustomerSupportWorkspace } from "./customer-service/CustomerSupportWorkspace";
 import { SavedTestPayments } from "./LocalCheckoutPayments";
 import { CustomerNotices } from "./CustomerNotices";
-import { AppleCredentialButton } from "../store/AppleCredentialButton";
+import { SocialCredentialButton } from "../store/SocialCredentialButton";
 import { AccountRetailBackorders } from "./RetailBackorders";
 import type { CustomerOrder } from "./customer-service/types";
 import { collectedPayments, customerTransactionPath, settledRefundAmount, type CustomerPayment } from "@/lib/transactions";
@@ -81,10 +81,12 @@ const nav: [string, React.ReactNode][] = [
 type AccountUser = PortalSession;
 type AccountAuthMethods = {
   google: { linked: boolean; enabled: boolean };
+  microsoft?: { linked: boolean; enabled: boolean };
+  facebook?: { linked: boolean; enabled: boolean };
   apple?: { linked: boolean; enabled: boolean };
   mobileOtp?: { linked: boolean; enabled: boolean; mobile: string | null };
 };
-type DeletionCredential = { googleCredential: string } | { mobileCredential: string } | { appleCredential: string };
+type DeletionCredential = { googleCredential: string } | { mobileCredential: string } | { appleCredential: string } | { microsoftCredential: string } | { facebookCredential: string };
 
 const accountTabs = new Set(nav.map(([label]) => label));
 const paymentMoney = (value: number, currency: string) =>
@@ -698,7 +700,8 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
     authMethods?.google.linked && authMethods.google.enabled,
   );
   const canVerifyWithMobile = Boolean(authMethods?.mobileOtp?.linked && authMethods.mobileOtp.enabled && authMethods.mobileOtp.mobile);
-  const canVerifyWithApple = Boolean(authMethods?.apple?.linked && authMethods.apple.enabled);
+  const socialMethods = (["apple", "microsoft", "facebook"] as const)
+    .filter(method => authMethods?.[method]?.linked && authMethods[method].enabled);
 
   return (
     <div className="account-settings-stack">
@@ -746,9 +749,12 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
           />
         </label>
 
-        {canVerifyWithApple && <AppleCredentialButton label="Verify Apple account and delete" disabled={confirmation !== "DELETE" || deletionBusy || verificationBusy} onCredential={async appleCredential => {
-          if (!await removeAccount({ appleCredential })) throw new Error("Account deletion was not completed.");
-        }} />}
+        {socialMethods.map(provider => <SocialCredentialButton key={provider} provider={provider}
+          disabled={confirmation !== "DELETE" || deletionBusy || verificationBusy} onCredential={async token => {
+            const credential = provider === "apple" ? { appleCredential: token }
+              : provider === "microsoft" ? { microsoftCredential: token } : { facebookCredential: token };
+            if (!await removeAccount(credential)) throw new Error("Account deletion was not completed.");
+          }} />)}
 
         {canVerifyWithGoogle && authMethods && (
           <div className="account-delete-google">
@@ -771,7 +777,7 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
           if (!removed) throw new Error("Account deletion was not completed.");
         }} /></div>}
 
-        {!methodsLoading && !methodsError && !canVerifyWithGoogle && !canVerifyWithMobile && !canVerifyWithApple && (
+        {!methodsLoading && !methodsError && !canVerifyWithGoogle && !canVerifyWithMobile && !socialMethods.length && (
           <p className="account-auth-error" role="alert">
             Connected identity verification is currently unavailable. Contact
             store support before deleting your account.

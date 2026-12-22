@@ -30,7 +30,7 @@ export function CancelCustomerOrder({ id, number, onCancelled }: { id: string; n
       {error && <p role="alert">{error}</p>}
       <DialogFooter>
         <button className="secondary" type="button" disabled={pending} onClick={() => setOpen(false)}>Keep order</button>
-        <button className="primary" type="button" disabled={pending} onClick={() => void cancel()}>{pending ? "Cancelling…" : "Confirm cancellation"}</button>
+        <button className="primary danger" type="button" disabled={pending} onClick={() => void cancel()}>{pending ? "Cancelling…" : "Confirm cancellation"}</button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

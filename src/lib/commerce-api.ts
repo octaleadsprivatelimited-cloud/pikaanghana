@@ -93,7 +93,9 @@ async function commerceFetch(
   // refresh cookie still represents a signed-in customer.
   if (optionalSessionRequest && !accessToken() && !guestSessionChecked)
     await refreshAccessToken();
-  const changesSessionCookie = ["/api/v1/auth/google", "/api/v1/auth/apple", "/api/v1/auth/mobile", "/api/v1/auth/logout"].includes(pathname);
+  const providerLogin = ["/api/v1/auth/google", "/api/v1/auth/apple", "/api/v1/auth/microsoft",
+    "/api/v1/auth/facebook", "/api/v1/auth/mobile"].includes(pathname);
+  const changesSessionCookie = providerLogin || pathname === "/api/v1/auth/logout";
   // Finish an older renewal before login/logout can replace its cookie. The
   // browser lock also covers other tabs; waiting here supports older browsers.
   if (changesSessionCookie && refreshInFlight)
@@ -129,12 +131,7 @@ async function commerceFetch(
   if (typeof window !== "undefined" && nextCartToken) {
     try { localStorage.setItem("pikaanghana_commerce_cart_token", nextCartToken); } catch { /* The request has already completed. */ }
   }
-  const publicAuthRequest = [
-    "/api/v1/auth/refresh",
-    "/api/v1/auth/google",
-    "/api/v1/auth/apple",
-    "/api/v1/auth/mobile",
-  ].includes(pathname);
+  const publicAuthRequest = providerLogin || pathname === "/api/v1/auth/refresh";
   const sessionFailure = response.status === 401 && !publicAuthRequest &&
     ["AUTHENTICATION_REQUIRED", "INVALID_TOKEN"].includes(
       (await response.clone().json().catch(() => null))?.error?.code,

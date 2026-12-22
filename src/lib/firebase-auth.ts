@@ -1,15 +1,18 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, GoogleAuthProvider, inMemoryPersistence, OAuthProvider, RecaptchaVerifier, setPersistence, signInWithPhoneNumber, signInWithPopup, signOut, type Auth, type User } from "firebase/auth";
+import { FacebookAuthProvider, getAuth, GoogleAuthProvider, inMemoryPersistence, OAuthProvider, RecaptchaVerifier, setPersistence, signInWithPhoneNumber, signInWithPopup, signOut, type Auth, type User } from "firebase/auth";
 import { commerceApi } from "./commerce-api";
 
 let authPromise: Promise<Auth> | null = null;
 let preparedAuth: Auth | null = null;
-let googleAvailable = false;
-let appleAvailable = false;
+export const socialProviders = ["google", "apple", "microsoft", "facebook"] as const;
+export type SocialProvider = typeof socialProviders[number];
+let enabledProviders: SocialProvider[] = [];
 let providerRequest: Promise<AuthProviders> | null = null;
 
 export type AuthProviders = {
   google: { enabled: boolean };
+  microsoft?: { enabled: boolean };
+  facebook?: { enabled: boolean };
   apple?: { enabled: boolean };
   mobileOtp: { enabled: boolean; provider?: string; reason?: string | null };
   firebase: { enabled: boolean; apiKey: string; authDomain: string; projectId: string; appId?: string };
@@ -20,13 +23,16 @@ export function loadAuthProviders(): Promise<AuthProviders> {
   return providerRequest;
 }
 
-export async function prepareFirebaseAuth(method: "google" | "mobile" | "apple" = "google"): Promise<Auth> {
-  const providers = await loadAuthProviders();
+export async function prepareFirebaseAuth(method: SocialProvider | "mobile" = "google"): Promise<Auth> {
+  return prepareConfiguredAuth(method, await loadAuthProviders());
+}
+
+async function prepareConfiguredAuth(method: SocialProvider | "mobile", providers: AuthProviders) {
   const { firebase } = providers;
-  googleAvailable = providers.google?.enabled === true;
-  appleAvailable = providers.apple?.enabled === true;
-  if (!(method === "google" ? googleAvailable : method === "apple" ? appleAvailable : providers.mobileOtp?.enabled) || !firebase?.enabled || !firebase.apiKey || !firebase.authDomain || !firebase.projectId) {
-    const label = method === "google" ? "Google" : method === "apple" ? "Apple" : "Mobile";
+  enabledProviders = socialProviders.filter(key => providers[key]?.enabled === true);
+  const enabled = method === "mobile" ? providers.mobileOtp?.enabled : enabledProviders.includes(method);
+  if (!enabled || !firebase?.enabled || !firebase.apiKey || !firebase.authDomain || !firebase.projectId) {
+    const label = method.charAt(0).toUpperCase() + method.slice(1);
     throw new Error(`${label} sign-in is not available yet. Please try again later.`);
   }
   if (!authPromise) {
@@ -48,7 +54,7 @@ export async function prepareFirebaseAuth(method: "google" | "mobile" | "apple" 
 }
 
 export async function firebaseAppleCredential() {
-  if (!preparedAuth || !appleAvailable) throw new Error("Apple sign-in is still preparing. Please try again.");
+  if (!preparedAuth || !enabledProviders.includes("apple")) throw new Error("Apple sign-in is still preparing. Please try again.");
   const provider = new OAuthProvider("apple.com");
   provider.addScope("email");
   provider.addScope("name");
@@ -59,11 +65,29 @@ export async function firebaseAppleCredential() {
 export async function firebaseGoogleCredential() {
   // Buttons are enabled only after preparation, so the popup opens directly
   // from the click without waiting for network or persistence setup.
-  if (!preparedAuth || !googleAvailable) throw new Error("Google sign-in is still preparing. Please try again.");
+  if (!preparedAuth || !enabledProviders.includes("google")) throw new Error("Google sign-in is still preparing. Please try again.");
   const auth = preparedAuth;
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   const result = await signInWithPopup(auth, provider);
+  return result.user.getIdToken(true);
+}
+
+export async function prepareSocialLogin() {
+  const providers = await loadAuthProviders();
+  const first = socialProviders.find(key => providers[key]?.enabled);
+  if (!first) return [];
+  await prepareConfiguredAuth(first, providers);
+  return enabledProviders;
+}
+
+export async function socialCredential(method: SocialProvider) {
+  if (method === "google") return firebaseGoogleCredential();
+  if (method === "apple") return firebaseAppleCredential();
+  if (!preparedAuth || !enabledProviders.includes(method)) throw new Error("Sign-in is unavailable.");
+  const provider = method === "facebook" ? new FacebookAuthProvider() : new OAuthProvider("microsoft.com");
+  provider.addScope("email");
+  const result = await signInWithPopup(preparedAuth, provider);
   return result.user.getIdToken(true);
 }
 

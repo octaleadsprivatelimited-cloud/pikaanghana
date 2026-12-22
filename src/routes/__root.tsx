@@ -38,6 +38,7 @@ import editorialThemeCss from "../editorial-theme.css?url";
 import homeProductsCss from "../home-products.css?url";
 import notFoundCss from "../not-found.css?url";
 import storeThemeCss from "../components/store/store-theme.css?url";
+import primaryButtonsCss from "../primary-buttons.css?url";
 import dashboardCss from "../components/portal/dashboard.css?url";
 import customerDashboardCss from "../components/portal/customer-dashboard.css?url";
 
@@ -125,6 +126,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       { rel: "stylesheet", href: storeThemeCss },
       { rel: "stylesheet", href: dashboardCss },
       { rel: "stylesheet", href: customerDashboardCss },
+      { rel: "stylesheet", href: primaryButtonsCss },
       { rel: "icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "apple-touch-icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },
       { rel: "manifest", href: import.meta.env.DEV || storefrontPreview ? "/site.webmanifest" : "/api/v1/storefront/manifest" },

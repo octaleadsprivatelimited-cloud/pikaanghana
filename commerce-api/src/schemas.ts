@@ -348,8 +348,10 @@ export const accountDeletionSchema = z.object({
   confirmation: z.literal("DELETE"),
   googleCredential: z.string().min(100).max(10000).optional(),
   mobileCredential: z.string().min(100).max(10000).optional(),
+  microsoftCredential: z.string().min(100).max(10000).optional(),
+  facebookCredential: z.string().min(100).max(10000).optional(),
   appleCredential: z.string().min(100).max(10000).optional(),
-}).strict().refine(value => [value.googleCredential, value.mobileCredential, value.appleCredential].filter(Boolean).length === 1, { message: "Supply exactly one fresh sign-in credential" });
+}).strict().refine(value => [value.googleCredential, value.mobileCredential, value.appleCredential, value.microsoftCredential, value.facebookCredential].filter(Boolean).length === 1, { message: "Supply exactly one fresh sign-in credential" });
 export { storefrontConfigSchema } from "./storefront-config.js";
 export { promotionConfigSchema, recommendationRequestSchema } from "./promotions.js";
 export { paymentClientEventSchema, paymentRetrySchema, paymentReconcileSchema } from "./payment-lifecycle.js";

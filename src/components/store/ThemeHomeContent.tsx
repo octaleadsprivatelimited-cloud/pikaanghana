@@ -142,7 +142,7 @@ export function StoreThemeHomeSections({ theme, products, collections, renderPro
       <h2>{block.heading}</h2>
       {block.kind !== "video" && block.media && <img className="theme-section-image" src={block.media} loading="lazy" alt={block.caption} />}
       {body}
-      {block.link?.href && <a className="btn outline" href={block.link.href}>{block.link.label}<ArrowRight aria-hidden="true" /></a>}
+      {block.link?.href && <a className="btn dark" href={block.link.href}>{block.link.label}<ArrowRight aria-hidden="true" /></a>}
     </section>;
   })}</>;
 }

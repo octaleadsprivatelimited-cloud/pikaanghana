@@ -108,7 +108,7 @@ export function StoreJournalComments({ slug }: { slug: string }) {
     </div>}
     {data?.open && <form className="local-content-layout" onSubmit={send}>
       <label>Your comment<textarea name="body" rows={3} minLength={3} maxLength={1000} required /></label>
-      <button className="btn outline" disabled={busy}>Submit comment</button>
+      <button type="submit" className="btn outline" disabled={busy}>Submit comment</button>
     </form>}
   </section>;
 }

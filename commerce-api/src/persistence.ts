@@ -665,13 +665,13 @@ export class PrismaPersistence {
     }
   }
 
-  async signInAppleCustomer(claims: { subject: string; email: string; name?: string; audience: string }) {
+  async signInSocialCustomer(provider: import("./firebase-auth.js").SocialProvider, claims: { subject: string; email: string; name?: string; audience: string }) {
     const acceptExisting = async () => {
-      const identity = await this.db.authIdentity.findUnique({ where: { provider_subject: { provider: "apple", subject: claims.subject } },
+      const identity = await this.db.authIdentity.findUnique({ where: { provider_subject: { provider, subject: claims.subject } },
         select: { id: true, userId: true, audience: true, user: { select: { role: true, disabledAt: true } } } });
       if (!identity) return null;
       if (identity.audience !== claims.audience || identity.user.role !== "CUSTOMER" || identity.user.disabledAt)
-        throw new AppError(403, "APPLE_CUSTOMER_ONLY", "This Apple account cannot open a customer session.");
+        throw new AppError(403, `${provider.toUpperCase()}_CUSTOMER_ONLY`, "This account cannot open a customer session.");
       await this.db.authIdentity.update({ where: { id: identity.id }, data: { lastAuthenticatedAt: new Date() } });
       return this.findAuthUser({ id: identity.userId });
     };
@@ -679,9 +679,9 @@ export class PrismaPersistence {
     if (existing) return existing;
     try {
       const id = await this.db.$transaction(async tx => {
-        const record = await tx.user.create({ data: { email: claims.email, name: claims.name?.trim().slice(0, 100) || "Apple customer",
+        const record = await tx.user.create({ data: { email: claims.email, name: claims.name?.trim().slice(0, 100) || "Customer",
           verifiedAt: new Date(), role: "CUSTOMER" }, select: { id: true } });
-        await tx.authIdentity.create({ data: { provider: "apple", subject: claims.subject, audience: claims.audience, email: claims.email,
+        await tx.authIdentity.create({ data: { provider, subject: claims.subject, audience: claims.audience, email: claims.email,
           userId: record.id, lastAuthenticatedAt: new Date() } });
         return record.id;
       });
@@ -692,7 +692,7 @@ export class PrismaPersistence {
       const raced = await acceptExisting();
       if (raced) return raced;
     }
-    throw new AppError(409, "APPLE_IDENTITY_CONFLICT", "Use the original sign-in method for this email address.");
+    throw new AppError(409, `${provider.toUpperCase()}_IDENTITY_CONFLICT`, "Use the original sign-in method for this email address.");
   }
 
   async findPhoneAuthUser(subject: string, audience: string, mobile: string) {

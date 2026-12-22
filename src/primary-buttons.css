@@ -1,0 +1,80 @@
+/* Shared primary actions. Keep destructive, secondary and icon-only controls distinct. */
+:root :is(a, button):is(
+  .purchase-cta, .primary, .trade-primary, .btn.dark, .continue,
+  .mobile-auth-submit, .product-share-copy-button, .home-products-browse,
+  .auth-page .email-login > button, .track-page form > button,
+  .newsletter-signup-row button, .shop-filter-footer button:last-child,
+  .confirmation > div > a, .portal-access > a, .route-error-actions > button,
+  .not-found-actions > a:first-child, .store-content-blocks a.btn,
+  .campaign-banner a, .promo-popup a, .analytics-consent-actions button,
+  .btn.outline[type="submit"]
+):not(.danger, .admin-refund-submit, .hero-slide-admin-confirm *, .danger-action) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 48px;
+  gap: 10px;
+  padding: 11px clamp(14px, 3vw, 24px);
+  border: 1px solid var(--store-primary);
+  border-radius: 14px;
+  background: linear-gradient(155deg, var(--store-accent), var(--store-primary) 90%);
+  color: #fff;
+  box-shadow: inset 0 1px 0 #ffffff38, 0 3px 0 var(--store-primary), 0 8px 16px #1c071024;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  text-transform: none;
+  letter-spacing: .01em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+
+  & > svg { flex: none; color: currentColor; margin: 0; }
+  &.purchase-cta:not(.home-product-add) svg { width: 18px; height: 18px; }
+  &:is(.primary, .trade-primary, .product-share-copy-button) {
+    min-height: 38px;
+    padding: 8px 13px;
+    gap: 6px;
+    font-size: 13px;
+    border-radius: 11px;
+  }
+  @media (max-width: 800px), (pointer: coarse) {
+    &:is(.primary, .trade-primary, .product-share-copy-button) { min-height: 44px; }
+  }
+  &:is(.catalog-add-bag, .add-bag) { gap: 6px; padding-inline: 6px; font-size: 13px; }
+  &.home-product-add {
+    min-height: 44px;
+    gap: 4px;
+    padding: 6px 9px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  &:is(:disabled, [aria-disabled="true"]) {
+    opacity: .58;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  &:focus-visible { outline: 2px solid var(--store-accent); outline-offset: 5px; }
+  @media (prefers-reduced-motion: no-preference) {
+    & { transition: transform .18s ease, box-shadow .18s ease; }
+  }
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled="true"]) {
+      box-shadow: inset 0 1px 0 #ffffff45, 0 4px 0 var(--store-primary), 0 10px 20px #1c071035;
+      @media (prefers-reduced-motion: no-preference) { transform: translateY(-1px); }
+    }
+  }
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    box-shadow: inset 0 2px 4px #0003, 0 1px 0 var(--store-primary);
+    @media (prefers-reduced-motion: no-preference) { transform: translateY(2px); }
+  }
+}
+
+a.buy-now.purchase-cta,
+.order-summary > a.purchase-cta,
+.checkout-form button.purchase-cta,
+.home-bag a.purchase-cta { width: 100%; }

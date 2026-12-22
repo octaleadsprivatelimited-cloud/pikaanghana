@@ -74,7 +74,7 @@ export function CartNote({ savedNote, disabled, save }: { savedNote: string; dis
   const [note, setNote] = useState(savedNote);
   return <form className="bag-note" onSubmit={event => { event.preventDefault(); void save(note.trim()); }}>
     <label>Delivery note<textarea value={note} onChange={event => setNote(event.target.value)} maxLength={500} rows={2} disabled={disabled} /></label>
-    <button type="submit" disabled={disabled || note.trim() === savedNote}>Save note</button>
+    <button className="primary" type="submit" disabled={disabled || note.trim() === savedNote}>Save note</button>
   </form>;
 }
 
