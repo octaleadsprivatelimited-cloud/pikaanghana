@@ -1,3 +1,5 @@
+import { eraseLocalPassword } from "../src/local-password.js";
+import { orderConfirmationId } from "../src/order-confirmation.js";
 import crypto from "node:crypto";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +41,8 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
     persistence = new PrismaPersistence();
     ownerId = crypto.randomUUID(); otherId = crypto.randomUUID(); adminId = crypto.randomUUID(); productId = crypto.randomUUID(); variantId = crypto.randomUUID();
     host = `wiring-${ownerId}.example.test`; email = `buyer-${ownerId}@example.com`;
-    config.CORS_ORIGINS = `https://${host}`;
+    config.CORS_ORIGINS = `https://${host},http://localhost:5190`;
+    config.LOCAL_PASSWORD_AUTH = "true";
     const adminEmail = fixtureAuth.email;
     await persistence.db.user.createMany({ data: [{ id: ownerId, email, name: "DB wiring buyer" }, { id: otherId, email: `other-${otherId}@example.com`, name: "Other DB buyer" }, { id: adminId, email: adminEmail, name: "DB wiring admin", role: "ADMIN" }] });
     const permission = await persistence.db.permission.upsert({ where: { key: "*" }, update: {}, create: { key: "*" } });
@@ -90,6 +93,67 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persisted customer and admin 
     expect((await first(`/api/v1/admin/returns/${id}`, "PATCH", { status: "RECEIVED" })).status).toBe(200);
     return id;
   }
+
+  it("claims guest checkout orders by email, then resets the password and retires the original session", async () => {
+    const db = persistence.db;
+    const address = `guest-${ownerId}@example.test`;
+    const delivery = vi.spyOn(console, "info").mockImplementation(() => {});
+    const auth = (action: string, data: object) => second(`/api/v1/auth/email/${action}`, "POST",
+      { email: address, ...data }, null, undefined, { origin: "http://localhost:5190" });
+    const orders = (token: string) => first("/api/v1/account/orders", "GET", undefined, null, undefined,
+      { authorization: `Bearer ${token}` });
+    async function requestCode(purpose: "LOGIN" | "RESET") {
+      const result = await auth("request", { purpose });
+      expect(result.status, result.body.error?.message).toBe(202);
+      const code = delivery.mock.calls.find(([label, recipient, action]) =>
+        label === "Local fixture email" && recipient === address && action === purpose)?.[3];
+      expect(code).toMatch(/^\d{6}$/);
+      return code;
+    }
+    try {
+      const ids: string[] = [];
+      for (const email of [address.toUpperCase(), address]) {
+        const response = await first("/api/v1/checkout", "POST", {
+          acceptedTerms: "2026-12-07", lines: [{ variantId, quantity: 1 }], postalCode: "500081",
+          paymentProvider: "cod", contact: { name: "Guest buyer", email, phone: "9876543210" },
+          shippingAddress: { line1: "Fixture lane", city: "Hyderabad", state: "Telangana", country: "IN" },
+        }, null);
+        expect(response.status, response.body.error?.message).toBe(201);
+        ids.push(response.body.data.order.id);
+      }
+      const users = await db.user.findMany({ where: { email: address } });
+      expect(users).toHaveLength(1);
+      expect(users[0]).toMatchObject({ role: "CUSTOMER", email: address, verifiedAt: null });
+      expect(await db.order.count({ where: { id: { in: ids }, userId: null } })).toBe(2);
+      const login = await auth("verify", { purpose: "LOGIN", code: await requestCode("LOGIN") });
+      expect(login.status, login.body.error?.message).toBe(200);
+      expect(login.body.data.user.id).toBe(users[0]!.id);
+      const token = login.body.data.accessToken;
+      const claimed = await orders(token);
+      expect(claimed.status).toBe(200);
+      expect(claimed.body.data.map((o: { id: string }) => o.id).sort()).toEqual(ids.sort());
+      const password = "Local sample wardrobe 497";
+      const reset = await auth("verify", { purpose: "RESET", password, code: await requestCode("RESET") });
+      expect(reset.body.data).toEqual({ recovered: true });
+      expect((await orders(token)).status).toBe(401);
+      const fresh = await auth("login", { password });
+      expect(fresh.status, fresh.body.error?.message).toBe(200);
+      expect(fresh.body.data.user.id).toBe(users[0]!.id);
+      expect((await orders(fresh.body.data.accessToken)).body.data).toHaveLength(2);
+    } finally {
+      delivery.mockRestore();
+      const placed = await db.order.findMany({ where: { items: { some: { variantId } } }, select: { id: true, idempotencyKey: true } });
+      await db.notification.deleteMany({ where: { id: { in: placed.map(o => orderConfirmationId(o.id)) } } });
+      await db.setting.deleteMany({ where: { key: { in: placed.map(o => "checkout-lock:" + o.idempotencyKey.split(".")[0]) } } });
+      await db.order.deleteMany({ where: { id: { in: placed.map(o => o.id) } } });
+      const user = await db.user.findUnique({ where: { email: address } });
+      if (user) {
+        await db.$transaction(tx => eraseLocalPassword(tx, user));
+        await db.auditLog.deleteMany({ where: { userId: user.id } });
+        await db.user.delete({ where: { id: user.id } });
+      }
+    }
+  }, 30_000);
 
   it("links customer payment or delivery questions to owned orders and keeps escalation reasons private", async () => {
     const created = await order("CONFIRMED");

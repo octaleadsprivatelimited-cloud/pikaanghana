@@ -28,8 +28,7 @@ import { storefrontPreview } from "@/lib/storefront-preview";
 import { commerceApi, saveCommerceDownload, CommerceApiError, saveAccessToken } from "@/lib/commerce-api";
 import { canAutofillDelivery, checkoutAutofill, checkoutMobileInput, defaultCheckoutAddress, defaultCheckoutBillingAddress, deliveryFields, fillUntouchedFields, type CheckoutAddress, type CheckoutContact, type CheckoutProfile, type SavedCheckoutAddress } from "@/lib/checkout-autofill";
 import { prepareFirebaseAuth, firebaseGoogleCredential, firebaseAuthMessage } from "@/lib/firebase-auth";
-import { MobileCredentialForm } from "./MobileCredentialForm";
-import { AppleCredentialButton } from "./AppleCredentialButton";
+import { EmailLogin } from "./EmailLogin";
 import { StoreBrand, useStorefrontConfig } from "@/lib/storefront-config";
 import { StorePage } from "./StoreHeader";
 import { OrderTrackingDetails, orderStatusText, type FulfillmentTotals, type OrderHistoryEvent, type OrderShipmentDetails } from "./OrderTrackingDetails";
@@ -877,7 +876,7 @@ export function CheckoutPage() {
             <Link to="/track" search={{ orderNumber }}>
               Track your order <ArrowRight />
             </Link>
-            {checkoutProfile.current ? <a href={customerTransactionPath(orderNumber)}>View transaction &amp; invoice</a> : <p>Use your order number and checkout email or phone on the tracking page. Contact the store if you need an invoice.</p>}
+            {checkoutProfile.current ? <a href={customerTransactionPath(orderNumber)}>View transaction &amp; invoice</a> : <p>Track your order with your order number and email or phone. <a href="/login">Sign in with your checkout email</a> for invoices and returns.</p>}
           </div>
         </main>
       </StorePage>
@@ -1006,6 +1005,7 @@ export function CheckoutPage() {
               <label>
                 Email address
                 <input value={contact.email} onChange={(event) => changeContact("email", event.target.value)} type="email" autoComplete="email" required />
+                {savedDetailsStatus === "guest" && <small>We’ll create an account if you’re new. Verify this email at sign-in to see your orders.</small>}
               </label>
               <label>
                 Full name
@@ -1288,8 +1288,7 @@ function authErrorMessage(
   }
 }
 
-function CustomerQuickLogin() {
-  const [mobileBusy, setMobileBusy] = useState(false);
+function StaffGoogleLogin() {
   const [googleStatus, setGoogleStatus] = useState<
     "loading" | "ready" | "authenticating" | "unavailable"
   >("loading");
@@ -1319,7 +1318,7 @@ function CustomerQuickLogin() {
   }, [googleAttempt]);
 
   const signIn = async () => {
-    if (googleSigningIn.current || mobileBusy) return;
+    if (googleSigningIn.current) return;
     googleSigningIn.current = true;
     setGoogleStatus("authenticating");
     setGoogleMessage("Verifying your Google account…");
@@ -1349,7 +1348,7 @@ function CustomerQuickLogin() {
         <button
           type="button"
           className="google-login-button"
-          disabled={googleStatus !== "ready" || mobileBusy}
+          disabled={googleStatus !== "ready"}
           aria-describedby={googleMessage ? "google-sign-in-status" : undefined}
           onClick={() => void signIn()}
         >
@@ -1375,20 +1374,12 @@ function CustomerQuickLogin() {
           Retry Google sign-in
         </button>
       )}
-      <AppleCredentialButton onCredential={async credential => {
-        const result = await commerceApi<{ accessToken: string; user: { role: string } }>("/api/v1/auth/apple", { method: "POST", body: JSON.stringify({ credential }) });
-        finishCustomerLogin(result);
-      }} disabled={googleStatus === "authenticating" || mobileBusy} />
-      <div className="auth-method-divider"><span>or use your mobile number</span></div>
-      <MobileCredentialForm disabled={googleStatus === "authenticating"} onBusyChange={setMobileBusy} onCredential={async credential => {
-        const result = await commerceApi<{ accessToken: string; user: { role: string } }>("/api/v1/auth/mobile", { method: "POST", body: JSON.stringify({ credential }) });
-        finishCustomerLogin(result);
-      }} />
     </div>
   );
 }
 
 export function LoginPage() {
+  const staff = useLocation({ select: location => new URLSearchParams(location.searchStr).get("staff") === "1" });
   const navigate = useNavigate();
   useEffect(() => {
     let cancelled = false;
@@ -1408,9 +1399,14 @@ export function LoginPage() {
       <main className="auth-page">
         <section>
           <p className="eyebrow">Welcome to pikaanghana</p>
-          <h1>Sign in or sign up.</h1>
-          <p>Use Google or a verified mobile number for orders, returns and saved favourites. New customer accounts are created after verification.</p>
-          <CustomerQuickLogin />
+          {staff ? <>
+            <h1>Staff sign-in</h1>
+            <StaffGoogleLogin />
+          </> : <>
+            <h1>Sign in to your account</h1>
+            <p>Use the email address you entered at checkout to see your orders and manage returns.</p>
+            <EmailLogin onSignedIn={finishCustomerLogin} />
+          </>}
           <LocalPasswordLogin onSignedIn={finishCustomerLogin} />
         </section>
         <aside>

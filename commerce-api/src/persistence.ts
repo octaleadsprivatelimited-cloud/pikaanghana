@@ -4714,6 +4714,23 @@ export class PrismaPersistence {
             });
           }
         }
+        // Reserve the email without treating the guest as an authenticated buyer.
+        const guestEmail = !draftGuard && !order.userId
+          ? order.invoiceSnapshot?.contact?.email?.trim().toLowerCase() : undefined;
+        let guestAccountId: string | undefined;
+        if (guestEmail && !isStoreAdminEmail(guestEmail)) {
+          const existing = await tx.user.findUnique({
+            where: { email: guestEmail }, select: { id: true, role: true, disabledAt: true, email: true },
+          });
+          if (!existing) {
+            const guest = await tx.user.create({
+              data: { email: guestEmail, name: "Customer", role: "CUSTOMER" }, select: { id: true },
+            });
+            guestAccountId = guest.id;
+          } else if (existing.role === "CUSTOMER" && !existing.disabledAt && existing.email?.toLowerCase() === guestEmail) {
+            guestAccountId = existing.id;
+          }
+        }
         await tx.order.create({
           data: {
             id: order.id,
@@ -4726,7 +4743,7 @@ export class PrismaPersistence {
             tax: order.tax,
             shipping: order.shipping,
             total: order.total,
-            addressSnapshot: { ...(addressSnapshot as Prisma.InputJsonObject), ...(notificationBusiness ? { notificationBusiness } : {}) },
+            addressSnapshot: { ...(addressSnapshot as Prisma.InputJsonObject), ...(guestAccountId && { guestAccountId }), ...(notificationBusiness ? { notificationBusiness } : {}) },
             idempotencyKey: order.idempotencyKey,
             items: {
               create: order.lines.map((line) => ({

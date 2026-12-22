@@ -458,3 +458,31 @@
 .mobile-auth-captcha { min-width: 0; }
 .portal .mobile-auth-form { padding: 0 20px 12px; }
 .portal .account-auth-methods article { min-width: 0; overflow-wrap: anywhere; }
+
+.auth-page form.email-login {
+  max-width: 28rem;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.auth-page .email-login h2 { font: 24px Georgia, serif; }
+.auth-page form.email-login label { font-size: 14px; }
+.auth-page form.email-login input { width: 100%; min-width: 0; font-size: 16px; }
+.auth-page form.email-login button { font-size: 14px; }
+.auth-page form.email-login > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin-top: 8px;
+}
+.auth-page form.email-login > div button {
+  background: transparent;
+  color: #622f2e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  width: auto;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+}
+.auth-page .email-login [role="alert"] { color: #91291f; }
+.auth-page .email-login :focus-visible { outline: 2px solid #622f2e; outline-offset: 3px; }

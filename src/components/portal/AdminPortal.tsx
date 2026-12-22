@@ -254,7 +254,7 @@ function WhiteLabelSettings() {
         <ShieldCheck />
         <h3>Administrator sign-in required</h3>
         <p>{error}</p>
-        <a className="primary" href="/login">
+        <a className="primary" href="/login?staff=1">
           Sign in
         </a>
       </div>
@@ -412,7 +412,7 @@ export function AdminPortal() {
     setSigningOut(true);
     try {
       await logoutPortalSession();
-      window.location.assign("/login");
+      window.location.assign("/login?staff=1");
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : "Sign out failed");
       setSigningOut(false);
@@ -420,7 +420,7 @@ export function AdminPortal() {
   };
 
   if (sessionState === "passkey" || sessionState === "passkey-enroll") return <StaffPasskeyChallenge enroll={sessionState === "passkey-enroll"} onVerified={() => window.location.reload()} onSignOut={() => void signOut()} />;
-  if (sessionState === "signin") return <PortalRedirect to="/login" />;
+  if (sessionState === "signin") return <PortalRedirect to="/login" staff />;
   if (sessionState === "customer") return <PortalRedirect to="/account" />;
   if (sessionState === "checking")
     return (
@@ -436,7 +436,7 @@ export function AdminPortal() {
         <ShieldCheck />
         <h1>Administrator sign-in required</h1>
         <p>{sessionError || "Sign in with an authorized staff account to continue."}</p>
-        <a className="primary" href="/login">Sign in securely</a>
+        <a className="primary" href="/login?staff=1">Sign in securely</a>
       </div>
     );
 
@@ -1166,7 +1166,7 @@ export function AdminOrdersPanel({ canRefund = false, canRequestRefund = false, 
           <button className="primary" type="button" onClick={() => void loadOrders()}>
             <RefreshCw /> Retry
           </button>
-          <a className="secondary" href="/login">Sign in</a>
+          <a className="secondary" href="/login?staff=1">Sign in</a>
         </div>
       </div>
     );

@@ -309,7 +309,7 @@ function PaymentsPanel() {
         <AlertCircle />
         <h3>Payment history is unavailable</h3>
         <p>{error}</p>
-        {signin ? <a className="primary" href="/login">Continue with Google</a> : <button className="primary" onClick={() => void load()} disabled={refreshing}>{refreshing ? "Checking…" : "Try again"}</button>}
+        {signin ? <a className="primary" href="/login">Sign in with email</a> : <button className="primary" onClick={() => void load()} disabled={refreshing}>{refreshing ? "Checking…" : "Try again"}</button>}
       </section>
     );
   if (!payments.length)
@@ -626,7 +626,6 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
   const [deletionBusy, setDeletionBusy] = useState(false);
   const deletionBusyRef = useRef(false);
   const [deletionError, setDeletionError] = useState("");
-  const [showMobileLink, setShowMobileLink] = useState(false);
   const [verificationBusy, setVerificationBusy] = useState(false);
 
   useEffect(() => {
@@ -708,65 +707,9 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
       <AccountDevices />
       <LocalPasswordAccount />
       <section className="panel form-panel account-security">
-        <div className="panel-head">
-          <div>
-            <h2>Sign-in methods</h2>
-            <p>Manage the verified methods connected to your customer account.</p>
-          </div>
-        </div>
-        {methodsLoading ? (
-          <p className="account-auth-loading" role="status">
-            Loading sign-in methods…
-          </p>
-        ) : methodsError ? (
-          <p className="account-auth-error" role="alert">
-            {methodsError}
-          </p>
-        ) : authMethods ? (
-          <>
-            <div className="account-auth-methods">
-              <article>
-                <span className="account-google-mark" aria-hidden="true">
-                  G
-                </span>
-                <span>
-                  <strong>Google</strong>
-                  <small>
-                    {authMethods.google.linked
-                      ? authMethods.google.enabled
-                        ? "Connected and available for customer sign-in."
-                        : "Connected; Google sign-in is currently paused by the store."
-                      : authMethods.google.enabled
-                        ? "Use your verified Google account to sign in. Contact support before combining separate accounts."
-                        : "Google sign-in is not enabled for this store."}
-                  </small>
-                </span>
-                <em
-                  className={authMethods.google.linked ? "is-on" : "is-off"}
-                >
-                  {authMethods.google.linked ? "Connected" : "Not connected"}
-                </em>
-              </article>
-              <article>
-                <span className="account-google-mark" aria-hidden="true">SMS</span>
-                <span><strong>Mobile OTP</strong><small>{authMethods.mobileOtp?.linked ? `${authMethods.mobileOtp.mobile || "Your mobile number"} is connected${authMethods.mobileOtp.enabled ? "." : "; mobile sign-in is currently unavailable."}` : "A saved contact number is not a sign-in method until you verify and connect it."}</small></span>
-                <em className={authMethods.mobileOtp?.linked ? "is-on" : "is-off"}>{authMethods.mobileOtp?.linked ? "Connected" : "Not connected"}</em>
-              </article>
-            </div>
-            {authMethods.google.enabled && !authMethods.google.linked && <GoogleCredentialButton label="Connect Google sign-in" disabled={deletionBusy || verificationBusy} onBusyChange={setVerificationBusy} onCredential={async credential => {
-              await commerceApi("/api/v1/account/auth/google/link", { method: "POST", body: JSON.stringify({ credential }) });
-              setAuthMethods(await commerceApi<AccountAuthMethods>("/api/v1/account/auth-methods"));
-              toast.success("Google sign-in connected");
-            }} />}
-            {authMethods.mobileOtp?.enabled && !authMethods.mobileOtp.linked && <button type="button" className="secondary" disabled={deletionBusy || verificationBusy} onClick={() => setShowMobileLink(value => !value)}>{showMobileLink ? "Cancel mobile connection" : "Connect mobile sign-in"}</button>}
-            {showMobileLink && <MobileCredentialForm disabled={deletionBusy || verificationBusy} onBusyChange={setVerificationBusy} actionLabel="Verify and connect mobile" onCredential={async credential => {
-              await commerceApi("/api/v1/account/auth/mobile/link", { method: "POST", body: JSON.stringify({ credential }) });
-              setAuthMethods(await commerceApi<AccountAuthMethods>("/api/v1/account/auth-methods"));
-              setShowMobileLink(false);
-              toast.success("Mobile sign-in connected");
-            }} />}
-          </>
-        ) : null}
+        <h2>Email sign-in</h2>
+        <p>Use your checkout email to request a sign-in code. To set or reset your password, sign out and choose “Forgot password?” under password sign-in.</p>
+        {methodsError && <p role="alert">{methodsError}</p>}
       </section>
 
       <section className="panel form-panel account-danger">

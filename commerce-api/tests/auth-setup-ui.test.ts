@@ -51,19 +51,33 @@ describe("prepared authentication and email UI", () => {
     expect(writes).toEqual([{ path: "/api/v1/account", body: { confirmation: "DELETE", mobileCredential: "verified-fixture-token" } }]);
   });
 
-  it("connects mobile sign-in only after explicit verification and refreshes the method status", async () => {
-    let linked = false;
-    const api = vi.fn(async (path: string, init: RequestInit = {}) => {
-      if (path.endsWith("/mobile/link")) { expect(JSON.parse(String(init.body))).toEqual({ credential: "verified-fixture-token" }); linked = true; return {}; }
-      return { google: { enabled: true, linked: true }, mobileOtp: { enabled: true, linked, mobile: linked ? "+919876543210" : null } };
-    });
+  it("shows email instructions and hides provider linking in customer settings", async () => {
+    const api = vi.fn(async () => ({ google: { enabled: true, linked: false }, mobileOtp: { enabled: true, linked: false } }));
     vi.doMock(apiSource, () => ({ commerceApi: api, CommerceApiError: class extends Error {}, sessionExpiredEvent: "session-expired", clearAccessToken: vi.fn(), commerceDownload: vi.fn() }));
     await mount(profileSource, "ProfileSettings");
+    expect(host.querySelector(".account-security")?.textContent).toContain("Email sign-in");
+    expect(host.textContent).not.toMatch(/Connect mobile sign-in|Connect Google sign-in/);
     expect(send).not.toHaveBeenCalled();
-    await click('.account-security > button.secondary');
-    await value('.account-security input[type="tel"]', "9876543210"); await click('.account-security button[type="submit"]');
-    await value('.account-security input[autocomplete="one-time-code"]', "123456"); await click('.account-security button[type="submit"]');
-    expect(linked).toBe(true); expect(host.querySelector('.account-auth-methods')!.textContent).toContain("+919876543210 is connected");
+  });
+
+  it("submits the checkout email and code and starts the resend countdown", async () => {
+    vi.stubGlobal("FormData", dom.window.FormData);
+    const session = { user: { role: "CUSTOMER" }, accessToken: "fixture" };
+    const api = vi.fn().mockResolvedValueOnce({ accepted: true }).mockResolvedValueOnce(session);
+    vi.doMock(apiSource, () => ({ commerceApi: api }));
+    const onSignedIn = vi.fn();
+    await mount("../../src/components/store/EmailLogin.tsx", "EmailLogin", { onSignedIn });
+    const email = "shopper@example.test";
+    await value('[name=email]', email);
+    await click('button[type=submit]');
+    expect(host.querySelector<HTMLButtonElement>('[name=resend]')?.disabled).toBe(true);
+    await value('[name=code]', "012345");
+    await click('button[type=submit]');
+    expect(api.mock.calls.map(([path, init]) => [path, JSON.parse(init.body)])).toEqual([
+      ["/api/v1/auth/email/request", { email, purpose: "LOGIN" }],
+      ["/api/v1/auth/email/verify", { email, purpose: "LOGIN", code: "012345" }],
+    ]);
+    expect(onSignedIn).toHaveBeenCalledWith(session);
   });
 
   it("leaves mobile verification disabled when configuration is unavailable", async () => {

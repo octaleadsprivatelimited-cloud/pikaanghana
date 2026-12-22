@@ -1,3 +1,6 @@
+import { randomInt } from "node:crypto";
+import { isEmailMailbox } from "./email-template-safety.js";
+import { createEmailCode, emailRequest, emailVerify, redeemEmailCode, verifyCustomerPassword } from "./local-password.js";
 import type { PrismaClient } from "@prisma/client";
 import type express from "express";
 import type { AppConfig } from "./config.js";
@@ -17,7 +20,7 @@ export function registerLocalPasswordRoutes(app: express.Express, props: {
   db?: PrismaClient;
   vault: SecretVault;
   limiter: (limit: number, windowMs: number, key?: (request: express.Request) => string | undefined) => express.RequestHandler;
-  issueSession: (identity: LocalPasswordIdentity, response: express.Response) => Promise<unknown>;
+  issueSession: (identity: LocalPasswordIdentity, response: express.Response, method?: "PASSWORD" | "EMAIL_OTP" | "EMAIL_PASSWORD") => Promise<unknown>;
 }) {
   const { auth, config, db, vault, limiter, issueSession } = props;
   const staffAllowed = config.LOCAL_STAFF_ACCESS === "true";
@@ -44,6 +47,48 @@ export function registerLocalPasswordRoutes(app: express.Express, props: {
   const confirmations = limiter(8, 60_000, req => `local-password:confirm:${req.socket.remoteAddress ?? "unknown"}`);
   const signIn = limiter(10, 60_000, req => `local-password:login:${req.socket.remoteAddress ?? "unknown"}`);
   const send = (res: express.Response, data: unknown, status = 200) => res.status(status).json({ success: true, data });
+
+  const unavailable = () => new AppError(503, "EMAIL_UNAVAILABLE", "Email sign-in is unavailable. Try again later.");
+  const emailPath = "/api/v1/auth/email";
+  const byEmail = limiter(8, 15 * 60_000, req => `email:login:${req.body.email}`);
+  app.use(emailPath, (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next(db ? undefined : unavailable());
+  });
+  app.post(`${emailPath}/request`, requests, validate(emailRequest), async (req, res) => {
+    const { email, purpose } = req.body;
+    const value = randomInt(1_000_000).toString().padStart(6, "0");
+    if (isLocalPasswordRequest(config, req) && email.endsWith("@example.test")) {
+      if (await createEmailCode(database, vault, req.body, value))
+        console.info("Local fixture email", email, purpose, value);
+      return send(res, { accepted: true }, 202);
+    }
+    const integration = await database.integrationConfig.findFirst({
+      where: { kind: "EMAIL", provider: "resend", enabled: true, environment: config.NODE_ENV === "production" ? "LIVE" : "TEST" },
+      orderBy: [{ priority: "asc" }, { updatedAt: "desc" }, { id: "asc" }],
+    });
+    const from = (integration?.publicConfig as { fromEmail?: string } | null)?.fromEmail;
+    if (!integration || !from || !isEmailMailbox(from)) throw unavailable();
+    const { apiKey } = vault.decrypt<{ apiKey: string }>(Buffer.from(integration.encryptedCredentials).toString("base64"));
+    if (!apiKey || /\s/.test(apiKey)) throw unavailable();
+    if (await createEmailCode(database, vault, req.body, value)) {
+      const action = purpose === "RESET" ? "reset your password" : "sign in";
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
+        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ from, to: [email], subject: "Your pikaanghana verification code",
+          text: `Use ${value} to ${action} at pikaanghana. This code expires in 10 minutes. Do not share it. If you did not request this code, ignore this email.` }),
+      }).catch(() => null);
+      if (!response?.ok) throw unavailable();
+    }
+    return send(res, { accepted: true }, 202);
+  });
+  app.post(`${emailPath}/verify`, confirmations, validate(emailVerify), async (req, res) => {
+    const identity = await redeemEmailCode(database, vault, req.body);
+    return send(res, req.body.purpose === "RESET" ? { recovered: true } : await issueSession(identity, res, "EMAIL_OTP"));
+  });
+  app.post(`${emailPath}/login`, signIn, validate(passwordLogin), byEmail, async (req, res) =>
+    send(res, await issueSession(await verifyCustomerPassword(database, req.body), res, "EMAIL_PASSWORD")));
 
   app.post(`${localPasswordPath}/register/request`, local, requests, validate(requestRegistration), async (req, res) =>
     send(res, await requestPasswordLink(database, vault, req.body.email, "REGISTER", staffAllowed), 202));

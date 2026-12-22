@@ -318,7 +318,78 @@ export async function eraseLocalPassword(tx: Tx, user: { id: string; email: stri
         if (parsed.data.deliveryId) keys.push(deliveryKey(parsed.data.deliveryId));
       }
     }
-    keys.push(...issuance);
+    keys.push(...issuance, emailCodeKey(address, "LOGIN"), emailCodeKey(address, "RESET"));
   }
   await tx.setting.deleteMany({ where: { key: { in: keys } } });
+}
+
+const purpose = z.enum(["LOGIN", "RESET"]);
+export const emailRequest = z.object({ email, purpose }).strict();
+const code = z.string().regex(/^\d{6}$/);
+export const emailVerify = z.discriminatedUnion("purpose", [
+  z.object({ email, code, purpose: z.literal("LOGIN") }).strict(),
+  z.object({ email, code, purpose: z.literal("RESET"), password: newPassword }).strict(),
+]);
+const emailCodeKey = (address: string, action: string) => `email-code:${action}:${digest(address)}`;
+const emailChallenge = z.object({
+  userId: z.string(), authVersion: z.number(), expires: z.number(), attempts: z.number(), encrypted: z.string(),
+});
+const codeLifetime = 10 * 60_000;
+const customerSelect = { ...accountSummary, totpEnabled: true };
+type Customer = Prisma.UserGetPayload<{ select: typeof customerSelect }>;
+function customer(user: Customer | null, address: string): user is Customer {
+  return eligible(user) && user.role === "CUSTOMER" && !user.totpEnabled && user.email?.toLowerCase() === address;
+}
+
+export async function createEmailCode(db: PrismaClient, vault: SecretVault, input: z.infer<typeof emailRequest>, value: string) {
+  const key = emailCodeKey(input.email, input.purpose);
+  return db.$transaction(async tx => {
+    const user = await tx.user.findUnique({ where: { email: input.email }, select: customerSelect });
+    if (!customer(user, input.email)) return false;
+    await lockAccount(tx, user.id);
+    const row = await tx.setting.findUnique({ where: { key } });
+    const previous = emailChallenge.safeParse(row?.value);
+    if (previous.success && previous.data.expires > Date.now() + codeLifetime - requestCooldownMs) return false;
+    const data = { userId: user.id, authVersion: user.authVersion, expires: Date.now() + codeLifetime,
+      attempts: 0, encrypted: vault.encrypt({ key, value }) };
+    await tx.setting.upsert({ where: { key }, create: { key, value: data }, update: { value: data } });
+    return true;
+  }, { isolationLevel: "ReadCommitted" });
+}
+
+export async function redeemEmailCode(db: PrismaClient, vault: SecretVault, input: z.infer<typeof emailVerify>) {
+  const key = emailCodeKey(input.email, input.purpose);
+  const result = await db.$transaction(async tx => {
+    const account = await tx.user.findUnique({ where: { email: input.email }, select: { id: true } });
+    if (!account) return null;
+    await lockAccount(tx, account.id);
+    const user = await tx.user.findUnique({ where: { id: account.id }, select: customerSelect });
+    if (!customer(user, input.email)) return null;
+    const row = await tx.setting.findUnique({ where: { key } });
+    const parsed = emailChallenge.safeParse(row?.value);
+    if (!parsed.success) return null;
+    const challenge = parsed.data;
+    if (challenge.userId !== user.id || challenge.authVersion !== user.authVersion ||
+        challenge.expires <= Date.now() || challenge.attempts >= 5) return null;
+    const secret = vault.decrypt<{ key: string; value: string }>(challenge.encrypted);
+    if (secret.key !== key || !timingSafeEqual(Buffer.from(secret.value), Buffer.from(input.code))) {
+      await tx.setting.update({ where: { key }, data: { value: { ...challenge, attempts: challenge.attempts + 1 } } });
+      return null;
+    }
+    await tx.setting.delete({ where: { key } });
+    if (!user.verifiedAt) await tx.user.update({ where: { id: user.id }, data: { verifiedAt: new Date() } });
+    if (input.purpose === "RESET")
+      return rotate(tx, user, await credentials(tx, user.id), await protectPassword(input.password), "auth.email_password_reset");
+    await logPassword(tx, user.id, "auth.email_code_verified");
+    return { id: user.id, authVersion: user.authVersion };
+  }, { isolationLevel: "ReadCommitted" });
+  if (!result) throw new AppError(400, "EMAIL_CODE_INVALID", "Invalid or expired code. Request another code and try again.");
+  return result;
+}
+
+export async function verifyCustomerPassword(db: PrismaClient, input: z.infer<typeof passwordLogin>) {
+  const user = await db.user.findUnique({ where: { email: input.email }, select: customerSelect });
+  const current = customer(user, input.email) && user.verifiedAt ? await credentials(db, user.id) : null;
+  if (!await comparePassword(input.password, current) || !user) throw denied();
+  return { id: user.id, authVersion: user.authVersion };
 }

@@ -1382,7 +1382,7 @@ export async function createApp(overrides?: {
           audience: "store-refresh",
         },
       );
-    if (authMethod === "PASSWORD" && persistence?.db) {
+    if ((authMethod === "PASSWORD" || authMethod === "EMAIL_PASSWORD" || authMethod === "EMAIL_OTP") && persistence?.db) {
       await persistence.db.$transaction(async tx => {
         await tx.$queryRaw`SELECT id FROM User WHERE id = ${user.id} FOR UPDATE`;
         const current = await tx.user.findUnique({ where: { id: user.id }, select: { authVersion: true, disabledAt: true, role: true } });
@@ -1392,6 +1392,14 @@ export async function createApp(overrides?: {
           expiresAt: new Date(expiresAt), familyId, userAgent: device } });
       }, { isolationLevel: "ReadCommitted" });
     } else await persistence?.saveSession(sessionId, user.id, expiresAt, familyId, device);
+    if (persistence?.db && user.role === "CUSTOMER" && user.email &&
+        (authMethod === "EMAIL_OTP" || authMethod === "EMAIL_PASSWORD" || authMethod === "GOOGLE")) {
+      // Only attach orders reserved for this exact account and checkout mailbox.
+      await persistence.db.$executeRaw`UPDATE \`Order\` SET userId = ${user.id}
+        WHERE userId IS NULL
+          AND JSON_UNQUOTE(JSON_EXTRACT(addressSnapshot, '$.guestAccountId')) = ${user.id}
+          AND BINARY LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(addressSnapshot, '$.contact.email')))) = BINARY ${user.email.trim().toLowerCase()}`;
+    }
     store.sessions.set(sessionId, { userId: user.id, expiresAt, familyId, device });
     res.cookie(refreshCookieName, refreshToken, {
       httpOnly: true,
@@ -1774,10 +1782,10 @@ export async function createApp(overrides?: {
       void check().then(() => next(), next);
     });
   const auth = authorizeIdentity(true), identityAuth = authorizeIdentity(false);
-  registerLocalPasswordRoutes(app, { auth, limiter, config, db: persistence?.db, vault, issueSession: async (result, res) => {
+  registerLocalPasswordRoutes(app, { auth, limiter, config, db: persistence?.db, vault, issueSession: async (result, res, method = "PASSWORD") => {
     const user = await persistence?.findAuthUser({ id: result.id });
-    if (!user) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired.");
-    return issueCustomerSession(user, res, Math.floor(Date.now() / 1000), "PASSWORD", result.authVersion);
+    if (!user || (method !== "PASSWORD" && user.role !== "CUSTOMER")) throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired.");
+    return issueCustomerSession(user, res, Math.floor(Date.now() / 1000), method, result.authVersion);
   } });
   operationsMonitor.register(app, auth, limiter);
   registerLocalWebhookEvidence(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL, auth, limiter });
@@ -2125,7 +2133,7 @@ export async function createApp(overrides?: {
     return typeof value === "number" && Number.isFinite(value) && value >= now - 300 && value <= now + 30;
   };
   const requireFreshSourceAuthentication: express.RequestHandler = (req, _res, next) => {
-    if (!freshAuthentication(req.principal?.authTime) || req.principal?.authMethod === "PASSWORD" || req.principal?.authMethod === "APPLE")
+    if (!freshAuthentication(req.principal?.authTime) || req.principal?.authMethod === "PASSWORD" || req.principal?.authMethod === "APPLE" || req.principal?.authMethod?.startsWith("EMAIL_"))
       return next(new AppError(401, "REAUTHENTICATION_REQUIRED", "Sign out and sign in again before connecting a sign-in method"));
     next();
   };
