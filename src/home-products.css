@@ -109,7 +109,7 @@
   .home-storefront #new.home-products-section { padding-inline: 14px; }
   .home-product-grid { gap: 25px 11px; }
   .home-product-info { grid-template-columns: minmax(0, 1fr); position: relative; }
-  .home-product-price { min-height: 34px; padding-right: 57px; align-items: center; }
+  .home-product-price { min-height: 48px; padding-right: 65px; align-items: center; }
   .home-product-info > .home-product-add { position: absolute; right: 0; bottom: 0; }
   .home-product-info h3 { font-size: 13px; }
 }

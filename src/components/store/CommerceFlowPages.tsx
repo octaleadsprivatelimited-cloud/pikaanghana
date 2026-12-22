@@ -181,7 +181,7 @@ export function CartPage() {
             <ShoppingBag />
             <h2>Your bag is waiting.</h2>
             <p>Explore clothing for everyday moments and special occasions.</p>
-            <Link to="/shop">
+            <Link className="purchase-cta" to="/shop">
               Discover the collection <ArrowRight />
             </Link>
           </div>
@@ -285,7 +285,7 @@ export function CartPage() {
                 <summary>{workspace.note ? "Edit delivery note" : "Add delivery note"}</summary>
                 <CartNote key={workspace.note} savedNote={workspace.note} disabled={workspace.busy} save={workspace.saveNote} />
               </details>}
-              <Link to="/checkout">
+              <Link className="purchase-cta" to="/checkout">
                 {storefrontPreview ? "Ordering opens soon" : "Proceed to checkout"} <ArrowRight />
               </Link>
               <p>
@@ -1309,7 +1309,7 @@ export function CheckoutPage() {
               </p>
               <label className="checkout-billing-checkbox"><input type="checkbox" checked={acceptedTerms} onChange={event => setAcceptedTerms(event.target.checked)} /> <span>I accept the <Link to="/terms">terms and conditions</Link> and <Link to="/shipping-returns">returns and refund policy</Link>.</span></label>
               <button
-                className="continue"
+                className="continue purchase-cta"
                 onClick={placeOrder}
                 disabled={cartUpdating || busy || quoteBusy || coupon.busy || !acceptedTerms || !quote || !checkoutCount || (paymentProvider === "cod" ? !codEnabled : paymentProvider === "manual_bank" ? !manualBankEnabled : paymentProvider === "gift_card" ? quote.giftCard?.id !== giftId : simulatedPaymentMethod(paymentProvider) ? !testPayment?.methods.some(method => method === paymentProvider) : !onlineGateway)}
               >

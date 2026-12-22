@@ -365,7 +365,7 @@ export function ShopPage() {
                       if (saved) notifyBagAdded(product.name);
                       return saved;
                     }}>
-                      <button className="catalog-add-bag" type="button" disabled={!p.variants?.some(isVariantAvailable)} onClick={() => selectProduct(p)}>
+                      <button className="catalog-add-bag purchase-cta" type="button" disabled={!p.variants?.some(isVariantAvailable)} onClick={() => selectProduct(p)}>
                         <ShoppingBag /> {p.variants?.some(isVariantAvailable) ? "Add to bag" : "Sold out"}
                       </button>
                     </ProductQuickAddDialog>

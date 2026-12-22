@@ -31,7 +31,7 @@ export function HomeProductCard({ product, onAdd, liked, onWishlist }: { product
     catch (reason) { setError(reason instanceof Error ? reason.message : "Your bag could not be updated. Please try again."); }
     finally { setPending(false); }
   };
-  const addButton = <button className="home-product-add" type="button" disabled={!available.length || pending} aria-label={available.length ? `Add ${product.name} to bag` : `${product.name} is sold out`} onClick={requiresChoice ? undefined : () => { void add(); }}>{pending ? <LoaderCircle className="product-quick-add-spinner" aria-hidden="true" /> : available.length ? <Plus aria-hidden="true" /> : null}<span>{pending ? "Adding…" : available.length ? "Add" : "Sold out"}</span></button>;
+  const addButton = <button className="home-product-add purchase-cta" type="button" disabled={!available.length || pending} aria-label={available.length ? `Add ${product.name} to bag` : `${product.name} is sold out`} onClick={requiresChoice ? undefined : () => { void add(); }}>{pending ? <LoaderCircle className="product-quick-add-spinner" aria-hidden="true" /> : available.length ? <Plus aria-hidden="true" /> : null}<span>{pending ? "Adding…" : available.length ? "Add" : "Sold out"}</span></button>;
 
   return <article className="home-product-card" data-reveal>
     <div className="home-product-art" style={{ backgroundColor: product.tone }}>

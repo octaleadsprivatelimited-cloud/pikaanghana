@@ -266,7 +266,7 @@ export function ProductDetailPage() {
                 </button>
               </div>
               <button
-                className="add-bag"
+                className="add-bag purchase-cta"
                 onClick={add}
                 disabled={adding || cart.pending || !selectedVariant || !isVariantAvailable(selectedVariant)}
               >

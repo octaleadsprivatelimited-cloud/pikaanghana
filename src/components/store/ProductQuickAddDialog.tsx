@@ -83,7 +83,7 @@ function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { pro
     </div>
     <p className="product-quick-add-hint" aria-live="polite">{missing.length ? `Select ${missing.join(" and ")}.` : chosen ? available ? `${variantLabel(chosen)} · Available` : "This option is sold out. Choose another option." : "Select an available option."}</p>
     {error && <p className="product-quick-add-error" role="alert">{error}</p>}
-    <button className="product-quick-add-confirm" type="button" disabled={!available || pending} onClick={() => { void add(); }}>{pending ? <LoaderCircle className="product-quick-add-spinner" aria-hidden="true" /> : <ShoppingBag aria-hidden="true" />}{pending ? "Adding…" : "Add to bag"}</button>
+    <button className="product-quick-add-confirm purchase-cta" type="button" disabled={!available || pending} onClick={() => { void add(); }}>{pending ? <LoaderCircle className="product-quick-add-spinner" aria-hidden="true" /> : <ShoppingBag aria-hidden="true" />}{pending ? "Adding…" : "Add to bag"}</button>
     <Link className="product-quick-add-details" to="/product/$productId" params={{ productId: productRouteKey(product) }} onClick={onClose}>View full details</Link>
   </div>;
 }

@@ -486,7 +486,7 @@ export function EcommerceHome() {
                   <strong>{money(subtotal)}</strong>
                 </div>
                 <p>{storefrontPreview ? "Sample prices. Items are saved only on this device." : "Shipping and taxes calculated at checkout."}</p>
-                <Link className="btn dark" to="/checkout">
+                <Link className="purchase-cta" to="/checkout">
                   {storefrontPreview ? "Ordering opens soon" : "Secure checkout"} <ShieldCheck />
                 </Link>
               </div>
