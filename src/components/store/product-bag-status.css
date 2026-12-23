@@ -1,0 +1,23 @@
+.product-bag-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--store-accent, #622f2e);
+  font-size: 12px;
+  line-height: 1.4;
+  margin-top: 6px;
+}
+.product-bag-status a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: #622f2e0e;
+  font-weight: 600;
+}
+.product-bag-status a span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .product-bag-status a { min-height: 44px; } }

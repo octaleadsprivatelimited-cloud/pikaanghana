@@ -39,7 +39,7 @@ import { storeThemeDesign, useStoreTheme } from "@/lib/store-theme";
 import { ThemeMenuLinks } from "./ThemeNavigation";
 import { StoreThemeHeroImage, StoreThemeHomeSections, StoreThemeSlideControls } from "./ThemeHomeContent";
 import { commerceApi } from "@/lib/commerce-api";
-import { heroSlideChangeKey, publicHeroSlidesPath, type HeroSlideList } from "@/lib/hero-slides";
+import { categorySlots, styleImageChangeKey, publicStyleImagesPath, type StyleImageList, heroSlideChangeKey, publicHeroSlidesPath, type HeroSlideList } from "@/lib/hero-slides";
 import "./home-hero-slider.css";
 
 const Logo = () => <StoreBrand />;
@@ -54,20 +54,25 @@ export function EcommerceHome() {
   const wishlist = useCommerceWishlist();
   const theme = useStoreTheme();
   const [activeSlide, setActiveSlide] = useState(0);
+  const [styleImages, setStyleImages] = useState(initial.styleImages);
   const [heroSlides, setHeroSlides] = useState(initial.heroSlides);
   useEffect(() => {
     setHeroSlides(initial.heroSlides);
+    setStyleImages(initial.styleImages);
     if (storefrontPreview) return;
     let active = true;
     let request = 0;
     const refresh = async () => {
       const revision = ++request;
-      try {
-        const next = await commerceApi<HeroSlideList>(publicHeroSlidesPath);
-        if (active && revision === request) setHeroSlides(next.slides);
-      } catch { /* Keep the current slides during a temporary connection failure. */ }
+      const [hero, styles] = await Promise.allSettled([
+        commerceApi<HeroSlideList>(publicHeroSlidesPath),
+        commerceApi<StyleImageList>(publicStyleImagesPath),
+      ]);
+      if (!active || revision !== request) return;
+      if (hero.status === "fulfilled") setHeroSlides(hero.value.slides);
+      if (styles.status === "fulfilled") setStyleImages(styles.value.images);
     };
-    const onStorage = (event: StorageEvent) => { if (event.key === heroSlideChangeKey) void refresh(); };
+    const onStorage = (event: StorageEvent) => { if (event.key === heroSlideChangeKey || event.key === styleImageChangeKey) void refresh(); };
     window.addEventListener("focus", refresh);
     window.addEventListener("storage", onStorage);
     return () => {
@@ -75,7 +80,7 @@ export function EcommerceHome() {
       window.removeEventListener("focus", refresh);
       window.removeEventListener("storage", onStorage);
     };
-  }, [initial.heroSlides]);
+  }, [initial.heroSlides, initial.styleImages]);
   const slideCount = heroSlides.length || theme?.slides.length || 0;
   const slideIndex = Math.min(activeSlide, Math.max(0, slideCount - 1));
   const image = heroSlides[slideIndex];
@@ -278,7 +283,7 @@ export function EcommerceHome() {
         </section>
         </section>
         {theme && <StoreThemeHomeSections theme={theme} products={products} collections={initial.collections ?? initial.featuredCollections} renderProduct={p =>
-          <HomeProductCard key={p.id} product={p} onAdd={add} liked={wishlist.saved.includes(p.id)} onWishlist={toggleWishlist} />} />}
+          <HomeProductCard items={cart.items} key={p.id} product={p} onAdd={add} liked={wishlist.saved.includes(p.id)} onWishlist={toggleWishlist} />} />}
         {!theme?.replaceDefaultHome && <>
         <section id="new" className="section home-products-section" aria-label="The wardrobe edit">
           <div className="section-head home-products-heading" data-reveal>
@@ -288,6 +293,7 @@ export function EcommerceHome() {
           <div className="home-product-grid">
             {products.map((p) => (
               <HomeProductCard
+                items={cart.items}
                 key={p.id}
                 product={p}
                 onAdd={add}
@@ -336,8 +342,9 @@ export function EcommerceHome() {
             onFocus={pauseCategoryScroll}
             aria-label="Find your style collections"
           >
-            {categories.map(([name, copy, glyph, tone], i) => (
-              <Link
+            {categories.map(([name, copy, glyph, tone], i) => {
+              const photo = styleImages.find(item => item.slot === categorySlots[name]);
+              return <Link
                 to="/shop"
                 search={{ category: name }}
                 className="category-card"
@@ -345,14 +352,16 @@ export function EcommerceHome() {
                 style={{ background: tone }}
               >
                 <span className="count">0{i + 1}</span>
-                <span className="category-glyph">{glyph}</span>
+                <span className="category-glyph" aria-hidden="true">{glyph}</span>
+                {photo && <img className="category-photo" key={photo.id} src={photo.imageUrl} alt={photo.alt}
+                  loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true; }} />}
                 <div>
                   <h3>{name}</h3>
                   <p>{copy}</p>
                   <ArrowRight />
                 </div>
-              </Link>
-            ))}
+              </Link>;
+            })}
           </div>
         </section>
         <section id="values" className="story story-compact" data-reveal>

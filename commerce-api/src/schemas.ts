@@ -35,6 +35,8 @@ const variant = z
     path: ["mrp"],
   });
 export const productSchema = z.object({
+  maxPerOrder: z.number().int().min(1).max(100_000).nullable().optional(),
+  maxPerCustomer: z.number().int().min(1).max(100_000).nullable().optional(),
   name: z.string().trim().min(2).max(200),
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().min(10).max(20000),
@@ -91,7 +93,7 @@ const checkoutLinesSchema = z
   .array(
     z.object({
       variantId: z.string().uuid(),
-      quantity: z.number().int().min(1).max(20),
+      quantity: z.number().int().min(1).max(100_000),
     }),
   )
   .min(1)
@@ -148,6 +150,7 @@ export const checkoutQuoteSchema = checkoutSchema.pick({
   paymentProvider: true,
   shippingService: true,
 }).extend({
+  contact: checkoutSchema.shape.contact.pick({ email: true }).optional(),
   shippingAddress: checkoutSchema.shape.shippingAddress.pick({ city: true, state: true, country: true }).optional(),
   billingAddress: checkoutSchema.shape.shippingAddress.pick({ state: true }).optional(),
 });
@@ -205,7 +208,7 @@ export const orderStatusSchema = z.object({
 });
 export const cartItemSchema = z.object({
   variantId: z.string().uuid(),
-  quantity: z.number().int().min(0).max(20),
+  quantity: z.number().int().min(0).max(100_000),
 });
 const couponCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,40}$/);
 const couponFields = z.object({

@@ -80,6 +80,7 @@ export function productSummary(product: StoredProduct) {
   return {
     id: product.id,
     name: product.name,
+    maxPerOrder: product.maxPerOrder, maxPerCustomer: product.maxPerCustomer,
     slug: product.slug,
     status: product.status,
     storefrontEnabled: product.storefrontEnabled ?? true,
@@ -152,6 +153,7 @@ export function storefrontProductDto(product: StoredProduct, policy?: GstPolicy)
   return {
     id: detail.id,
     name: detail.name,
+    maxPerOrder: detail.maxPerOrder, maxPerCustomer: detail.maxPerCustomer,
     slug: detail.slug,
     description: detail.description,
     category: detail.category,

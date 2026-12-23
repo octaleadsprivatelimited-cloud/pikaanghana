@@ -177,6 +177,42 @@
 .social-divider { display: flex; gap: 12px; align-items: center; margin-top: 20px; font-size: 12px; color: #625955; }
 .social-divider::before, .social-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .auth-page .social-login + form.email-login { margin-top: 12px; }
-@media (max-width: 360px) {
-  .social-options button { font-size: 13px; gap: 5px; }
+.social-progress { display: none; }
+
+@media (max-width: 800px), (max-width: 950px) and (pointer: coarse) {
+  .social-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-items: center;
+    max-width: 320px;
+    gap: clamp(6px, 2vw, 14px);
+    margin-inline: auto;
+    padding-bottom: 4px;
+  }
+
+  .social-options .social-label { display: none; }
+  .social-login p { text-align: center; }
+  .social-progress { display: block; }
+
+  .social-options button {
+    width: min(100%, clamp(48px, 14vw, 58px));
+    aspect-ratio: 1;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    border-color: #d6c9c0;
+    background: linear-gradient(150deg, #fff 35%, #efe9e4);
+    box-shadow: inset 0 2px 1px #fff, 0 4px 0 #bbaa9f, 0 8px 12px #1c071022;
+  }
+
+  .social-options svg { display: block; width: 23px; height: 23px; }
+  .social-options button:disabled {
+    box-shadow: inset 0 2px 1px #fff, 0 2px 0 #bbaa9f, 0 5px 9px #1c071018;
+  }
+  .social-options button:enabled:active {
+    box-shadow: inset 0 2px 4px #1c07101f, 0 1px 0 #bbaa9f;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .social-options button { transition: transform .16s ease, box-shadow .16s ease; }
+    .social-options button:enabled:active { transform: translateY(3px); }
+  }
 }

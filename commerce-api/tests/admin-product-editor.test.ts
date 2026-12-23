@@ -160,6 +160,21 @@ afterEach(async () => {
 });
 
 describe("admin product editor acknowledgement boundaries", () => {
+  it("saves product limits, rejects invalid quantities and clears limits with blank fields", async () => {
+    const fixture = apiFixture({ existing: true });
+    await mount(fixture, true);
+    await input('input[name="maxPerOrder"]', "2");
+    await input('input[name="maxPerCustomer"]', "3.5");
+    expect(host.querySelector('#maxPerCustomer-error')).toBeTruthy();
+    await input('input[name="maxPerCustomer"]', "5");
+    await save();
+    expect(fixture.mutations[0]?.body).toMatchObject({ maxPerOrder: 2, maxPerCustomer: 5 });
+    await input('input[name="maxPerOrder"]', "");
+    await input('input[name="maxPerCustomer"]', "");
+    await save();
+    expect(fixture.mutations[1]?.body).toMatchObject({ maxPerOrder: null, maxPerCustomer: null });
+  });
+
   it("assigns each image in a colour batch independently of subsequent batches", async () => {
     const fixture = apiFixture({ existing: true, secondVariant: true });
     const saved = fixture.current();

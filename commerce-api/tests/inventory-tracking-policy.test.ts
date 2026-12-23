@@ -59,7 +59,7 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("tracks policy changes and preserves
     const inventory = (variantId = untrackedId) => db.inventory.findUniqueOrThrow({ where: { variantId } });
     const checkout = "/api/v1/checkout";
     const quote = (lines: Array<{ variantId: string; quantity: number }>, paymentProvider = "cod") => call(`${checkout}/quote`, "POST", buyer, { lines, paymentProvider, postalCode: "500081" });
-    const place = (lines: Array<{ variantId: string; quantity: number }>, paymentProvider = "cod", key = randomUUID()) => call(checkout, "POST", buyer, {
+    const place = (lines: Array<{ variantId: string; quantity: number }>, paymentProvider = "cod", key = randomUUID(), guest = false) => call(checkout, "POST", guest ? undefined : buyer, {
       lines, paymentProvider, postalCode: "500081", acceptedTerms: "2026-12-07", contact: { name: "Fixture Buyer", email: `${buyer}@example.test`, phone: "9876543210" },
       shippingAddress: { line1: "Fixture street", city: "Hyderabad", state: "Telangana", country: "IN" },
     }, key);
@@ -72,7 +72,14 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("tracks policy changes and preserves
     expect((await policy(untrackedId, 0, false)).payload.data).toMatchObject({ version: 1, onHand: 0, reserved: 0, available: 0, inventoryTracked: false, lowStock: false });
     expect((await call(`/api/v1/products/${prefix}`)).payload.data.variants.find((row: { id: string }) => row.id === untrackedId)).toMatchObject({ inventoryTracked: false, stock: 0 });
     expect((await call("/api/v1/cart/items", "PUT", buyer, { variantId: untrackedId, quantity: 2 })).status).toBe(200);
-    expect((await call("/api/v1/cart/items", "PUT", buyer, { variantId: untrackedId, quantity: 21 })).status).toBe(400);
+    expect((await call("/api/v1/cart/items", "PUT", buyer, { variantId: untrackedId, quantity: 21 })).status).toBe(200);
+    expect((await call("/api/v1/cart/items", "PUT", buyer, { variantId: untrackedId, quantity: 100001 })).status).toBe(400);
+    await db.product.update({ where: { id: productId }, data: { metadata: { maxPerOrder: 3, maxPerCustomer: 3 } } });
+    expect((await call(`/api/v1/products/${prefix}`)).payload.data).toMatchObject({ maxPerOrder: 3, maxPerCustomer: 3 });
+    expect((await call(`/api/v1/products?q=${prefix}`)).payload.data).toContainEqual(expect.objectContaining({ id: productId, maxPerOrder: 3, maxPerCustomer: 3 }));
+    expect((await call("/api/v1/cart/items", "PUT", buyer, mixed[0])).status).toBe(200);
+    expect((await call("/api/v1/cart/items", "PUT", buyer, { variantId: trackedId, quantity: 2 })).payload.error.code).toBe("ORDER_QUANTITY_LIMIT");
+    expect((await quote([...mixed, mixed[1]!])).payload.error.code).toBe("ORDER_QUANTITY_LIMIT");
     expect((await call(`/api/v1/admin/inventory/${untrackedId}`, "PATCH", owner, { quantity: 1, reason: "Fixture adjustment" })).payload.error.code).toBe("INVENTORY_NOT_TRACKED");
     expect((await quote(mixed)).status).toBe(200);
     const same = randomUUID();
@@ -85,9 +92,18 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("tracks policy changes and preserves
     ]));
     expect(await inventory()).toMatchObject({ onHand: 0, reserved: 0, version: 1 });
     expect(await inventory(trackedId)).toMatchObject({ onHand: 3, reserved: 0 });
+    expect((await quote([mixed[0]!])).payload.error.code).toBe("CUSTOMER_QUANTITY_LIMIT");
+    expect((await place([mixed[0]!], "cod")).payload.error.code).toBe("CUSTOMER_QUANTITY_LIMIT");
+    expect((await call(`${checkout}/quote`, "POST", undefined, { lines: [mixed[0]!], contact: { email: `${buyer}@example.test` }, postalCode: "500081", paymentProvider: "cod" })).payload.error.code).toBe("CUSTOMER_QUANTITY_LIMIT");
+    expect((await place([mixed[0]!], "cod", randomUUID(), true)).payload.error.code).toBe("CUSTOMER_QUANTITY_LIMIT");
     expect((await call(`/api/v1/account/orders/${codId}/cancel`, "POST", buyer, {})).status).toBe(200);
     expect(await inventory(trackedId)).toMatchObject({ onHand: 4, reserved: 0 });
 
+    expect((await quote(mixed)).status).toBe(200);
+    const racing = await Promise.all([place([mixed[0]!], "cod"), place([mixed[0]!], "cod")]);
+    expect(racing.map(result => result.status).sort(), JSON.stringify(racing)).toEqual([201, 409]);
+    expect(racing.find(result => result.status === 409)?.payload.error.code).toBe("CUSTOMER_QUANTITY_LIMIT");
+    await db.product.update({ where: { id: productId }, data: { metadata: {} } });
     const fixture = await place([mixed[0]!], "local_card");
     expect(fixture.status, JSON.stringify(fixture)).toBe(201);
     const orderId = fixture.payload.data.order.id as string;

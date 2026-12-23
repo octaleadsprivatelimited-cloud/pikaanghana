@@ -25,7 +25,7 @@ import { analyticsItemsForCart, analyticsPurchase, commerceAmount, discountedCom
 import { useCommerceImpression } from "@/lib/commerce-analytics-hooks";
 import { money } from "@/data/commerce";
 import { useCommerceCart } from "@/lib/commerce-cart";
-import { variantPurchaseLimit } from "@/lib/variant-availability";
+import { purchaseLimitLabel, variantPurchaseLimit } from "@/lib/variant-availability";
 import { storefrontPreview } from "@/lib/storefront-preview";
 import { commerceApi, saveCommerceDownload, CommerceApiError, saveAccessToken } from "@/lib/commerce-api";
 import { canAutofillDelivery, checkoutAutofill, checkoutMobileInput, defaultCheckoutAddress, defaultCheckoutBillingAddress, deliveryFields, fillUntouchedFields, type CheckoutAddress, type CheckoutContact, type CheckoutProfile, type SavedCheckoutAddress } from "@/lib/checkout-autofill";
@@ -207,6 +207,7 @@ export function CartPage() {
                   </div>
                   <div className="bag-item-info">
                     <h2>{product.name}</h2>
+                    {purchaseLimitLabel(product) && <small>{purchaseLimitLabel(product)}</small>}
                     {variant && (!workspace.loaded || (product.variants?.length ?? 0) < 2) && (
                       <p>
                         {variant.title || Object.entries(variant.options)
@@ -505,6 +506,8 @@ export function CheckoutPage() {
         throw new Error(
           `${product.name} has changed. Remove it from your bag and select an available option again.`,
         );
+      if (entry.quantity > available && available < variantPurchaseLimit(variant))
+        throw new Error(`${product.name}: ${purchaseLimitLabel(product)}. Reduce the quantity in your bag.`);
       if (entry.quantity > available)
         throw new Error(
           `Only ${available} of ${product.name} (${variant.title || Object.values(variant.options).join(" / ")}) is available.`,
@@ -524,6 +527,7 @@ export function CheckoutPage() {
     try {
       const body = {
         lines: checkoutLines(),
+        contact: { email: contact.email.trim() },
         retailBackorderId: backorderId,
         postalCode,
         paymentProvider: provider,
@@ -1339,6 +1343,7 @@ export function CheckoutPage() {
               </div>
               <span>
                 <b>{product.name}</b>
+                {purchaseLimitLabel(product) && <small>{purchaseLimitLabel(product)}</small>}
                 {(product.variants?.length ?? 0) <= 1 && <small>
                   {variant?.title || (variant && Object.values(variant.options).join(" / "))}
                 </small>}
@@ -1367,7 +1372,7 @@ export function CheckoutPage() {
               )}
               <div className="checkout-quantity" role="group" aria-label={`Quantity for ${product.name} ${variant?.title || ""}`}>
                 <button type="button" aria-label={`Decrease ${product.name} quantity`}
-                  disabled={quantityLocked || unresolved || entry.quantity <= 1 || available < 1}
+                  disabled={quantityLocked || unresolved || entry.quantity <= 1 || !variantPurchaseLimit(variant)}
                   onClick={() => void cart.update(index, entry.quantity - 1)}><Minus size={15} /></button>
                 <output aria-live="polite">{entry.quantity}</output>
                 <button type="button" aria-label={`Increase ${product.name} quantity`}

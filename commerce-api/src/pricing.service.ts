@@ -27,7 +27,7 @@ export class PricingService {
       if (
         !Number.isInteger(line.quantity) ||
         line.quantity < 1 ||
-        line.quantity > 20
+        line.quantity > 100_000
       )
         throw new Error("INVALID_QUANTITY");
       const item = map.get(line.variantId);

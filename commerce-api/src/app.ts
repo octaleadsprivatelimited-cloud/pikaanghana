@@ -1,3 +1,4 @@
+import { checkLimits, checkMemoryLimits } from "./product-limits.js";
 import { validateMediaColour } from "./media-colours.js";
 import { registerLandingMedia } from "./landing-media.js";
 import { coalescePublicReads } from "./public-reads.js";
@@ -1891,7 +1892,7 @@ export async function createApp(overrides?: {
   const { readStoreTheme } = registerStoreTheme(app, { auth, ok, db: persistence?.db, mediaStorage, readVisibleProducts: readCatalog,
     approvePublication: commerceApproval("THEME_PUBLICATION"), localAccess: req => localCampaignsAllowed(config.NODE_ENV, config.DATABASE_URL, req.hostname) });
   registerLandingMedia(app, { auth, mediaStorage, uploadLimit: limiter(12, 60_000, accountRateLimitKey) });
-  const readHeroSlides = registerHeroSlides(app, { db: persistence?.db, auth, ok, requestHostname,
+  const { readHeroSlides, readStyleImages } = registerHeroSlides(app, { db: persistence?.db, auth, ok, requestHostname,
     canonicalHostname: async hostname => (await readBaseStorefront(hostname)).primaryDomain || hostname,
     uploadLimit: limiter(12, 60_000, accountRateLimitKey), editLimit: limiter(30, 60_000, accountRateLimitKey), imageLimit: limiter(120, 60_000),
   });
@@ -2584,7 +2585,7 @@ export async function createApp(overrides?: {
     const variantId = String(req.query.variantId || "");
     const city = String(req.query.city || "").trim(), state = String(req.query.state || "").trim();
     const quantity = Number(req.query.quantity ?? 1);
-    if (!/^[1-9]\d{5}$/.test(postalCode) || variantId.length > 100 || city.length > 100 || state.length > 100 || !Number.isInteger(quantity) || quantity < 1 || quantity > 20)
+    if (!/^[1-9]\d{5}$/.test(postalCode) || variantId.length > 100 || city.length > 100 || state.length > 100 || !Number.isInteger(quantity) || quantity < 1 || quantity > 100_000)
       throw new AppError(400, "INVALID_DELIVERY_ESTIMATE", "Enter a valid PIN code and quantity.");
     const key = String(req.params.id);
     const product = persistence ? await persistence.readStorefrontProduct(key) : store.products.get(key) ?? store.listProducts().find(candidate => candidate.slug === key);
@@ -3156,7 +3157,10 @@ export async function createApp(overrides?: {
                 };
               });
       const product = store.saveProduct(
-        { ...fields, presentation: fields.presentation ?? existing.presentation, publishAt: fields.publishAt === undefined ? existing.publishAt : fields.publishAt, storefrontEnabled: fields.storefrontEnabled ?? existing.storefrontEnabled, media, variants },
+        { ...fields,
+          maxPerOrder: fields.maxPerOrder === undefined ? existing.maxPerOrder : fields.maxPerOrder,
+          maxPerCustomer: fields.maxPerCustomer === undefined ? existing.maxPerCustomer : fields.maxPerCustomer,
+          presentation: fields.presentation ?? existing.presentation, publishAt: fields.publishAt === undefined ? existing.publishAt : fields.publishAt, storefrontEnabled: fields.storefrontEnabled ?? existing.storefrontEnabled, media, variants },
         String(req.params.id),
       );
       try {
@@ -3246,6 +3250,12 @@ export async function createApp(overrides?: {
           "INSUFFICIENT_STOCK",
           `Insufficient stock for ${variant.sku}`,
         );
+      if (!persistence && (product.maxPerOrder || product.maxPerCustomer)) {
+        const proposed = new Map(store.carts.get(key));
+        proposed.set(req.body.variantId, req.body.quantity);
+        checkMemoryLimits([product], [...proposed].map(([variantId, quantity]) => ({ variantId, quantity })),
+          id => store.getVariant(id).product.id, { userId: req.principal?.sub, email: req.principal && store.users.get(req.principal.sub)?.email }, store.orders.values());
+      }
       await persistence?.saveCartItem(
         key,
         req.body.variantId,
@@ -3329,8 +3339,8 @@ export async function createApp(overrides?: {
   const couponCartLines = (input: Array<{ variantId: string; quantity: number }>, catalog = store) => {
     const quantities = new Map<string, number>();
     for (const line of input) quantities.set(line.variantId, (quantities.get(line.variantId) || 0) + line.quantity);
-    if ([...quantities.values()].some(quantity => quantity > 20))
-      throw new AppError(422, "VARIANT_QUANTITY_LIMIT", "A single product option cannot exceed 20 units");
+    if ([...quantities.values()].some(quantity => quantity > 100_000))
+      throw new AppError(422, "VARIANT_QUANTITY_LIMIT", "A single product option cannot exceed 100000 units");
     return input.map(line => {
       const { product, variant } = catalog.getVariant(line.variantId);
       if (!isStorefrontProduct(product) || !variant.active)
@@ -3487,6 +3497,7 @@ export async function createApp(overrides?: {
   const calculateCheckoutQuote = async (
     input: {
       lines: Array<{ variantId: string; quantity: number }>;
+      contact?: { email?: string };
       postalCode: string;
       couponCode?: string;
       giftCardId?: string;
@@ -3505,6 +3516,10 @@ export async function createApp(overrides?: {
     // Keep a request-local catalog/inventory ledger in durable mode. A fresh
     // read must not overwrite an admin save or another checkout's shared map.
     const inventory = await readCheckoutCatalog(input.lines);
+    const buyer = { userId, email: userId ? store.users.get(userId)?.email : input.contact?.email };
+    const productOf = (id: string) => inventory.getVariant(id).product.id;
+    if (persistence) await checkLimits(persistence.db, [...inventory.products.values()], input.lines, productOf, buyer);
+    else checkMemoryLimits([...inventory.products.values()], input.lines, productOf, buyer, store.orders.values());
     const gstConfig = await loadGst(persistence?.db, hostname);
     const exemption = gstConfig.policy.enabled ? await loadGstExemption(persistence?.db, userId) : undefined;
     const isCod = input.paymentProvider.toLowerCase() === "cod";
@@ -3531,11 +3546,11 @@ export async function createApp(overrides?: {
         line.variantId,
         (quantities.get(line.variantId) || 0) + line.quantity,
       );
-    if ([...quantities.values()].some((quantity) => quantity > 20))
+    if ([...quantities.values()].some((quantity) => quantity > 100_000))
       throw new AppError(
         422,
         "VARIANT_QUANTITY_LIMIT",
-        "A single product option cannot exceed 20 units",
+        "A single product option cannot exceed 100000 units",
       );
 
     let subtotal = 0,
@@ -3972,6 +3987,11 @@ export async function createApp(overrides?: {
           ...selectedShipping,
           quotedAt: new Date().toISOString(),
         };
+        if (!persistence) {
+          const userId = req.principal?.sub;
+          checkMemoryLimits([...store.products.values()], lines, id => store.getVariant(id).product.id,
+            { userId, email: userId ? store.users.get(userId)?.email : req.body.contact.email }, store.orders.values());
+        }
         if (!persistence && coupon) {
           // Reject a quote whose coupon changed while delivery was being calculated.
           const currentCoupon = store.coupons.get(coupon.code);
@@ -7234,7 +7254,7 @@ export async function createApp(overrides?: {
   );
   app.use(notFound);
   app.use(errorHandler);
-  return { app, store, config, persistence, readStorefront: readPublicStorefront, readContentPage, readCollections, readStoreTheme, readHeroSlides, localSettlementSync, processCatalogJobs, checkLocalHealth: operationsMonitor.check, runLocalRetention };
+  return { app, store, config, persistence, readStorefront: readPublicStorefront, readContentPage, readCollections, readStoreTheme, readHeroSlides, readStyleImages, localSettlementSync, processCatalogJobs, checkLocalHealth: operationsMonitor.check, runLocalRetention };
 }
 
 // Default export for Vercel's Express entrypoint detection. The named factory

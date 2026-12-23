@@ -317,10 +317,11 @@ describe("browser bag storage boundaries", () => {
 
   it("filters malformed stored data and keeps only valid canonical or legacy entries", async () => {
     const { cart } = await browserCart();
-    const invalid = [null, "garment", { ...dress(1), quantity: "2" }, dress(0), dress(21), dress(1.5), { ...dress(1), productId: " " }, { productId: "dress", quantity: 1 }, { productId: "dress", variant: [], quantity: 1 }];
+    const invalid = [null, "garment", { ...dress(1), quantity: "2" }, dress(0), dress(100_001), dress(1.5), { ...dress(1), productId: " " }, { productId: "dress", quantity: 1 }, { productId: "dress", variant: [], quantity: 1 }];
     const legacy = { productId: "legacy", variant: { Size: "M" }, quantity: 1 };
     expect(cart.normalizeCart([...invalid, dress(2), legacy])).toEqual([dress(2), { ...legacy, variantId: undefined }]);
     expect(cart.normalizeCart([dress(1), dress(3)])).toEqual([dress(3)]);
+    expect(cart.normalizeCart([dress(21), dress(100_000)])).toEqual([dress(100_000)]);
     expect(cart.normalizeCart({ products: [dress(1)] })).toEqual([]);
     saveLocal([null, ...invalid]);
     expect(cart.readCommerceCart()).toEqual([]);

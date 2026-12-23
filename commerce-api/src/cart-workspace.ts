@@ -1,3 +1,4 @@
+import { checkCartLimit } from "./product-limits.js";
 import crypto from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
@@ -7,8 +8,8 @@ import { storefrontProductWhere } from "./catalog-publication.js";
 const variantId = z.string().uuid();
 export const cartPreferencesRequest = z.object({ note: z.string().trim().max(500) }).strict();
 export const cartLineAction = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("replace"), variantId, nextVariantId: variantId, quantity: z.number().int().min(1).max(20) }).strict(),
-  z.object({ action: z.literal("save"), variantId, quantity: z.number().int().min(1).max(20) }).strict(),
+  z.object({ action: z.literal("replace"), variantId, nextVariantId: variantId, quantity: z.number().int().min(1).max(100_000) }).strict(),
+  z.object({ action: z.literal("save"), variantId, quantity: z.number().int().min(1).max(100_000) }).strict(),
   z.object({ action: z.literal("restore"), variantId }).strict(),
   z.object({ action: z.literal("discard"), variantId }).strict(),
 ]);
@@ -63,9 +64,10 @@ export async function moveWishlistToCart(db: PrismaClient, userId: string, produ
     const key = { cartId_variantId: { cartId, variantId: id } };
     const previous = await tx.cartItem.findUnique({ where: key, select: { quantity: true } });
     const quantity = (previous?.quantity ?? 0) + 1;
-    if (!variant?.inventory || quantity > 20 || variant.inventory.tracked && quantity > variant.inventory.onHand - variant.inventory.reserved)
+    if (!variant?.inventory || quantity > 100_000 || variant.inventory.tracked && quantity > variant.inventory.onHand - variant.inventory.reserved)
       throw new AppError(409, "CART_OPTION_UNAVAILABLE", "That option is unavailable in the requested quantity.");
     await tx.cartItem.upsert({ where: key, create: { cartId, variantId: id, quantity }, update: { quantity } });
+    await checkCartLimit(tx, cartId, id, userId);
     return { productId, variantId: id, quantity };
   });
 }
@@ -103,13 +105,14 @@ export async function changeCartLine(db: PrismaClient, key: string, input: z.inf
     const targetKey = { cartId_variantId: { cartId, variantId: destination } };
     const existing = await tx.cartItem.findUnique({ where: targetKey, select: { quantity: true } });
     const combined = quantity + (existing?.quantity ?? 0);
-    if (!target?.inventory || combined > 20 || target.inventory.tracked && combined > target.inventory.onHand - target.inventory.reserved)
+    if (!target?.inventory || combined > 100_000 || target.inventory.tracked && combined > target.inventory.onHand - target.inventory.reserved)
       throw new AppError(409, "CART_OPTION_UNAVAILABLE", "That option is unavailable in the requested quantity.");
     if (input.action === "replace") {
       const removed = await tx.cartItem.deleteMany({ where: { ...savedKey.cartId_variantId, quantity } });
       if (!removed.count) throw staleLine();
     } else await tx.savedCartItem.delete({ where: savedKey });
     await tx.cartItem.upsert({ where: targetKey, create: { cartId, variantId: destination, quantity: combined }, update: { quantity: combined } });
+    await checkCartLimit(tx, cartId, destination, key.startsWith("user:") ? key.slice(5) : undefined);
   });
 }
 

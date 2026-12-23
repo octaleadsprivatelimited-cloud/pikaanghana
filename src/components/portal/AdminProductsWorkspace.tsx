@@ -108,7 +108,16 @@ type ProductVariant = {
     lowStock: boolean;
   };
 };
+const purchaseLimits = [
+  { key: "maxPerOrder", label: "Units per order" },
+  { key: "maxPerCustomer", label: "Units per customer across orders" },
+] as const;
+type PurchaseLimit = typeof purchaseLimits[number]["key"];
+const validLimit = (value: string) => !value || (/^[0-9]+$/.test(value) && Number(value) >= 1 && Number(value) <= 100_000);
+
 type ProductDetail = ProductPresentationFields & {
+  maxPerOrder?: number | null;
+  maxPerCustomer?: number | null;
   id: string;
   name: string;
   slug: string;
@@ -128,7 +137,7 @@ type ProductDetail = ProductPresentationFields & {
   updatedAt: string;
 };
 type EditorVariant = ProductVariant & { originalOnHand: number; localKey: string };
-type ProductDraft = Omit<ProductDetail, "id" | "createdAt" | "updatedAt" | "variants"> & {
+type ProductDraft = Record<PurchaseLimit, string> & Omit<ProductDetail, PurchaseLimit | "id" | "createdAt" | "updatedAt" | "variants"> & {
   id?: string;
   updatedAt?: string;
   variants: EditorVariant[];
@@ -168,6 +177,8 @@ function makeSku(type: ProductType, index: number) {
 function freshDraft(): ProductDraft {
   const attributes: Record<string, string> = {};
   return {
+    maxPerOrder: "",
+    maxPerCustomer: "",
     name: "",
     slug: "",
     description: "",
@@ -201,6 +212,8 @@ function freshDraft(): ProductDraft {
 function detailToDraft(product: ProductDetail): ProductDraft {
   return {
     ...product,
+    maxPerOrder: String(product.maxPerOrder ?? ""),
+    maxPerCustomer: String(product.maxPerCustomer ?? ""),
     options: product.options.map((option) => ({ ...option, values: [...option.values] })),
     media: [...product.media].sort((left, right) => left.position - right.position),
     variants: product.variants.map((variant) => ({
@@ -528,6 +541,8 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
     if (draft.name.trim().length < 2) return "Enter a product name.";
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(draft.slug)) return "Enter a valid URL handle using lowercase letters, numbers and hyphens.";
     if (draft.description.trim().length < 10) return "Add a product description of at least 10 characters.";
+    const invalidLimit = purchaseLimits.find(({ key }) => !validLimit(draft[key]));
+    if (invalidLimit) return `${invalidLimit.label} must be a whole number from 1 to 100,000 or blank.`;
     if (draft.category.trim().length < 2) return "Choose or enter an item category.";
     const active = draft.variants.filter((variant) => variant.active);
     if (draft.variants.length > 200) return "Keep up to 200 variants including inactive entries.";
@@ -554,6 +569,8 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
         current.variants.some(variant => variant.active && Object.entries(variant.attributes).some(([name, value]) =>
           isColourOption(name) && value.toLowerCase() === label.toLowerCase())))),
       tags: current.presentation.tags?.map(tag => tag.trim()).filter(Boolean) } : undefined,
+    maxPerOrder: current.maxPerOrder ? Number(current.maxPerOrder) : null,
+    maxPerCustomer: current.maxPerCustomer ? Number(current.maxPerCustomer) : null,
     storefrontEnabled: current.storefrontEnabled,
     publishAt: current.publishAt,
     expectedUpdatedAt: current.updatedAt,
@@ -773,6 +790,21 @@ export function ProductEditor({ productId, categories, onClose, canEdit = true, 
             onChange={setSwatch}
             onRemove={name => changeColours(colours.filter(value => value !== name))} />
           <ProductMediaEditor draft={draft} files={files} linkedImages={linkedImages} onLinkedImages={setLinkedImages} saving={saving} uploadMessage={uploadMessage} fileInput={fileInput} onFiles={setFiles} onDraft={setDraft} onReorder={reorderMedia} onUpdate={updateMedia} onRemove={removeMedia} storage={storage} />
+          <section className="panel product-admin-card">
+            <header><div><h3>Purchase limits</h3>
+              <p id="product-limit-help">Count all sizes and colours together. Leave a field blank for no extra limit.</p>
+            </div></header>
+            <div className="product-form-grid">
+              {purchaseLimits.map(({ key, label }) => (
+                <label key={key}>{label}
+                  <input type="text" inputMode="numeric" name={key} value={draft[key]} placeholder="No limit"
+                    aria-invalid={!validLimit(draft[key])} aria-describedby={validLimit(draft[key]) ? "product-limit-help" : `${key}-error`}
+                    onChange={event => updateDraft(key, event.target.value.trim())} />
+                  {!validLimit(draft[key]) && <span id={`${key}-error`}>Enter a whole number from 1 to 100,000 or clear this field.</span>}
+                </label>
+              ))}
+            </div>
+          </section>
           <VariantTable variants={draft.variants} onUpdate={updateVariant} onDelete={canDelete ? removeVariant : undefined} />
           <section className="panel product-admin-card"><header><div><h3>Specifications & search</h3><p>Structured details and optional search preview content.</p></div></header><label>Specifications, one “Label: Value” per line<textarea value={specifications} onChange={(event) => setSpecifications(event.target.value)} placeholder="Material: Linen&#10;Country of origin: India" /></label><div className="product-form-grid"><label>SEO title<input maxLength={70} value={draft.seoTitle || ""} onChange={(event) => updateDraft("seoTitle", event.target.value)} placeholder={draft.name || "Product title"} /></label><label>URL handle<input value={draft.slug} onChange={(event) => { setSlugTouched(true); updateDraft("slug", slugify(event.target.value)); }} placeholder="product-url-handle" /><small>Public URL: /product/{draft.slug || "your-product-name"}</small><small>Generated from the title for new products. Edit this handle to customize the URL.</small></label></div><label>SEO description<textarea maxLength={170} value={draft.seoDescription || ""} onChange={(event) => updateDraft("seoDescription", event.target.value)} /></label></section>
         </div>

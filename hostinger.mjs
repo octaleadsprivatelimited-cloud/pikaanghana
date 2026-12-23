@@ -79,12 +79,13 @@ const [{ createApp }, { loadGst }, { storefrontProductDetailDto, storefrontProdu
   import('./.output/server/index.mjs'),
 ]);
 const serveStatic = requireApi('express').static(fileURLToPath(new URL('./.output/public/', import.meta.url)));
-const { app, config, store, persistence, readStorefront, readContentPage, readCollections, readStoreTheme, readHeroSlides } = await createApp();
+const { app, config, store, persistence, readStorefront, readContentPage, readCollections, readStoreTheme, readHeroSlides, readStyleImages } = await createApp();
 globalThis[Symbol.for('pikaanghana.publicStorefrontReader')] = readStorefront;
 globalThis[Symbol.for('pikaanghana.publicContentPageReader')] = readContentPage;
 globalThis[Symbol.for('pikaanghana.publicCollectionsReader')] = readCollections;
 globalThis[Symbol.for('pikaanghana.publicStoreThemeReader')] = coalescePublicReads(readStoreTheme);
 globalThis[Symbol.for('pikaanghana.publicHeroSlidesReader')] = coalescePublicReads(() => readHeroSlides(new URL(origin).hostname));
+globalThis[Symbol.for('pikaanghana.publicStyleImagesReader')] = coalescePublicReads(() => readStyleImages(new URL(origin).hostname));
 globalThis[Symbol.for('pikaanghana.publicCatalogReader')] = coalescePublicReads(async () => {
   const products = persistence ? await persistence.readStorefrontProducts() : store.listProducts();
   const { policy } = await loadGst(persistence?.db, new URL(origin).hostname);

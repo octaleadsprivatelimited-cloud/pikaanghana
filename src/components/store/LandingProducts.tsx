@@ -47,7 +47,7 @@ export function LandingProducts({ settings, initial }: { settings: Landing; init
   function grid(rows: typeof products) {
     return <div className="home-product-grid">{rows.map(({ product, matching, partial }) =>
       <div className="landing-item" key={product.id}>
-        <HomeProductCard product={product} liked={wishlist.saved.includes(product.id)}
+        <HomeProductCard items={cart.items} product={product} liked={wishlist.saved.includes(product.id)}
           onWishlist={async id => { await wishlist.toggle(id); }}
           onAdd={async (item, variantId) => {
             const saved = await cart.add(item.id, variantId);

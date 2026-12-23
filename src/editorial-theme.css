@@ -350,3 +350,30 @@ html { scroll-behavior: smooth; scroll-padding-top: 110px; }
 @media(min-width:1001px) {
   .store-shell.home-storefront .home-hero { min-height:max(640px,calc(100svh - 30px)); }
 }
+
+.category-card .category-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+}
+.category-card:has(.category-photo:not([hidden]))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#1c071055, transparent 32%, transparent 44%, #1c0710e6);
+  pointer-events: none;
+}
+.category-card:has(.category-photo:not([hidden])) :is(.count, div) {
+  z-index: 1;
+  color: white;
+  text-shadow: 0 1px 5px #1c071099;
+}
+.category-card .count { position: relative; }
+.category-card:has(.category-photo:not([hidden])) .category-glyph { visibility: hidden; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .category-photo { transition: transform .4s ease; }
+  .category-card:hover .category-photo { transform: scale(1.035); }
+}

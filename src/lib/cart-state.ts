@@ -1,3 +1,4 @@
+import { storefrontLineLimit } from "./variant-availability";
 import { commerceApi, CommerceApiError } from "./commerce-api";
 import { storefrontPreview } from "./storefront-preview";
 
@@ -30,7 +31,7 @@ type Cache = { owner: string | null; entries: CartEntry[] };
 export function normalizeCart(value: unknown): CartEntry[] {
   if (!Array.isArray(value)) return [];
   const entries = value.flatMap((entry): CartEntry[] => {
-    if (!entry || typeof entry !== "object" || typeof entry.productId !== "string" || !entry.productId.trim() || entry.productId.length > 200 || !Number.isInteger(entry.quantity) || entry.quantity < 1 || entry.quantity > 20) return [];
+    if (!entry || typeof entry !== "object" || typeof entry.productId !== "string" || !entry.productId.trim() || entry.productId.length > 200 || !Number.isInteger(entry.quantity) || entry.quantity < 1 || entry.quantity > storefrontLineLimit) return [];
     const variantId = typeof entry.variantId === "string" && entry.variantId.trim() && entry.variantId.length <= 200 ? entry.variantId : undefined;
     const options = entry.variant && typeof entry.variant === "object" && !Array.isArray(entry.variant)
       ? Object.entries(entry.variant).filter((pair): pair is [string, string] => pair[0].length <= 100 && typeof pair[1] === "string" && pair[1].length <= 100).slice(0, 10)

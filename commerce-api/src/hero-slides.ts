@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import type express from "express";
 import { z } from "zod";
 import { AppError } from "./errors.js";
-import { publicHeroSlidesPath } from "./hero-slide-contract.js";
+import { publicHeroSlidesPath, publicStyleImagesPath, styleSlots, type StyleImage } from "./hero-slide-contract.js";
 import { normalizeHeroImage, productImageUpload } from "./image-upload.js";
 import { authorize } from "./security.js";
 import { validate } from "./validate.js";
@@ -30,6 +30,20 @@ async function readSlides(db: Pick<Prisma.TransactionClient, "heroSlide"> | unde
   return { slides: (rows ?? []).map(({ id, alt }) => ({ id, alt, imageUrl: `${publicHeroSlidesPath}/${id}/image` })) };
 }
 
+// Use a non-DNS gallery key so slider reordering never affects fixed collection slots.
+export const styleGalleryKey = (hostname: string) => `styles:${createHash("sha256").update(hostname).digest("hex")}`;
+const stylePath = "/api/v1/admin/style-images";
+const styleParams = z.object({ slot: z.enum(styleSlots) });
+const styleBody = editSlide.extend({ previousId: slideParams.shape.id.optional() });
+const staleStyle = () => new AppError(409, "STYLE_IMAGE_CHANGED", "This image changed. Refresh before editing it again.");
+
+async function readStyles(db: Pick<Prisma.TransactionClient, "heroSlide"> | undefined, hostname: string): Promise<{ images: StyleImage[] }> {
+  const rows = await db?.heroSlide.findMany({ where: { hostname: styleGalleryKey(hostname) }, orderBy: { position: "asc" }, select: metadata });
+  return { images: (rows ?? []).map(({ id, alt, position }) => ({
+    id, alt, slot: styleSlots[position]!, imageUrl: `${publicStyleImagesPath}/${id}/image`,
+  })) };
+}
+
 type Context = {
   db?: PrismaClient;
   auth: express.RequestHandler;
@@ -50,7 +64,7 @@ export function registerHeroSlides(app: express.Express, { db, auth, requestHost
   };
   const needsDatabase: express.RequestHandler = (_req, _res, next) => next(db ? undefined :
     new AppError(503, "DATABASE_REQUIRED", "Hero slide editing requires the store database."));
-  const update = async (req: express.Request, action: string, change: (tx: Prisma.TransactionClient, hostname: string) => Promise<boolean>) => {
+  const writeGallery = async <T>(req: express.Request, resource: string, action: string, read: (tx: Prisma.TransactionClient, hostname: string) => Promise<T>, change: (tx: Prisma.TransactionClient, hostname: string) => Promise<boolean>) => {
     const hostname = await hostnameFor(req);
     return db!.$transaction(async tx => {
       // All writers lock the hostname's settings row, including the first slide in an empty gallery.
@@ -59,15 +73,49 @@ export function registerHeroSlides(app: express.Express, { db, auth, requestHost
         VALUES (${key}, '{}', false, NOW(3)) ON DUPLICATE KEY UPDATE \`key\` = \`key\``;
       if (await change(tx, hostname)) {
         // Keep an operational event without retaining a slide id, image, alt text or image URL.
-        await tx.auditLog.create({ data: { userId: req.principal!.sub, action, resource: "hero_slider" } });
+        await tx.auditLog.create({ data: { userId: req.principal!.sub, action, resource } });
       }
-      return readSlides(tx, hostname);
+      return read(tx, hostname);
     }, { isolationLevel: "ReadCommitted" });
   };
 
+  const update = (req: express.Request, action: string, change: (tx: Prisma.TransactionClient, hostname: string) => Promise<boolean>) =>
+    writeGallery(req, "hero_slider", action, readSlides, change);
+
+  const readStyleImages = async (hostname = "localhost") => readStyles(db, await canonicalHostname(hostname));
+  app.get(publicStyleImagesPath, noStore, async (req, res) => ok(res, await readStyleImages(requestHostname(req))));
+  app.get(stylePath, noStore, auth, authorize("settings:read"), async (req, res) => ok(res, await readStyleImages(requestHostname(req))));
+  app.post(`${stylePath}/:slot`, noStore, auth, authorize("settings:update"), uploadLimit, needsDatabase,
+    validate(styleParams, "params"), productImageUpload, validate(styleBody), async (req, res) => {
+      if (!req.file) throw new AppError(400, "IMAGE_REQUIRED", "Choose a collection image.");
+      const position = styleSlots.indexOf(req.params.slot as StyleImage["slot"]);
+      const { previousId, alt } = req.body as z.infer<typeof styleBody>;
+      const image = await normalizeHeroImage(req.file.buffer);
+      return ok(res, await writeGallery(req, "style_gallery", "style_gallery.updated", readStyles, async (tx, domain) => {
+        const hostname = styleGalleryKey(domain);
+        const current = await tx.heroSlide.findUnique({ where: { hostname_position: { hostname, position } }, select: { id: true } });
+        if (current?.id !== previousId) throw staleStyle();
+        // Memory-only uploads. Rotation replaces the only copy and invalidates the old URL at commit.
+        const data = { id: randomUUID(), alt, image };
+        if (current) await tx.heroSlide.update({ where: { id: current.id }, data, select: metadata });
+        else await tx.heroSlide.create({ data: { ...data, hostname, position }, select: metadata });
+        return true;
+      }));
+    });
+  app.delete(`${stylePath}/:slot/:id`, noStore, auth, authorize("settings:update"), editLimit, needsDatabase,
+    validate(styleParams.extend(slideParams.shape), "params"), async (req, res) => {
+      const position = styleSlots.indexOf(req.params.slot as StyleImage["slot"]);
+      return ok(res, await writeGallery(req, "style_gallery", "style_gallery.deleted", readStyles, async (tx, domain) => {
+        const removed = await tx.heroSlide.deleteMany({ where: { hostname: styleGalleryKey(domain), position, id: String(req.params.id) } });
+        if (!removed.count) throw staleStyle();
+        return true;
+      }));
+    });
+
   app.get(publicHeroSlidesPath, noStore, async (req, res) => ok(res, await readHeroSlides(requestHostname(req))));
-  app.get(`${publicHeroSlidesPath}/:id/image`, noStore, imageLimit, validate(slideParams, "params"), async (req, res) => {
-    const image = await db?.heroSlide.findFirst({ where: { id: String(req.params.id), hostname: await hostnameFor(req) }, select: { image: true } });
+  for (const path of [publicHeroSlidesPath, publicStyleImagesPath]) app.get(`${path}/:id/image`, noStore, imageLimit, validate(slideParams, "params"), async (req, res) => {
+    const domain = await hostnameFor(req);
+    const image = await db?.heroSlide.findFirst({ where: { id: String(req.params.id), hostname: path === publicStyleImagesPath ? styleGalleryKey(domain) : domain }, select: { image: true } });
     if (!image) throw notFound();
     // Write directly to avoid an ETag or a 304 for a URL intended for permanent removal.
     res.type("image/webp").set({ "Content-Length": String(image.image.byteLength), "X-Content-Type-Options": "nosniff" }).end(image.image);
@@ -128,5 +176,5 @@ export function registerHeroSlides(app: express.Express, { db, auth, requestHost
       return true;
     }));
   });
-  return readHeroSlides;
+  return { readHeroSlides, readStyleImages };
 }

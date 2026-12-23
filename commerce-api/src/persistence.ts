@@ -1,3 +1,4 @@
+import { checkCartLimit, checkLimits, productLimits } from "./product-limits.js";
 import { claimProviderReceipt, type ProviderReceipt } from "./provider-webhook-receipts.js";
 import { loadCatalogIndexPage, selectCatalogExportIds } from "./catalog-index-page.js";
 import { removeLocalGiftPurchaseReceipts } from "./local-gift-purchase.js";
@@ -129,6 +130,7 @@ function toStoredProduct(product: PersistedProduct): StoredProduct {
     hsnCode: product.hsnCode || undefined, specifications: product.specifications as Record<string, string>,
     seoTitle: product.seoTitle || undefined, seoDescription: product.seoDescription || undefined,
     storefrontEnabled: product.storefrontEnabled, publishAt: product.publishAt?.toISOString() ?? null,
+    ...productLimits(product.metadata),
     presentation: presentationFromMetadata(product.metadata),
     media: product.media.map(item => ({ id: item.id, url: item.url, alt: item.alt, type: item.type as StoredProduct["media"][number]["type"], position: item.position, colour: item.colour || undefined, variantId: item.variantId || undefined })),
     createdAt: product.createdAt.toISOString(), updatedAt: product.updatedAt.toISOString(),
@@ -1169,7 +1171,7 @@ export class PrismaPersistence {
         const targets = await tx.product.findMany({ where: { id: { in: relatedIds }, deletedAt: null }, select: { id: true } });
         validateProductRelationships(relatedIds, new Set(targets.map(target => target.id)), product.id);
       }
-      const current = actorId || expectedUpdatedAt && product.presentation ? await tx.product.findUnique({ where: { id: product.id },
+      const current = actorId || expectedUpdatedAt || product.maxPerOrder !== undefined || product.maxPerCustomer !== undefined ? await tx.product.findUnique({ where: { id: product.id },
         select: { name: true, description: true, status: true, categoryId: true, storefrontEnabled: true, metadata: true, publishAt: true,
           variants: { select: { id: true, price: true, mrp: true, active: true } } } }) : null;
       const fields = {
@@ -1186,9 +1188,11 @@ export class PrismaPersistence {
           seoDescription: product.seoDescription,
           storefrontEnabled: product.storefrontEnabled,
           publishAt: product.publishAt === undefined ? undefined : product.publishAt ? new Date(product.publishAt) : null,
-          metadata: product.presentation === undefined ? undefined : {
+          metadata: product.presentation === undefined && product.maxPerOrder === undefined && product.maxPerCustomer === undefined ? undefined : {
             ...(current?.metadata && typeof current.metadata === "object" && !Array.isArray(current.metadata) ? current.metadata : {}),
-            productPresentation: product.presentation,
+            ...(product.presentation !== undefined && { productPresentation: product.presentation }),
+            ...(product.maxPerOrder !== undefined && { maxPerOrder: product.maxPerOrder }),
+            ...(product.maxPerCustomer !== undefined && { maxPerCustomer: product.maxPerCustomer }),
           },
       };
       if (expectedUpdatedAt) {
@@ -2947,6 +2951,7 @@ export class PrismaPersistence {
         cart ||= await tx.cart.create({ data: { userId }, include: { items: true } });
         for (const item of result.changes) {
           await tx.cartItem.upsert({ where: { cartId_variantId: { cartId: cart.id, variantId: item.variantId } }, update: { quantity: item.quantity }, create: { cartId: cart.id, ...item } });
+          await checkCartLimit(tx, cart.id, item.variantId, userId);
         }
       }
       return { items: result.items };
@@ -2972,6 +2977,7 @@ export class PrismaPersistence {
           else await tx.cartItem.upsert({
             where: { cartId_variantId: { cartId: cart.id, variantId } }, update: { quantity }, create: { cartId: cart.id, variantId, quantity },
           });
+          if (quantity) await checkCartLimit(tx, cart.id, variantId, userId);
           await tx.cart.update({ where: { id: cart.id }, data: { updatedAt: new Date() } });
         });
         return;
@@ -4617,6 +4623,10 @@ export class PrismaPersistence {
           where: { id: { in: order.lines.map(line => line.variantId) } },
           include: { product: true },
         });
+        const products = new Map(variants.map(v => [v.productId, { ...v.product, ...productLimits(v.product.metadata) }]));
+        const productIds = new Map(variants.map(v => [v.id, v.productId]));
+        await checkLimits(tx, [...products.values()], order.lines, id => productIds.get(id) ?? "",
+          { userId: order.userId, email: order.userId ? undefined : order.invoiceSnapshot?.contact?.email });
         const gst = order.invoiceSnapshot?.gst;
         const gstPolicy = gst && await verifyGstRevision(tx, gst, order.userId);
         for (const line of order.lines) {

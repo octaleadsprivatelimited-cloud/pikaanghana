@@ -144,3 +144,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.style-image-list > li { grid-template-columns: clamp(76px, 12vw, 128px) minmax(0, 1fr); align-items: center; }
+.style-image-list img, .style-image-placeholder { aspect-ratio: 4 / 5; border-radius: 8px; object-position: center 35%; }
+.style-image-placeholder { display: grid; place-items: center; background: #eee6de; color: #622f2e; font: 36px Georgia, serif; }
+.style-image-list .hero-slide-admin-row { align-content: center; }
+.style-image-list .hero-slide-admin-row form { align-items: center; }
+@media (max-width: 420px) {
+  .style-image-list > li { grid-template-columns: minmax(0, 1fr); }
+  .style-image-list img, .style-image-placeholder { width: 96px; }
+}

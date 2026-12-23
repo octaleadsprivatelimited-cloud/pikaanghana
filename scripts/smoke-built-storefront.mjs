@@ -17,6 +17,8 @@ globalThis[settingsReaderKey] = async () => storefrontSettings;
 const themeReaderKey = Symbol.for('pikaanghana.publicStoreThemeReader');
 let theme = null;
 globalThis[themeReaderKey] = async () => theme;
+let styleImages = [];
+globalThis[Symbol.for('pikaanghana.publicStyleImagesReader')] = async () => ({ images: styleImages });
 let heroSlides = [];
 globalThis[Symbol.for('pikaanghana.publicHeroSlidesReader')] = async () => ({ slides: heroSlides });
 const contentReaderKey = Symbol.for('pikaanghana.publicContentPageReader');
@@ -78,15 +80,21 @@ try {
     { id: '042a87dd-9394-436a-829b-909095fa263b', imageUrl: heroUrl, alt: 'Synthetic rose hero slide' },
     { id: '50e848b5-532c-46f9-9be6-a1c9a09ed5f4', imageUrl: '/api/v1/storefront/hero-slides/50e848b5-532c-46f9-9be6-a1c9a09ed5f4/image', alt: 'Synthetic second hero slide' },
   ];
+  const styleUrl = '/api/v1/storefront/style-images/042a87dd-9394-436a-829b-909095fa263b/image';
+  styleImages = [{ slot: 'sarees', imageUrl: styleUrl, id: '042a87dd-9394-436a-829b-909095fa263b', alt: 'Synthetic saree collection' }];
   const managedHero = await request('/');
   assert.ok(managedHero.body.includes(`src="${heroUrl}"`) && managedHero.body.includes('alt="Synthetic rose hero slide"'));
   assert.ok(managedHero.body.includes('Previous slide') && managedHero.body.includes('Next slide'));
+  assert.ok(managedHero.body.includes(`src="${styleUrl}"`) && managedHero.body.includes('alt="Synthetic saree collection"'));
+  styleImages = [];
   heroSlides = [];
   const removedHero = await request('/');
+  assert.ok(!removedHero.body.includes(styleUrl));
   assert.ok(!removedHero.body.includes(heroUrl), 'fresh HTML should have no reference to the deleted slide');
   assert.ok(removedHero.body.includes('pikaanghana-fashion-hero.png'), 'fall back to the original homepage hero');
   storefrontSettings = { ...storefrontSettings, deliveryCharge: 89, freeShippingThreshold: 799 };
   const updatedShop = await request('/shop');
+  assert.ok(!updatedShop.body.includes('<h1>Shop clothing</h1>'));
   assert.ok(updatedShop.body.includes('₹89 delivery') && updatedShop.body.includes('₹799'), 'fresh SSR must read the replacement policy');
   assert.ok(!updatedShop.body.includes('₹62 delivery') && !updatedShop.body.includes('₹999'), 'old shipping prices must not remain in rendered markup');
   const missing = await request('/product/not-a-real-product');

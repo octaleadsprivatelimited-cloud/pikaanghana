@@ -4,8 +4,8 @@ import sharp from "sharp";
 import { afterAll, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
-import { publicHeroSlidesPath } from "../src/hero-slide-contract.js";
-import { heroSlidesLockKey, type StorefrontHeroSlides } from "../src/hero-slides.js";
+import { publicHeroSlidesPath, publicStyleImagesPath } from "../src/hero-slide-contract.js";
+import { styleGalleryKey, heroSlidesLockKey, type StorefrontHeroSlides } from "../src/hero-slides.js";
 import { PrismaPersistence } from "../src/persistence.js";
 import { signAccessToken } from "../src/security.js";
 import { defaultStorefrontConfig, storefrontConfigSchema, storefrontSettingKey } from "../src/storefront-config.js";
@@ -28,7 +28,7 @@ it("keeps dedicated hero image URLs out of retained theme revisions", () => {
   const href = `${publicHeroSlidesPath}/${randomUUID()}/image`;
   const slide = { image: "/images/sample.png", mobileImage: "", alt: "Example", heading: "Example", body: "", eyebrow: "", link: null };
   expect(storeThemeSchema.safeParse({ ...blankStoreTheme, slides: [slide] }).success).toBe(true);
-  for (const managedImage of [href, `https://store.example.test${href}`, `https://store.example.test${href.replace("/hero-slides/", "/%68ero-slides/")}`]) {
+  for (const managedImage of [href.replace(publicHeroSlidesPath, publicStyleImagesPath), href, `https://store.example.test${href}`, `https://store.example.test${href.replace("/hero-slides/", "/%68ero-slides/")}`]) {
     expect(storeThemeSchema.safeParse({ ...blankStoreTheme, slides: [{ ...slide, image: managedImage }] }).success).toBe(false);
     expect(storefrontConfigSchema.safeParse({ ...defaultStorefrontConfig, logoUrl: managedImage }).success).toBe(false);
   }
@@ -103,6 +103,39 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("publishes optimized hero slides and
     expect((await data(await request(publicHeroSlidesPath, { selectedOrigin: tenantOrigin }))).slides).toEqual([]);
     expect((await request(first.imageUrl, { selectedOrigin: tenantOrigin })).status).toBe(404);
 
+    const style = "/api/v1/admin/style-images";
+    const saveStyle = (previousId?: string, bytes = photo) => {
+      const body = new FormData();
+      body.set("alt", "Collection image");
+      if (previousId) body.set("previousId", previousId);
+      body.set("image", new Blob([new Uint8Array(bytes)], { type: "image/png" }), "collection.png");
+      return request(style + "/kurtas", { method: "POST", body, token: editorToken });
+    };
+    expect((await request(style, { token: customerToken })).status).toBe(403);
+    expect((await upload("Forbidden", { target: style + "/kurtas", token: customerToken })).status).toBe(403);
+    expect((await saveStyle()).status).toBe(200);
+    const styles = await site.readStyleImages(hostname);
+    const original = styles.images[0]!;
+    expect(original.slot).toBe("kurtas");
+    expect((await (await request(publicStyleImagesPath)).json()).data).toEqual(styles);
+    expect((await (await request(style, { token: editorToken })).json()).data).toEqual(styles);
+    expect((await request(original.imageUrl, { selectedOrigin: tenantOrigin })).status).toBe(404);
+    expect((await saveStyle(original.id, Buffer.from("invalid"))).status).toBe(415);
+    expect((await request(original.imageUrl)).status).toBe(200);
+    const race = await Promise.all([saveStyle(original.id), saveStyle(original.id)]);
+    expect(race.map(item => item.status).sort()).toEqual([200, 409]);
+    const latest = (await site.readStyleImages(hostname)).images[0]!;
+    expect(latest.id).not.toBe(original.id);
+    expect(await db.heroSlide.findUnique({ where: { id: original.id } })).toBeNull();
+    expect((await request(original.imageUrl)).status).toBe(404);
+    expect((await request(latest.imageUrl)).status).toBe(200);
+    const deleteStyle = (id: string) => request(style + "/kurtas/" + id, { method: "DELETE", token: editorToken });
+    expect((await deleteStyle(original.id)).status).toBe(409);
+    expect((await deleteStyle(latest.id)).status).toBe(200);
+    expect((await request(latest.imageUrl)).status).toBe(404);
+    expect(await site.readStyleImages(hostname)).toEqual({ images: [] });
+    expect(await site.readHeroSlides(hostname)).toEqual({ slides });
+
     const file = await request(first.imageUrl);
     expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toMatch(/^image\/webp/);
@@ -141,7 +174,7 @@ it.skipIf(process.env.RUN_DB_TESTS !== "1")("publishes optimized hero slides and
     expect(events.every(event => event.resourceId === null && event.before === null && event.after === null)).toBe(true);
   } finally {
     if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); }
-    await db.heroSlide.deleteMany({ where: { hostname: { in: [hostname, tenant] } } });
+    await db.heroSlide.deleteMany({ where: { hostname: { in: [hostname, tenant, styleGalleryKey(hostname)] } } });
     await db.setting.deleteMany({ where: { key: { in: [storefrontSettingKey(hostname), storefrontSettingKey(tenant), heroSlidesLockKey(hostname)] } } });
     await db.auditLog.deleteMany({ where: { userId: editorId } });
     await db.role.deleteMany({ where: { id: roleId } });

@@ -18,7 +18,7 @@ export type ProductPresentation = {
   relationships?: Partial<Record<ProductRelationshipKind, string[]>>;
   warranty?: string;
 };
-export type ProductPresentationFields = { presentation?: ProductPresentation; publishAt?: string | null; storefrontEnabled?: boolean };
+export type ProductPresentationFields = { maxPerOrder?: number | null; maxPerCustomer?: number | null; presentation?: ProductPresentation; publishAt?: string | null; storefrontEnabled?: boolean };
 export const productAssetKinds = ["IMAGE", "VIDEO", "MODEL"] as const;
 export type ProductAssetKind = typeof productAssetKinds[number];
 

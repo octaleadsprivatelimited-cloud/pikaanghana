@@ -22,7 +22,9 @@ import { money, products as fallbackProducts, type Product } from "@/data/commer
 import { useCommerceWishlist } from "@/lib/commerce-wishlist";
 import { useCommerceCart } from "@/lib/commerce-cart";
 import { storefrontPreview } from "@/lib/storefront-preview";
-import { isVariantAvailable, variantPurchaseLimit } from "@/lib/variant-availability";
+import { productBag } from "./product-bag";
+import { ProductBagStatus } from "./ProductBagStatus";
+import { isVariantAvailable } from "@/lib/variant-availability";
 import { useStoreProducts } from "@/lib/store-products";
 import { useStorefrontTranslation } from "@/lib/storefront-language";
 import { useStorefrontConfig } from "@/lib/storefront-config";
@@ -74,7 +76,7 @@ export function ProductDetailPage() {
     : catalogProduct;
   const translation = useStorefrontTranslation("PRODUCT", product?.id);
   const backorderOptionIds = useProductRetailBackorderOptions(storefrontPreview ? undefined : product?.id);
-  const [qty, setQty] = useState(1);
+  const [requestedQty, setQty] = useState(1);
   const [selection, setSelection] = useState(() => ({ productId: product?.id, requestedVariantId, options: initialProductOptions(product, requestedVariantId) }));
   // Route changes must render the requested option immediately, including SSR.
   const selected = selection.productId === product?.id && selection.requestedVariantId === requestedVariantId
@@ -110,6 +112,10 @@ export function ProductDetailPage() {
   const selectableOptions = requiresVariantSelection
     ? product.options || []
     : [];
+  const bag = productBag(product, cart.items);
+  const remaining = selectedVariant ? bag.remaining(selectedVariant) : 0;
+  const qty = Math.min(requestedQty, Math.max(1, remaining));
+  const reachedLimit = bag.atLimit || Boolean(selectedVariant && isVariantAvailable(selectedVariant) && !remaining);
   const basePrice = selectedVariant?.price ?? product.price;
   const baseMrp = selectedVariant?.mrp ?? product.mrp;
   const price = priceIncludingTax(basePrice, product.taxRate, product.priceIncludesTax);
@@ -166,7 +172,7 @@ export function ProductDetailPage() {
     }
   };
   const add = async () => {
-    if (adding || cart.pending) return false;
+    if (adding || cart.pending || reachedLimit) return false;
     if (!selectedVariant || !isVariantAvailable(selectedVariant)) {
       toast.error(selectionPrompt);
       return false;
@@ -246,6 +252,7 @@ export function ProductDetailPage() {
             {selectableOptions.length === 0 && selectedVariant && Object.keys(selectedVariant.options).length > 0 && <div className="product-pack-details">
               {Object.entries(selectedVariant.options).map(([name, value]) => <p key={name}><span>{name}</span><strong><ColourDot product={product} name={name} value={value} />{value}</strong></p>)}
             </div>}
+            <ProductBagStatus product={product} bag={bag} showLimits />
             <p className="quantity-label">Quantity</p>
             <div className="buy-actions">
               <div className="quantity">
@@ -257,10 +264,10 @@ export function ProductDetailPage() {
                   aria-label="Increase quantity"
                   onClick={() =>
                     setQty(
-                      Math.min(variantPurchaseLimit(selectedVariant), qty + 1),
+                      Math.min(remaining, qty + 1),
                     )
                   }
-                  disabled={!selectedVariant || qty >= variantPurchaseLimit(selectedVariant)}
+                  disabled={!selectedVariant || qty >= remaining}
                 >
                   <Plus />
                 </button>
@@ -268,10 +275,10 @@ export function ProductDetailPage() {
               <button
                 className="add-bag purchase-cta"
                 onClick={add}
-                disabled={adding || cart.pending || !selectedVariant || !isVariantAvailable(selectedVariant)}
+                disabled={adding || cart.pending || reachedLimit || !selectedVariant || !isVariantAvailable(selectedVariant)}
               >
                 <ShoppingBag />
-                {adding ? "Adding…" : !displayedInStock ? "Sold out" : selectionPending ? selectionPrompt : "Add to bag"}
+                {adding ? "Adding…" : !displayedInStock ? "Sold out" : reachedLimit ? "Limit reached" : selectionPending ? selectionPrompt : "Add to bag"}
               </button>
               <button className="save" aria-label={wishlist.saved.includes(product.id) ? "Remove from wishlist" : "Save to wishlist"} aria-pressed={wishlist.saved.includes(product.id)} disabled={wishlistBusy} onClick={() => void toggleWishlist()}>
                 <Heart fill={wishlist.saved.includes(product.id) ? "currentColor" : "none"} />
@@ -280,7 +287,7 @@ export function ProductDetailPage() {
             <a
               className="buy-now purchase-cta"
               href="/checkout"
-              aria-disabled={adding || cart.pending || !storefrontPreview && (!selectedVariant || !isVariantAvailable(selectedVariant))}
+              aria-disabled={adding || cart.pending || !storefrontPreview && (reachedLimit || !selectedVariant || !isVariantAvailable(selectedVariant))}
               onClick={(event) => {
                 if (event.currentTarget.getAttribute("aria-disabled") === "true") {
                   event.preventDefault();
@@ -291,7 +298,7 @@ export function ProductDetailPage() {
                 void add().then(saved => { if (saved) void navigate({ to: "/checkout" }); });
               }}
             >
-              {storefrontPreview ? "Ordering opens soon" : !displayedInStock ? "Sold out" : selectionPending ? `${selectionPrompt} to buy` : "Buy it now"}
+              {storefrontPreview ? "Ordering opens soon" : !displayedInStock ? "Sold out" : reachedLimit ? "Limit reached" : selectionPending ? `${selectionPrompt} to buy` : "Buy it now"}
             </a>
             <div className="delivery-box">
               <div>

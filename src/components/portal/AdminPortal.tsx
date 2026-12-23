@@ -101,6 +101,7 @@ import { AdminPlacedOrderEdit } from "./AdminPlacedOrderEdit";
 import { ManualDeliveryZones } from "./ManualDeliveryZones";
 import { GstOrderDocuments } from "./GstOrderDocuments";
 import { AdminInvoicing } from "./AdminInvoicing";
+import { AdminStyleImages } from "./AdminStyleImages";
 import { AdminHeroSlides } from "./AdminHeroSlides";
 import { DeliveryServiceSettings } from "./DeliveryServiceSettings";
 import { DeliveryExceptions, DeliveryOrderActions } from "./DeliveryOperations";
@@ -508,7 +509,7 @@ export function AdminPortal() {
             canIssueCreditNotes={can("orders:read") && can("orders:refund")}
           />
         ) : active === "Settings" ? (
-          <>{can("settings:read") && <AdminHeroSlides editable={can("settings:update")} />}<WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
+          <>{can("settings:read") && <><AdminHeroSlides editable={can("settings:update")} /><AdminStyleImages editable={can("settings:update")} /></>}<WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
         ) : active === "Marketing" ? (
           <>{can("marketing:update") && <><AdminAutomaticOffers /><AdminMembershipPlans canRunBilling={can("payments:review")} /></>}{can("marketing:update") && can("payments:read") && <><AdminRewardsPanel /><AdminAffiliatePayouts canPay={can("settlements:update")} /></>}<MarketingWorkspace /></>
         ) : active === "Content" || active === "Landing pages" ? (

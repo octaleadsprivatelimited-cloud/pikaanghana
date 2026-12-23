@@ -66,10 +66,11 @@ export function SocialLogin({ onSignedIn }: { onSignedIn: (session: Session) => 
           aria-label={"Continue with " + option.name + (unavailable ? " (unavailable)" : "")}
           onClick={() => void login(key)}>
           <span aria-hidden="true">{option.icon}</span>
-          {busy === key ? "Signing in…" : option.name}
+          <span className="social-label">{busy === key ? "Signing in…" : option.name}</span>
         </button>;
       })}
     </div>
+    {busy && <p className="social-progress" role="status">Signing in with {options[busy].name}…</p>}
     {error && <p role="alert">{error} {!enabled && <button type="button" onClick={() => {
       setError(""); setAttempt(n => n + 1);
     }}>Retry</button>}</p>}

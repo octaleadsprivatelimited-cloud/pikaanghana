@@ -1,3 +1,5 @@
+import type { ProductBag } from "./product-bag";
+import { ProductBagStatus } from "./ProductBagStatus";
 import { galleryForOptions } from "@/lib/product-gallery";
 import { ColourDot } from "@/lib/colour-swatches";
 import { isVariantAvailable } from "@/lib/variant-availability";
@@ -21,7 +23,7 @@ function optionGroups(product: Product) {
   return [...groups].map(([name, values]) => ({ name, values }));
 }
 
-export function ProductQuickAddDialog({ product, onAdd, children }: { product: Product; onAdd: ProductAddHandler; children: ReactElement }) {
+export function ProductQuickAddDialog({ bag, product, onAdd, children }: { bag: ProductBag; product: Product; onAdd: ProductAddHandler; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   return <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -29,14 +31,14 @@ export function ProductQuickAddDialog({ product, onAdd, children }: { product: P
     <Dialog.Portal>
       <Dialog.Overlay className="product-quick-add-backdrop" />
       <Dialog.Content className="product-quick-add-dialog">
-        <QuickAddOptions product={product} onAdd={onAdd} onClose={() => setOpen(false)} pending={pending} setPending={setPending} />
+        <QuickAddOptions bag={bag} product={product} onAdd={onAdd} onClose={() => setOpen(false)} pending={pending} setPending={setPending} />
         <Dialog.Close className="product-quick-add-close" aria-label="Close product options"><X aria-hidden="true" /></Dialog.Close>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { product: Product; onAdd: ProductAddHandler; onClose: () => void; pending: boolean; setPending: (value: boolean) => void }) {
+function QuickAddOptions({ bag, product, onAdd, onClose, pending, setPending }: { bag: ProductBag; product: Product; onAdd: ProductAddHandler; onClose: () => void; pending: boolean; setPending: (value: boolean) => void }) {
   const groups = optionGroups(product);
   const [selected, setSelected] = useState<Record<string, string>>(() => Object.fromEntries(groups.filter(group => group.values.length === 1).map(group => [group.name, group.values[0]])));
   const [variantId, setVariantId] = useState("");
@@ -45,10 +47,10 @@ function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { pro
   const variants = product.variants || [];
   const chosen = groups.length ? variants.find(variant => groups.every(group => selected[group.name] && variant.options[group.name] === selected[group.name])) : variants.find(variant => variant.id === variantId);
   const missing = groups.filter(group => !selected[group.name]).map(group => group.name);
-  const available = Boolean(chosen && isVariantAvailable(chosen));
+  const available = Boolean(chosen && bag.canAdd(chosen));
   const availablePrices = variants.filter(isVariantAvailable).map(variant => variant.price);
   const price = chosen?.price ?? (availablePrices.length ? Math.min(...availablePrices) : product.price);
-  const canChoose = (name: string, value: string) => variants.some(variant => isVariantAvailable(variant) && variant.options[name] === value && Object.entries(selected).every(([other, selectedValue]) => other === name || variant.options[other] === selectedValue));
+  const canChoose = (name: string, value: string) => variants.some(variant => bag.canAdd(variant) && variant.options[name] === value && Object.entries(selected).every(([other, selectedValue]) => other === name || variant.options[other] === selectedValue));
   const choose = (name: string, value: string) => {
     setError("");
     setSelected(previous => {
@@ -79,9 +81,10 @@ function QuickAddOptions({ product, onAdd, onClose, pending, setPending }: { pro
         <legend>{group.name}{selected[group.name] && <span>{selected[group.name]}</span>}</legend>
         <div>{group.values.map(value => <button key={value} type="button" aria-pressed={selected[group.name] === value} disabled={!canChoose(group.name, value) && selected[group.name] !== value} onClick={() => choose(group.name, value)}><ColourDot product={product} name={group.name} value={value} />{value}</button>)}</div>
       </fieldset>)}
-      {groups.length === 0 && <fieldset disabled={pending}><legend>Choose an option</legend><div className="product-quick-add-variant-list">{variants.map(variant => <button key={variant.id} type="button" aria-pressed={variantId === variant.id} disabled={!isVariantAvailable(variant)} onClick={() => { setVariantId(variant.id); setError(""); }}>{variantLabel(variant)} <strong>{money(priceIncludingTax(variant.price, product.taxRate, product.priceIncludesTax))}</strong></button>)}</div></fieldset>}
+      {groups.length === 0 && <fieldset disabled={pending}><legend>Choose an option</legend><div className="product-quick-add-variant-list">{variants.map(variant => <button key={variant.id} type="button" aria-pressed={variantId === variant.id} disabled={!bag.canAdd(variant)} onClick={() => { setVariantId(variant.id); setError(""); }}>{variantLabel(variant)} <strong>{money(priceIncludingTax(variant.price, product.taxRate, product.priceIncludesTax))}</strong></button>)}</div></fieldset>}
     </div>
-    <p className="product-quick-add-hint" aria-live="polite">{missing.length ? `Select ${missing.join(" and ")}.` : chosen ? available ? `${variantLabel(chosen)} · Available` : "This option is sold out. Choose another option." : "Select an available option."}</p>
+    <ProductBagStatus product={product} bag={bag} showLimits />
+    <p className="product-quick-add-hint" aria-live="polite">{missing.length ? `Select ${missing.join(" and ")}.` : chosen ? available ? `${variantLabel(chosen)} · Available` : isVariantAvailable(chosen) ? "Bag limit reached for this option." : "This option is sold out. Choose another option." : "Select an available option."}</p>
     {error && <p className="product-quick-add-error" role="alert">{error}</p>}
     <button className="product-quick-add-confirm purchase-cta" type="button" disabled={!available || pending} onClick={() => { void add(); }}>{pending ? <LoaderCircle className="product-quick-add-spinner" aria-hidden="true" /> : <ShoppingBag aria-hidden="true" />}{pending ? "Adding…" : "Add to bag"}</button>
     <Link className="product-quick-add-details" to="/product/$productId" params={{ productId: productRouteKey(product) }} onClick={onClose}>View full details</Link>

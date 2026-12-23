@@ -1,3 +1,5 @@
+import { productBag } from "./product-bag";
+import { ProductBagStatus } from "./ProductBagStatus";
 import { isVariantAvailable } from "@/lib/variant-availability";
 import { productRouteKey } from "@/lib/product-url";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -263,7 +265,7 @@ export function ShopPage() {
     <StorePage>
       <main className="shop-page">
         <CampaignSlot placement="SHOP_TOP" />
-        <header className="shop-heading"><h1>Shop clothing</h1></header>
+        <h1 className="sr-only">Shop</h1>
         <div className="catalog-tools">
           <label>
             <Search />
@@ -328,8 +330,9 @@ export function ShopPage() {
             <ProductComparison products={compared} onRemove={removeCompared} onClear={() => setComparedIds([])} />
             {visible.length ? (
               <div className="catalog-grid">
-                {visible.map((p) => (
-                  <article
+                {visible.map((p) => {
+                  const bag = productBag(p, cart.items);
+                  return <article
                     key={p.id}
                     className="catalog-card-clickable"
                   >
@@ -360,20 +363,21 @@ export function ShopPage() {
                       </p>
                       <AdditionalDisplayPrice variantId={p.variants?.find(variant => variant.price === p.price)?.id} />
                     </Link>
-                    <ProductQuickAddDialog product={p} onAdd={async (product, variantId) => {
+                    <ProductBagStatus product={p} bag={bag} />
+                    <ProductQuickAddDialog bag={bag} product={p} onAdd={async (product, variantId) => {
                       const saved = await cart.add(product.id, variantId);
                       if (saved) notifyBagAdded(product.name);
                       return saved;
                     }}>
-                      <button className="catalog-add-bag purchase-cta" type="button" disabled={!p.variants?.some(isVariantAvailable)} onClick={() => selectProduct(p)}>
-                        <ShoppingBag /> {p.variants?.some(isVariantAvailable) ? "Add to bag" : "Sold out"}
+                      <button className="catalog-add-bag purchase-cta" type="button" disabled={bag.atLimit || !p.variants?.some(isVariantAvailable)} onClick={() => selectProduct(p)}>
+                        <ShoppingBag /> {bag.atLimit ? "Limit reached" : p.variants?.some(isVariantAvailable) ? "Add to bag" : "Sold out"}
                       </button>
                     </ProductQuickAddDialog>
                     <button className="catalog-compare-choice" type="button" aria-label={`Compare ${p.name}`} aria-pressed={comparedIds.includes(p.id)} disabled={compared.length >= comparisonLimit && !comparedIds.includes(p.id)} onClick={() => toggleCompared(p.id)}>
                       {comparedIds.includes(p.id) ? "Selected for comparison" : "Compare"}
                     </button>
-                  </article>
-                ))}
+                  </article>;
+                })}
               </div>
             ) : (
               <div className="no-results">

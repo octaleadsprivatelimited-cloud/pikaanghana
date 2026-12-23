@@ -16,7 +16,7 @@ export function planReorder(lines: Array<Pick<StoredOrder["lines"][number], "var
   const items = [...requested.entries()].map(([variantId, line]) => {
     const variant = variants.get(variantId);
     const existing = cart.get(variantId) || 0;
-    const immediatelyRequested = Math.min(line.quantity, 20);
+    const immediatelyRequested = Math.min(line.quantity, 100_000);
     const reorderable = variant?.inventoryTracked === false ? immediatelyRequested : Math.min(immediatelyRequested, variant ? Math.max(0, variant.stock - variant.reserved) : 0);
     const added = Math.max(0, reorderable - existing);
     if (added) changes.push({ variantId, quantity: reorderable });

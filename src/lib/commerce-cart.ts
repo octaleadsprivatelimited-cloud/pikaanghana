@@ -3,7 +3,7 @@ import { type Product } from "@/data/commerce";
 import { getStoreProductsSnapshot, useStoreProducts } from "@/lib/store-products";
 import { trackCommerceEvent } from "@/lib/analytics";
 import { commerceAmount, productAnalyticsItem } from "@/lib/commerce-analytics";
-import { variantPurchaseLimit } from "./variant-availability";
+import { productPurchaseLimit, purchaseLimitLabel, variantPurchaseLimit } from "./variant-availability";
 import {
   commerceCartStorageKey, getCartPending, hydrateCommerceCart, mutateCommerceCart,
   prepareCommerceCartCheckout, readCommerceCart, subscribeCommerceCart, type CartEntry,
@@ -16,6 +16,14 @@ const sameOptions = (left: Record<string, string>, right: Record<string, string>
 const sameEntry = (left: CartEntry, right: CartEntry) => left.productId === right.productId && (
   left.variantId || right.variantId ? left.variantId === right.variantId : sameOptions(left.variant || {}, right.variant || {})
 );
+
+function remainingForLine(product: Product, entries: CartEntry[], index: number) {
+  const limit = productPurchaseLimit(product);
+  if (!Number.isFinite(limit)) return Infinity;
+  const otherUnits = entries.reduce((sum, entry, i) =>
+    i !== index && entry.productId === product.id ? sum + entry.quantity : sum, 0);
+  return Math.max(0, limit - otherUnits);
+}
 
 function useCartSnapshot() {
   // Match the empty server render; browser storage is read after hydration.
@@ -73,7 +81,7 @@ export function useCommerceCart() {
     const selectedVariant = product.variants?.find(variant => variant.id === entry.variantId) || product.variants?.find(variant => sameOptions(variant.options, entry.variant || {}));
     return {
       entry, index, product, variant: selectedVariant,
-      unitPrice: selectedVariant?.price ?? product.price, available: variantPurchaseLimit(selectedVariant),
+      unitPrice: selectedVariant?.price ?? product.price, available: Math.min(variantPurchaseLimit(selectedVariant), remainingForLine(product, items, index)),
       unresolved: !catalogProduct || !selectedVariant, missingProduct: !catalogProduct,
     };
   }), [items, products]);
@@ -88,6 +96,8 @@ export function useCommerceCart() {
       if (!product || !variant || variantPurchaseLimit(variant) < 1) throw new Error("That option is currently unavailable. Choose another size or colour.");
       const index = current.findIndex(entry => entry.productId === productId && entry.variantId === variantId);
       const previousQuantity = index < 0 ? 0 : current[index].quantity;
+      if (previousQuantity + quantity > remainingForLine(product, current, index))
+        throw new Error(`${product.name}: ${purchaseLimitLabel(product)} across all sizes and colours.`);
       const nextQuantity = Math.min(variantPurchaseLimit(variant), previousQuantity + quantity);
       accepted = nextQuantity - previousQuantity;
       if (accepted < 1) throw new Error("Your bag already contains the available quantity of this option.");
@@ -112,6 +122,8 @@ export function useCommerceCart() {
       if (position < 0) return current;
       const product = getStoreProductsSnapshot().find(item => item.id === target.productId);
       const variant = product?.variants?.find(item => item.id === target.variantId);
+      if (product && quantity > current[position].quantity && quantity > remainingForLine(product, current, position))
+        throw new Error(`${product.name}: ${purchaseLimitLabel(product)} across all sizes and colours.`);
       const safeQuantity = quantity <= 0 ? 0 : Math.min(variantPurchaseLimit(variant), quantity);
       delta = safeQuantity - current[position].quantity;
       return safeQuantity < 1 ? current.filter((_, itemIndex) => itemIndex !== position) : current.map((entry, itemIndex) => itemIndex === position ? { ...entry, quantity: safeQuantity } : entry);

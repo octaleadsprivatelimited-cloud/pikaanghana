@@ -11,6 +11,8 @@ import { isVariantAvailable } from "./variant-availability";
 import type { ProductAssetKind, ProductPresentation } from "../../commerce-api/src/product-presentation-contract";
 
 export type StoreProduct = {
+  maxPerOrder?: number | null;
+  maxPerCustomer?: number | null;
   id: string;
   slug: string;
   name: string;
@@ -77,6 +79,8 @@ export function mapProduct(item: StoreProduct, index: number): Product {
   const image = images.find((media) => !media.variantId) || images[0];
   return {
     id: item.id,
+    maxPerOrder: item.maxPerOrder,
+    maxPerCustomer: item.maxPerCustomer,
     slug: item.slug,
     name: item.name,
     preview: item.preview,

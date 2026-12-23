@@ -203,6 +203,8 @@ export async function saveCommerceDownload(path: string, fallbackFilename: strin
 }
 
 export type ApiProduct = {
+  maxPerOrder?: number | null;
+  maxPerCustomer?: number | null;
   id: string;
   name: string;
   variants: Array<{
