@@ -80,7 +80,7 @@ function LocationSetup({ data, busy, submit }: { data: WarehouseWorkspaceDto; bu
           <label>Staff sign-in email<input name="email" type="email" maxLength={254} required /></label>
           <label>Assignment<select name="mode"><option value="add">Grant site access</option><option value="remove">Remove site access</option></select></label>
         </div>
-        <button className="secondary" disabled={busy}>Save assignment</button>
+        <button className="primary" disabled={busy}>Save assignment</button>
       </form>
     </>}
   </details>;
@@ -108,7 +108,7 @@ function SupplierSetup({ suppliers, busy, submit }: { suppliers: WarehouseSuppli
         <label>Supplier address<input name="address" defaultValue={current?.address} maxLength={300} /></label>
         <label className="warehouse-inline"><input name="active" type="checkbox" defaultChecked={current?.active ?? true} /> Active supplier</label>
       </div>
-      <button className="secondary" disabled={busy}>Save supplier</button>
+      <button className="primary" disabled={busy}>Save supplier</button>
     </form>
   </details>;
 }
@@ -148,7 +148,7 @@ function PurchaseForm({ site, suppliers, busy, submit }: { site: WarehouseSiteDt
         <label>Purchase order reference<input name="reference" minLength={3} maxLength={40} required /></label>
         <label>Expected delivery<input name="date" type="date" required /></label>
       </div>
-      <button className="secondary" disabled={busy || !lines.length || !suppliers.length}>Create purchase order</button>
+      <button className="primary" disabled={busy || !lines.length || !suppliers.length}>Create purchase order</button>
     </form>
   </details>;
 }

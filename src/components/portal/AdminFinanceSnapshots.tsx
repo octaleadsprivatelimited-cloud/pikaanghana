@@ -49,7 +49,7 @@ export function AdminFinanceSnapshots({ canExport }: { canExport: boolean }) {
       <label>Report <select name="report">{Object.entries(names).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label>From <input type="date" name="from" required defaultValue={today().slice(0, 8) + "01"} max={today()} /></label>
       <label>Through <input type="date" name="to" required defaultValue={today()} max={today()} /></label>
-      <button className="secondary" disabled={busy}>Save snapshot</button>
+      <button className="primary" disabled={busy}>Save snapshot</button>
     </form>}
     {records?.length ? <ul>{records.map(row => <li key={row.id}>{names[row.report]} · {row.from} to {row.to} · {row.rows} rows · {new Date(row.createdAt).toLocaleString()}{" "}
       {canExport && <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => saveCommerceDownload(

@@ -6,3 +6,76 @@
 .admin-commerce-evidence button { justify-self: start; }
 .admin-commerce-evidence li { margin-block: .35rem; overflow-wrap: anywhere; }
 .admin-commerce-evidence fieldset { border: 1px solid #bbaa9f; padding: .6rem; }
+
+.portal .approval-policy {
+  container: approval / inline-size;
+  margin-block: 18px;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid var(--p-line);
+  border-radius: 15px;
+  background: var(--dashboard-paper);
+  color: var(--p-ink);
+  font-size: 14px;
+  line-height: 1.5;
+
+  & .approval-policy-heading { display: flex; align-items: flex-start; gap: 12px; }
+  & .approval-policy-heading svg {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 10px;
+    border-radius: 12px;
+    background: var(--dashboard-selected);
+    color: var(--dashboard-accent);
+  }
+  & h2 { font-size: 17px; font-weight: 650; line-height: 1.35; }
+  & p { margin: 4px 0 0; color: var(--p-muted); font-size: 13px; }
+  & [role=alert] { color: #932d2b; }
+  & form { display: grid; gap: 18px; margin-top: 18px; }
+  & fieldset {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 12px;
+    min-width: 0;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+  & label { font-weight: 600; }
+  & fieldset label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px;
+    border: 1px solid var(--p-line);
+    border-radius: 10px;
+    background: white;
+    cursor: pointer;
+  }
+  & fieldset label:has(:checked) { border-color: var(--dashboard-accent); background: #faf3ef; }
+  & input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--dashboard-accent); }
+  & input:focus-visible { outline: 2px solid var(--dashboard-accent); outline-offset: 3px; }
+  & .approval-threshold {
+    display: grid;
+    grid-template-columns: 1fr 190px;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--p-line);
+  }
+  & input[type=number] {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 12px;
+    background: white;
+    border: 1px solid #cfc3bb;
+    border-radius: 9px;
+    font-size: 16px;
+  }
+  & button { justify-self: end; }
+}
+@container approval (max-width: 570px) {
+  .portal .approval-policy .approval-threshold { grid-template-columns: minmax(0, 1fr); }
+  .portal .approval-policy button.primary { width: 100%; }
+}

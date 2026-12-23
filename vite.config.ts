@@ -14,6 +14,13 @@ export default defineConfig(({ command }) => ({
     client: { build: { rollupOptions: { input: "src/entry-client.tsx" } } },
   },
   server: {
+    // Browser image requests skip Nitro's document middleware in development.
+    proxy: process.env.VERCEL ? undefined : {
+      "^/api/v1/storefront/(style-images|hero-slides)/[a-f0-9-]+/image(?:[?]|$)": {
+        target: `http://127.0.0.1:${process.env.COMMERCE_API_PORT || 4020}`,
+        changeOrigin: true,
+      },
+    },
     port: Number(process.env.PORT && process.env.VERCEL ? process.env.PORT : process.env.FRONTEND_PORT || 5190),
     strictPort: true,
   },

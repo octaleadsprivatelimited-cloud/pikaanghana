@@ -94,10 +94,10 @@ export function AdminTranslations({ canEdit, canPublish }: { canEdit: boolean; c
       <form className="campaign-form" onSubmit={save}>
         <label>Translated title<input lang={language} required maxLength={150} value={draft.title} readOnly={!canEdit} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
         <label>Translated description<textarea lang={language} required maxLength={20_000} value={draft.description} readOnly={!canEdit} onChange={event => setDraft({ ...draft, description: event.target.value })} /></label>
-        {canEdit && <button className="secondary" disabled={!dirty || busy}>Save translation draft</button>}
+        {canEdit && <button className="primary" disabled={!dirty || busy}>Save translation draft</button>}
       </form>
       {canPublish && <div className="local-content-controls">
-        <button type="button" className="secondary" disabled={busy || dirty || !stored.draft} onClick={() => void request("/publication", "PATCH", { revision: stored.revision, action: "publish" }, "Translation published.")}>Publish translation</button>
+        <button type="button" className="primary" disabled={busy || dirty || !stored.draft} onClick={() => void request("/publication", "PATCH", { revision: stored.revision, action: "publish" }, "Translation published.")}>Publish translation</button>
         {stored.published && <button type="button" className="secondary" disabled={busy || dirty} onClick={() => void request("/publication", "PATCH", { revision: stored.revision, action: "unpublish" }, "Translation unpublished.")}>Unpublish translation</button>}
       </div>}
       {!!stored.versions.length && <details><summary>Translation versions</summary>

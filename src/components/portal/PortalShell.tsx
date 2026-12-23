@@ -43,7 +43,7 @@ export function PortalShell({
   </nav>;
   const user = <div className="portal-user"><div>{initials(userName)}</div><span><b>{userName}</b><small>{userRole}</small></span>{onLogout && <button className="portal-logout" type="button" onClick={onLogout} disabled={signingOut} aria-label="Sign out" title="Sign out"><LogOut /></button>}</div>;
   return <Dialog.Root open={menuOpen && mobile} onOpenChange={setMenuOpen}>
-    <div className="portal portal-workspace" ref={portal}>
+    <div className="portal portal-workspace" data-portal={portalPath === "/admin" ? "admin" : "account"} ref={portal}>
       <aside className="portal-desktop-sidebar" aria-label={portalPath === "/account" ? "Account navigation" : "Admin navigation"}>
         <Link to="/" className="portal-logo portal-desktop-logo">{brand}</Link>{links}{user}
       </aside>
@@ -67,7 +67,7 @@ export function PortalShell({
             <Link to="/" title="View store" aria-label="View store"><ShoppingBag aria-hidden="true" /><span>View store</span></Link>
           </div>
         </header>
-        <main>{children}</main>
+        <main data-admin-section={portalPath === "/admin" ? active : undefined}>{children}</main>
       </div>
     </div>
   </Dialog.Root>;

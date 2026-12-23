@@ -52,7 +52,7 @@ function Registers({ data, busy, submit, register }: { data: PosDashboard; busy:
         <label>Register code<input name="code" pattern="[A-Za-z0-9_\-]{2,24}" required /></label>
         <label>Register name<input name="name" minLength={2} maxLength={80} required /></label>
       </div>
-      <button className="secondary" disabled={busy || !data.sites.length}>Create register</button>
+      <button className="primary" disabled={busy || !data.sites.length}>Create register</button>
     </form></details>}
     {!register && <p>Choose an assigned store register. A manager can create one from a store or primary inventory location.</p>}
     {register && <>
@@ -81,7 +81,7 @@ function Registers({ data, busy, submit, register }: { data: PosDashboard; busy:
         <details><summary>Close shift</summary><form onSubmit={event => {
           event.preventDefault();
           void submit({ action: "CLOSE", shiftId: shift.id, closingMinor: paise(new FormData(event.currentTarget), "closing") });
-        }}><Amount name="closing" text="Counted cash (₹)" /><button className="secondary" disabled={busy}>Save closing count and close</button></form></details>
+        }}><Amount name="closing" text="Counted cash (₹)" /><button className="primary" disabled={busy}>Save closing count and close</button></form></details>
       </>}
     </>}
     {data.recentShifts.length > 0 && <details><summary>Recently closed shifts</summary>

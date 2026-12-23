@@ -90,7 +90,7 @@ export function DeliveryOrderActions({ orderId, orderStatus, selection, shipment
               <label>Action<select name="action" disabled={busy}>{availableActions(shipment.status).map(action => <option key={action} value={action}>{deliveryActions[action]}</option>)}</select></label>
               <label>Reason<input name="reason" required minLength={3} maxLength={350} disabled={busy} /></label>
             </div>
-            <button type="submit" className="secondary" disabled={busy}>Save shipment update</button>
+            <button type="submit" className="primary" disabled={busy}>Save shipment update</button>
           </form>
         </details>
       ))}
@@ -105,7 +105,7 @@ export function DeliveryOrderActions({ orderId, orderStatus, selection, shipment
             <label>Latest date<input name="latest" type="date" defaultValue={selection?.estimatedDelivery?.latest} required disabled={busy} /></label>
             <label>Reason<input name="reason" required minLength={3} maxLength={350} disabled={busy} /></label>
           </div>
-          <button type="submit" className="secondary" disabled={busy}>Save estimate and notify</button>
+          <button type="submit" className="primary" disabled={busy}>Save estimate and notify</button>
         </form>
       </details>}
     </div>

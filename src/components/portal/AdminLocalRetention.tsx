@@ -54,7 +54,7 @@ export function AdminLocalRetention() {
             onChange={event => setDraft({ ...draft, sessionDays: event.target.valueAsNumber })} /></label>
           <label>Keep notification previews for days <input type="number" min={7} max={90} required value={draft.previewDays}
             onChange={event => setDraft({ ...draft, previewDays: event.target.valueAsNumber })} /></label>
-          <button type="submit" className="secondary">Save retention settings</button>
+          <button type="submit" className="primary">Save retention settings</button>
         </fieldset>
       </form>
       <ul aria-label="Records eligible for cleanup">{Object.entries(data.eligible).map(([name, count]) => <li key={name}>{name} · {count}</li>)}</ul>

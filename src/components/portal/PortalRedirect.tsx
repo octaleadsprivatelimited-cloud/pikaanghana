@@ -9,7 +9,10 @@ export function PortalRedirect({ to, staff = false }: { staff?: boolean; to: "/l
     const path = staff && to === "/login" ? "/login?staff=1" : to;
     if (destination.current === path) return;
     destination.current = path;
-    if (staff && to === "/login") void navigate({ to, search: { staff: 1, ...(window.location.pathname === "/admin/landing-pages" && { returnTo: "/admin/landing-pages" }) }, replace: true });
+    const { pathname, hash } = window.location;
+    const returnTo = pathname === "/admin/landing-pages" || (pathname === "/admin/settings" && hash === "#find-your-style")
+      ? pathname + (pathname === "/admin/settings" ? hash : "") : undefined;
+    if (staff && to === "/login") void navigate({ to, search: { staff: 1, returnTo }, replace: true });
     else void navigate({ to, replace: true });
   }, [navigate, to, staff]);
   return null;

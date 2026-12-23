@@ -1433,8 +1433,8 @@ export function CheckoutPage() {
 
 const normalizeMobile = (value: string) => { const clean = value.trim().replace(/[\s()-]/g, ""); return /^\d{10}$/.test(clean) ? `+91${clean}` : clean; };
 function staffDestination() {
-  return new URLSearchParams(window.location.search).get("returnTo") === "/admin/landing-pages"
-    ? "/admin/landing-pages" : "/admin";
+  const target = new URLSearchParams(window.location.search).get("returnTo");
+  return target === "/admin/landing-pages" || target === "/admin/settings#find-your-style" ? target : "/admin";
 }
 function finishCustomerLogin(result: {
   accessToken: string;

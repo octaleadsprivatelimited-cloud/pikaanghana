@@ -125,7 +125,7 @@ export function AdminLocalMarkets() {
         {!!form.exclusiveCouponCodes?.length && <ul>{form.exclusiveCouponCodes.map(code => <li key={code}>{code} <button type="button" className="secondary" onClick={() => setForm({ ...form, exclusiveCouponCodes: form.exclusiveCouponCodes?.filter(item => item !== code) })}>Remove coupon assignment</button></li>)}</ul>}
         <p>Assign a coupon to every market where shoppers may redeem it. Checkout currently delivers within India.</p>
         <p>Local preview hostname <code>{marketPreviewHost(country)}</code></p>
-        <button className="secondary">{editing ? "Save market" : "Create market"}</button>
+        <button className="primary">{editing ? "Save market" : "Create market"}</button>
       </fieldset>
     </form>}</>}
   </details>;

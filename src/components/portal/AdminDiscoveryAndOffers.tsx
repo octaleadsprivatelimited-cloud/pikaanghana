@@ -1,3 +1,4 @@
+import { AdminPanelSummary } from "./AdminPanelSummary";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
@@ -44,7 +45,7 @@ export function AdminSearchRules() {
       <label>Search redirect<textarea rows={3} value={redirects} onChange={event => setRedirects(event.target.value)} placeholder="fresh arrivals | /collections/new-arrivals" /></label>
       <label>Pinned search products<textarea rows={3} value={featured} onChange={event => setFeatured(event.target.value)} placeholder="occasion wear | published product ID, product ID" /></label>
       <label>Popular search phrases<textarea rows={3} value={popular} onChange={event => setPopular(event.target.value)} placeholder="One popular phrase per line" /></label>
-      <button className="secondary" disabled={busy}>Save search rules</button>
+      <button className="primary" disabled={busy}>Save search rules</button>
       <button type="button" className="secondary" disabled={busy} onClick={load}>Reload</button>
     </form>
   </details>;
@@ -67,7 +68,7 @@ export function AdminAutomaticOffers() {
   useEffect(() => { void commerceApi<Offers>("/api/v1/admin/automatic-discounts").then(value => { if (Array.isArray(value?.rules)) setData(value); }).catch(() => {}); }, []);
   if (!data) return null;
   const replace = (next: Offer) => setData({ ...data, rules: data.rules.map(rule => rule.id === next.id ? next : rule) });
-  return <details className="panel admin-commerce-evidence"><summary>Sale rules and automatic checkout offers</summary>
+  return <details className="panel admin-commerce-evidence admin-offers"><AdminPanelSummary kind="offers" hint="Schedule discounts, select products and set coupon combinations.">Sale rules and automatic checkout offers</AdminPanelSummary>
     <p>Enabled percentage and fixed discounts appear on the <a href="/sale" target="_blank" rel="noreferrer">sale page</a> during their scheduled dates. Checkout applies the best eligible automatic offer.</p>
     <form onSubmit={async event => {
       event.preventDefault(); setBusy(true);
@@ -104,8 +105,10 @@ export function AdminAutomaticOffers() {
         <label><input type="checkbox" checked={offer.combinesWithOnline} onChange={event => replace({ ...offer, combinesWithOnline: event.target.checked })} /> Combines with online-payment offer</label>
         <button className="secondary" type="button" onClick={() => setData({ ...data, rules: data.rules.filter(rule => offer.id !== rule.id) })}>Remove offer</button>
       </fieldset>)}
+      <div className="admin-offer-actions">
       <button className="secondary" type="button" disabled={busy || data.rules.length >= 24} onClick={() => setData({ ...data, rules: [...data.rules, { id: crypto.randomUUID(), label: "", enabled: false, priority: 100, type: "PERCENTAGE", value: 10, minimumSpend: 0, products: [], startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 7 * 86400000).toISOString(), combinesWithCode: false, combinesWithOnline: false }] })}>Add offer</button>
-      <button className="secondary" disabled={busy}>Publish offers</button>
+      <button className="primary" disabled={busy}>Publish offers</button>
+      </div>
     </form>
   </details>;
 }

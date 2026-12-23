@@ -139,7 +139,7 @@ export function AdminStaffWorkspace() {
         <StaffRoleSelect roles={roles} />
         <StaffAccessBoundaries />
         <label><input type="checkbox" name="confirm" required /> Grant the selected role after this address signs in with Google</label>
-        <button className="secondary" disabled={busy}>Save invitation</button>
+        <button className="primary" disabled={busy}>Save invitation</button>
       </form>
     </details>
     <AdminStaffImport onComplete={refresh} />
@@ -152,7 +152,7 @@ export function AdminStaffWorkspace() {
           {permissions.map(permission => <label key={permission}><input type="checkbox" name="permission" value={permission} /> {permission.replace(":", " · ")}</label>)}
         </fieldset>)}
         <label><input type="checkbox" name="confirm" required /> Confirm the permissions for this role</label>
-        <button className="secondary" disabled={busy}>Create role</button>
+        <button className="primary" disabled={busy}>Create role</button>
       </form>
     </details>
     {roles.length > 0 && <details><summary>Custom role IDs for CSV import</summary><ul>{roles.map(role => <li key={role.id}>{role.name} · <code>custom:{role.id}</code></li>)}</ul></details>}
@@ -169,7 +169,7 @@ export function AdminStaffWorkspace() {
           <option value="ENABLED">Enabled</option><option value="SUSPENDED">Suspend</option><option value="REMOVED">Remove and clear profile</option>
         </select></label>
         <label><input type="checkbox" name="confirm" required /> Confirm the change to this staff record</label>
-        <button className="secondary" disabled={busy}>Save changes</button>
+        <button className="primary" disabled={busy}>Save changes</button>
       </form>}
       {member.status === "ACTIVE" && <AdminStaffLocations key={member.revision} memberId={member.id} />}
       {(member.status === "ACTIVE" || member.status === "INVITED") && <details><summary>Assign a task</summary><form onSubmit={event => void save(event, `${staffPath}/directory/${member.id}/tasks`, "POST", values => ({ title: values.get("title"), dueOn: values.get("dueOn"), orderNumber: values.get("orderNumber") }), "Task assigned", true)}>
@@ -233,7 +233,7 @@ export function PersonalStaffWorkspace({ onNameChange }: { onNameChange: (name: 
           reader.readAsDataURL(file);
         }} /></label>
         {(photo === undefined ? record.profile.photo : photo) && <button type="button" className="secondary" onClick={() => setPhoto(null)}>Remove photo</button>}
-        <button className="secondary" disabled={busy}>Save profile</button>
+        <button className="primary" disabled={busy}>Save profile</button>
       </form>
       <PersonalStaffLocations />
       <PersonalStaffAssignments permissions={record.permissions} refreshKey={completionCount} />

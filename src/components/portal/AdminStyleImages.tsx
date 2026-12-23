@@ -14,6 +14,12 @@ export function AdminStyleImages({ editable }: { editable: boolean }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const saving = useRef(false);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (window.location.hash !== "#find-your-style") return;
+    const frame = requestAnimationFrame(() => section.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,7 +50,7 @@ export function AdminStyleImages({ editable }: { editable: boolean }) {
     } finally { saving.current = false; setBusy(false); }
   }
 
-  return <section id="find-your-style" className="panel hero-slide-admin" aria-label="Find your style" aria-busy={busy}>
+  return <section ref={section} style={{ scrollMarginTop: "6rem" }} id="find-your-style" className="panel hero-slide-admin" aria-label="Find your style" aria-busy={busy}>
     <div className="hero-slide-admin-heading">
       <div><h2>Find your style</h2><p>Choose a portrait image for each homepage collection. Keep the subject near the centre.</p></div>
       <a href="/#shop" target="_blank" rel="noreferrer" className="secondary"><ExternalLink size={16} />View collections</a>

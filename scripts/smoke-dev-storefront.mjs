@@ -51,6 +51,13 @@ try {
     await delay(100);
   }
   assert.ok(ready, "Development API proxy must become ready within 30 seconds.");
+  // An <img> takes a different route through Nitro than a normal fetch.
+  for (const gallery of ["style-images", "hero-slides"]) {
+    const path = `/api/v1/storefront/${gallery}/00000000-0000-4000-8000-000000000000/image`;
+    const response = await read(path, 404, { headers: { "sec-fetch-dest": "image", accept: "image/webp,image/*" } });
+    assert.match(response.headers.get("content-type") ?? "", /application\/json/, "Missing images must reach the API, not Vite's HTML fallback");
+    assert.match(await response.text(), /HERO_SLIDE_NOT_FOUND/);
+  }
   const config = await (await read("/api/v1/storefront/config")).json();
   assert.equal(config.data.storeName, "pikaanghana");
   assert.equal(config.data.supportEmail, "support@pikaanghana.com");

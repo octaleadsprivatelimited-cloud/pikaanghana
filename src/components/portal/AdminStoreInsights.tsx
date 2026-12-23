@@ -214,7 +214,7 @@ export function AdminStoreInsights({ canReadAnalytics, quickActions }: { canRead
         </form>
         {layoutLoaded && <fieldset className="store-insight-options" disabled={busy}><legend>Visible widgets</legend>{defaultDashboardWidgets.map(key => <label key={key}>
           <input type="checkbox" checked={selection.includes(key)} onChange={event => setSelection(value => event.target.checked ? [...value, key] : value.filter(item => item !== key))} /> {dashboardWidgets[key]}
-        </label>)}<button className="secondary" type="button" disabled={!selection.length} onClick={() => void save()}>Save layout</button></fieldset>}
+        </label>)}<button className="primary" type="button" disabled={!selection.length} onClick={() => void save()}>Save layout</button></fieldset>}
       </>}
       <button className="secondary" type="button" disabled={busy} onClick={() => { setError(""); setRefresh(value => value + 1); }}><RefreshCw aria-hidden="true" />Refresh operations</button>
     </ReportPanel>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { commerceApi, commerceDownload } from "@/lib/commerce-api";
 import { money } from "@/data/commerce";
@@ -59,19 +60,34 @@ export function AdminApprovalPolicy() {
   const path = "/api/v1/admin/order-approval-policy";
   const { data, setData, error, setError } = useEvidence<Policy>(path);
   const [busy, setBusy] = useState(false);
-  return <section className="panel admin-commerce-evidence">
-    <h2>Order approval rules</h2>
-    <p>Require a recorded decision before staff cancel an order or submit a gateway refund. A second reviewer threshold applies to refunds.</p>
+  return <section id="order-approval-rules" className="panel approval-policy" aria-labelledby="approval-policy-title">
+    <div className="approval-policy-heading">
+      <ShieldCheck aria-hidden="true" />
+      <div>
+        <h2 id="approval-policy-title">Order approval rules</h2>
+        <p>Choose which actions need approval before staff can proceed.</p>
+      </div>
+    </div>
     {error && <p role="alert">{error}</p>}
     {data && <form onSubmit={async event => {
-      event.preventDefault(); setBusy(true);
+      event.preventDefault(); setBusy(true); setError("");
       try { setData(await commerceApi<Policy>(path, { method: "PUT", body: JSON.stringify(data) })); toast.success("Approval rules saved"); }
       catch (reason) { setError(describeError(reason)); } finally { setBusy(false); }
     }}>
-      <label><input type="checkbox" checked={data.cancellation} onChange={event => setData({ ...data, cancellation: event.target.checked })} /> Require cancellation approval</label>
-      <label><input type="checkbox" checked={data.refund} onChange={event => setData({ ...data, refund: event.target.checked })} /> Require gateway refund approval</label>
-      <label>Two reviewers for refunds of at least ₹<input type="number" min={0} max={100000000} step={0.01} value={data.secondReviewAt / 100} onChange={event => setData({ ...data, secondReviewAt: Math.round(Number(event.target.value) * 100) })} /></label>
-      <small>Set the threshold to zero for a single review.</small><button className="secondary" disabled={busy}>Save approval rules</button>
+      <fieldset disabled={busy}>
+        <legend className="sr-only">Actions requiring approval</legend>
+        <label><input type="checkbox" checked={data.cancellation} onChange={event => setData({ ...data, cancellation: event.target.checked })} /> Require cancellation approval</label>
+        <label><input type="checkbox" checked={data.refund} onChange={event => setData({ ...data, refund: event.target.checked })} /> Require gateway refund approval</label>
+      </fieldset>
+      <div className="approval-threshold">
+        <div>
+          <label htmlFor="approval-amount">Second reviewer threshold (₹)</label>
+          <p id="approval-amount-help">Refunds at or above this amount need two reviewers. Enter 0 for a single review.</p>
+        </div>
+        <input id="approval-amount" aria-describedby="approval-amount-help" disabled={busy} type="number" inputMode="decimal" min={0} max={100000000} step={0.01}
+          value={data.secondReviewAt / 100} onChange={event => setData({ ...data, secondReviewAt: Math.round(Number(event.target.value) * 100) })} />
+      </div>
+      <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : "Save approval rules"}</button>
     </form>}
   </section>;
 }
@@ -209,7 +225,7 @@ export function AdminReturnStock({ returnId, canUpdate }: { returnId: string; ca
       {canUpdate && data.canInspect && data.items.some(item => item.remaining > 0) && <>
         <label>Inspection note<textarea name="note" minLength={5} maxLength={500} required /></label>
         <label><input name="inspected" type="checkbox" required /> I physically inspected these units.</label>
-        <button className="secondary" disabled={busy}>Save stock inspection</button>
+        <button className="primary" disabled={busy}>Save stock inspection</button>
       </>}
     </form>
   </section>;

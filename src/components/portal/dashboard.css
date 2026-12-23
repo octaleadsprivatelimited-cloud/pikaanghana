@@ -500,3 +500,364 @@ html:has(.portal-workspace) {
   from { transform: translateX(-100%); }
   to { transform: translateX(0); }
 }
+
+/* Shared admin disclosures. Account pages reuse several of these components. */
+.portal[data-portal="admin"] details.panel {
+  --inset: clamp(14px, 2vw, 22px);
+  display: block;
+  min-width: 0;
+  margin-block-end: 12px;
+  padding: 0 var(--inset);
+  background: var(--dashboard-paper);
+  border: 1px solid var(--p-line);
+  border-radius: 16px;
+  box-shadow: 0 2px 5px #291c2106;
+  color: var(--p-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 58px;
+    padding: 14px var(--inset);
+    margin: 0 calc(-1 * var(--inset));
+    border-radius: 15px;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.35;
+    cursor: pointer;
+    list-style: none;
+  }
+  & > summary::-webkit-details-marker { display: none; }
+  & > summary::after {
+    content: "";
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border: solid var(--dashboard-accent);
+    border-width: 0 2px 2px 0;
+    margin: -4px 5px 0 auto;
+    transform: rotate(45deg);
+  }
+  & > .admin-panel-summary svg {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 10px;
+    border-radius: 12px;
+    background: var(--dashboard-selected);
+    color: var(--dashboard-accent);
+  }
+  & > .admin-panel-summary small {
+    display: block;
+    margin-top: 4px;
+    color: var(--p-muted);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.45;
+  }
+  &[open] {
+    padding-bottom: var(--inset);
+    border-color: #cbb9ad;
+  }
+  &[open] > summary {
+    background: #faf4ef;
+    border-radius: 15px 15px 0 0;
+    border-bottom: 1px solid var(--p-line);
+    margin-bottom: var(--inset);
+  }
+  &[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
+  @media (hover: hover) {
+    & > summary:hover { background: #f8efe9; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & > summary { transition: background-color .18s; }
+    & > summary::after { transition: transform .2s; }
+  }
+  & > :not(summary) + * { margin-top: 14px; }
+  & :is(p, small) { color: var(--p-muted); }
+  & [role="alert"] { color: #992930; }
+  & :is(form, fieldset, label, select, input, textarea) { min-width: 0; max-width: 100%; }
+  & :is(form, fieldset) { gap: 14px; }
+  & :is(fieldset, details.trade-block) {
+    padding: 16px;
+    background: white;
+    border: 1px solid var(--p-line);
+    border-radius: 12px;
+  }
+  & legend { padding-inline: 6px; font-weight: 650; max-width: 100%; }
+  & label { font-size: 13px; font-weight: 550; gap: 6px; }
+  & label:has(> input:is([type=checkbox], [type=radio])) {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 40px;
+    cursor: pointer;
+  }
+  & input:is([type=checkbox], [type=radio]) {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    min-height: 0;
+    margin: 0;
+    accent-color: var(--dashboard-accent);
+  }
+  & :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color]), select, textarea) {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #cfc3bb;
+    border-radius: 10px;
+    background: white;
+    color: var(--p-ink);
+    font-size: 14px;
+    font-weight: 400;
+  }
+  & :is(summary, input, select, textarea, button):focus-visible {
+    outline: 2px solid var(--dashboard-accent);
+    outline-offset: 2px;
+  }
+  & > summary:focus-visible { outline-offset: -3px; }
+  & button.secondary {
+    min-height: 40px;
+    height: auto;
+    padding: 9px 14px;
+    border: 1px solid #d5c6bc;
+    border-radius: 10px;
+    font-size: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  & :is(form, fieldset) > button { justify-self: start; }
+  &.admin-rewards > form, &.admin-offers fieldset, &.admin-local-workflows fieldset {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+    align-items: end;
+  }
+  &.admin-rewards form > :is(label:has(input[type=checkbox]), button),
+  &.admin-offers fieldset > :is(details, button, label:first-of-type) { grid-column: 1 / -1; }
+  &.admin-offers details > summary { cursor: pointer; font-weight: 600; color: var(--dashboard-accent); }
+  &.admin-offers details label { border-bottom: 1px solid var(--p-line); }
+  & .admin-offer-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  & .trade-form > button.trade-primary { grid-column: 1 / -1; }
+
+  @media (max-width: 600px) {
+    & > summary { gap: 9px; }
+    & > .admin-panel-summary svg { width: 32px; height: 32px; padding: 7px; }
+    & :is(fieldset, details.trade-block) { padding: 12px; }
+    & :is(input:not([type=checkbox],[type=radio]), select, textarea) { font-size: 16px; }
+    & :is(form, fieldset, .admin-offer-actions) > button { width: 100%; min-height: 44px; }
+  }
+}
+
+/* Size staff tools against the content area remaining beside the navigation. */
+.portal-workspace main:is([data-admin-section="Payments"], [data-admin-section="Inventory"],
+  [data-admin-section="Customers"], [data-admin-section="Orders"]) {
+  container: operations / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+
+  & > * { min-width: 0; margin-block: 0; }
+  & :is(.panel, .ops-panel) {
+    min-width: 0;
+    border: 1px solid var(--p-line);
+    border-radius: 15px;
+    background: var(--dashboard-paper);
+    box-shadow: 0 2px 5px #291c2106;
+  }
+  & :is(.panel-head, .editor-top, .ops-heading) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: auto;
+  }
+  & :is(.panel-head, .editor-top, .ops-heading) > div:first-child { min-width: 0; flex: 1 1 240px; }
+  & :is(.panel-head, .editor-top, .ops-heading) h2 { font-size: 17px; line-height: 1.35; }
+  & .panel-head p { color: var(--p-muted); font-size: 13px; margin-top: 4px; }
+  & :is(.admin-commerce-report, .inventory-valuation) > details > summary {
+    padding: 16px 18px;
+    font-size: 15px;
+    color: var(--p-ink);
+    cursor: pointer;
+  }
+  & :is(.admin-order-view-filters, .ops-toolbar, .inventory-toolbar, .admin-order-toolbar) {
+    background: #faf6f2;
+    gap: 12px;
+    padding: 16px;
+  }
+  & :is(.admin-order-view-filters, .settlement-fields, .admin-draft-fields, .warehouse-grid) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    align-items: end;
+    gap: 14px;
+  }
+  & :is(.ops-toolbar, .settlement-actions, .admin-draft-controls, .ops-segments) {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  & :is(.ops-toolbar, .settlement-actions, .admin-draft-controls) > label {
+    flex: 1 1 170px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  & .ops-toolbar .ops-search { flex-basis: 260px; }
+  & .ops-search > svg { bottom: 14px; }
+  & :is(.ops-toolbar, .admin-order-view-filters, .settlement-fields, .settlement-actions, .admin-draft-controls, .warehouse-grid) label {
+    font-size: 13px;
+    min-width: 0;
+    font-weight: 600;
+    gap: 6px;
+  }
+  & :is(.admin-order-view-filters, .ops-toolbar, .settlement-fields, .settlement-actions, .admin-draft-controls, .warehouse-grid, .inventory-adjust)
+    :is(input:not([type=checkbox],[type=radio],[type=hidden]), select, textarea) {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid #cfc3bb;
+    border-radius: 9px;
+    background-color: white;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--p-ink);
+  }
+  & :is(.inventory-toolbar, .admin-order-toolbar) {
+    grid-template-columns: minmax(0, 1fr) minmax(155px, 22%) auto;
+    align-items: center;
+  }
+  & :is(.inventory-toolbar, .admin-order-toolbar) > :is(label, select) { min-width: 0; width: 100%; }
+  & :is(.inventory-toolbar, .admin-order-toolbar) > label:first-child input { min-width: 0; }
+  & :is(.inventory-toolbar, .admin-order-toolbar) small { font-size: 12px; color: var(--p-muted); }
+  & :is(.inventory-layout, .admin-order-layout, .ops-workspace, .inventory-workspace, .admin-orders-workspace) > * { min-width: 0; }
+  & :is(.settlement-table-wrap, .table-wrap, .catalog-table-wrap, .ops-table-wrap, .settlement-table, .warehouse-table) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  & :is(.ops-table, .table-wrap table, .settlement-table table, .catalog-table-wrap table) :is(th, td) {
+    padding: 12px 14px;
+    font-size: 13px;
+    vertical-align: middle;
+  }
+  & :is(.panel-head, .ops-heading, .editor-top, .settlement-actions, .admin-draft-controls, .admin-order-export) .secondary {
+    height: auto;
+    min-height: 42px;
+    max-width: 100%;
+    white-space: normal;
+    padding: 9px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  & :is(.settlement-actions, .admin-draft-controls) > button.primary { min-height: 44px; }
+  & :is(input, select, textarea, button, summary):focus-visible { outline: 2px solid var(--dashboard-accent); outline-offset: 2px; }
+}
+
+.portal-workspace main[data-admin-section="Payments"] > .form-panel,
+.portal-workspace :is(#delivery-rules, #payment-rules, #return-window) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: clamp(14px, 2vw, 22px);
+  font-size: 14px;
+  line-height: 1.5;
+  & > .panel-head { padding: 0 0 14px; margin: 0; }
+  & > .panel-head h2 { font-size: 18px; line-height: 1.35; }
+  & > .panel-head p, & .delivery-rules-help { font-size: 13px; color: var(--p-muted); margin: 4px 0 0; }
+  & > button.primary { justify-self: start; }
+}
+
+.portal-workspace :is(#delivery-rules, #payment-rules, #return-window) {
+  margin-block: 18px;
+  border-radius: 15px;
+  background: var(--dashboard-paper);
+  & .form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    align-items: end;
+    gap: 14px;
+  }
+  & :is(label, .form-row label) {
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    gap: 6px;
+  }
+  & label.website-setting-switch {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 11px;
+    cursor: pointer;
+  }
+  & .website-setting-switch span { min-width: 0; gap: 2px; }
+  & .website-setting-switch small { font-size: 13px; color: var(--p-muted); }
+  & input[type=checkbox] { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; accent-color: var(--dashboard-accent); }
+  & :is(input:not([type=checkbox],[type=radio]), select, textarea) {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #cfc3bb;
+    border-radius: 9px;
+    font-size: 14px;
+  }
+  & :is(input, select, textarea):focus-visible { outline: 2px solid var(--dashboard-accent); outline-offset: 2px; }
+  & :is(.manual-delivery-zones, .manual-delivery-zone, .delivery-config) { margin: 0; border-radius: 12px; min-width: 0; }
+}
+
+@container operations (max-width: 860px) {
+  .portal-workspace :is(.inventory-layout, .admin-order-layout) { grid-template-columns: minmax(0, 1fr); }
+  .portal-workspace :is(.inventory-detail, .admin-order-detail) { border-left: 0; border-top: 1px solid var(--p-line); }
+  .portal-workspace .admin-order-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container operations (max-width: 600px) {
+  .portal-workspace main[data-admin-section] :is(.inventory-toolbar, .admin-order-toolbar) { grid-template-columns: minmax(0, 1fr); }
+  .portal-workspace main[data-admin-section] :is(.inventory-toolbar, .admin-order-toolbar) > * { grid-column: 1; grid-row: auto; }
+  .portal-workspace main[data-admin-section] :is(.ops-toolbar, .settlement-actions, .admin-draft-controls) > :is(label, button) {
+    flex-basis: 100%;
+    width: 100%;
+    max-width: none;
+  }
+}
+@media (max-width: 600px) {
+  .portal-workspace :is(#delivery-rules, #payment-rules, #return-window) > button.primary { width: 100%; }
+  .portal-workspace :is(#delivery-rules, #payment-rules, #return-window) :is(input:not([type=checkbox]), select, textarea) { font-size: 16px; }
+}
+
+.portal-workspace main[data-admin-section="Customers"] {
+  & .ops-panel { max-width: 100%; }
+  & .ops-table-wrap { position: relative; width: 100%; }
+  & .ops-workspace > .ops-detail-stack {
+    margin-bottom: 16px;
+    padding: 0 16px;
+    gap: 0;
+  }
+  & .ops-detail-stack.panel > details + details { border-top: 1px solid var(--p-line); }
+  & .ops-detail-stack.panel > details[open] { padding-bottom: 16px; }
+  & .ops-detail-stack.panel summary { padding-block: 14px; cursor: pointer; font-weight: 600; }
+  & .ops-detail-stack.panel .ops-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+  & .ops-detail-stack.panel label { min-width: 0; font-size: 13px; }
+  & .ops-detail-stack.panel input { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--p-line); padding: 9px; border-radius: 9px; }
+  & .ops-detail-stack.panel .secondary { height: auto; min-height: 42px; margin: 4px; white-space: normal; }
+}
+
+.portal-workspace main[data-admin-section="Settings"] .branding-settings-fields {
+  & .editor-layout > *, & .form-row label, & :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+  & .form-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+}
+
+.portal-workspace main[data-admin-section] :is(.inventory-toolbar, .admin-order-toolbar) {
+  & > label, & > select { min-height: 44px; }
+  & input, & select { font-size: 14px; }
+}

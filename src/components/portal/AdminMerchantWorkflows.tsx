@@ -1,3 +1,4 @@
+import { AdminPanelSummary } from "./AdminPanelSummary";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { CommerceApiError, commerceApi } from "@/lib/commerce-api";
@@ -73,7 +74,7 @@ export function AdminCommerceWorkflowApprovals({ editPolicy }: { editPolicy: boo
   };
   if (!rows && !policy && !failure) return null;
   return <details className="panel admin-commerce-evidence admin-local-workflows" open={opened} onToggle={event => setOpened(event.currentTarget.open)}>
-    <summary>Local approvals {rows?.some(row => row.status === "PENDING") && <span>· Review pending</span>}</summary>
+    <AdminPanelSummary kind="approvals" hint="Choose which changes need a second reviewer and review pending requests.">Local approvals {rows?.some(row => row.status === "PENDING") && <span>· Review pending</span>}</AdminPanelSummary>
     {policy && <form onSubmit={async event => {
       event.preventDefault(); setBusy("policy"); setFailure("");
       try {
@@ -85,7 +86,7 @@ export function AdminCommerceWorkflowApprovals({ editPolicy }: { editPolicy: boo
         {approvalKinds.map(kind => <label key={kind}><input type="checkbox" checked={policy.kinds.includes(kind)} onChange={event =>
           setPolicy({ ...policy, kinds: event.target.checked ? [...policy.kinds, kind] : policy.kinds.filter(value => value !== kind) })} /> {approvalActionLabels[kind]}</label>)}
       </fieldset>
-      <button className="secondary" disabled={Boolean(busy)}>Save approval policy</button>
+      <button className="primary" disabled={Boolean(busy)}>Save approval policy</button>
     </form>}
     {failure && <p className="settings-error" role="alert">{failure}</p>}
     <p>Make the change in its usual admin screen to submit it. A separate authorized staff account reviews the exact request before you can apply it here.</p>
@@ -197,7 +198,7 @@ export function AdminMerchantNotifications({ editable }: { editable: boolean }) 
         </select></label>
         <label><input type="checkbox" checked={rule.enabled} onChange={event => updateRule({ enabled: event.target.checked })} /> Enabled</label>
       </fieldset>
-      <button className="secondary" disabled={Boolean(busy)}>{selection ? "Save rule" : "Create rule"}</button>
+      <button className="primary" disabled={Boolean(busy)}>{selection ? "Save rule" : "Create rule"}</button>
       {selection && <button type="button" className="secondary" onClick={() => { setSelection(undefined); setRule(initialRule); }}>New rule</button>}
     </form></>}
     <h3>Saved rules</h3>

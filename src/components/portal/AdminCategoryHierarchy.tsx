@@ -75,7 +75,7 @@ export function AdminCategoryHierarchy({ canEdit, canCreate, onChanged }: { canE
         <label>Move under<select value={parent} disabled={!row} onChange={event => setParent(event.target.value)}>
           <option value="">Top level</option>{categories.filter(category => category.id !== selected).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
         </select></label>
-        <button type="submit" className="secondary" disabled={!row || parent === (row.parentId ?? "")}>Save parent</button>
+        <button type="submit" className="primary" disabled={!row || parent === (row.parentId ?? "")}>Save parent</button>
       </fieldset>
     </form>}
     {row && <AdminCategoryFacets key={row.id} category={row} canEdit={canEdit} />}

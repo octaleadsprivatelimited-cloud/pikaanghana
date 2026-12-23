@@ -48,6 +48,14 @@
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 }
 
+.invoice-workspace:has(.invoice-layout) {
+  container: seller / inline-size;
+}
+
+@container seller (max-width: 850px) {
+  .invoice-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
 .invoice-documents:has(.invoice-selected) {
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 }
@@ -104,7 +112,38 @@
 }
 
 .invoice-form-row {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+}
+
+.invoice-layout .invoice-card {
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+
+.invoice-layout .invoice-form :is(label, .invoice-field) {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.invoice-layout .invoice-logo-controls {
+  display: grid;
+  gap: 12px;
+}
+
+.invoice-layout .invoice-form-actions {
+  gap: 12px;
+}
+
+.invoice-layout .invoice-form-actions :is(.primary, .secondary) {
+  min-height: 44px !important;
+  height: auto;
+}
+
+@container (max-width: 440px) {
+  .invoice-layout .invoice-form-actions :is(.primary, .secondary) {
+    width: 100%;
+  }
 }
 
 .invoice-workspace label,

@@ -1,3 +1,4 @@
+import { AdminPanelSummary } from "./AdminPanelSummary";
 import { useEffect, useState } from "react";
 import { commerceApi } from "@/lib/commerce-api";
 import { localCampaignHost } from "@/lib/local-campaign-tracking";
@@ -48,7 +49,7 @@ export function AdminAffiliatePayouts({ canPay }: { canPay: boolean }) {
   if (!local) return null;
   const selected = ledger?.config;
   return <details className="panel trade-workspace trade-block" onToggle={event => { setOpen(event.currentTarget.open); if (event.currentTarget.open) void load(); }}>
-    <summary>Affiliate commission and payouts</summary>
+    <AdminPanelSummary kind="affiliates" hint="Set commission rates and reconcile partner payments.">Affiliate commission and payouts</AdminPanelSummary>
     {open && <div className="trade-workspace">
       <p>Accrue commission for delivered, funded sales after the return window. Match a separately imported bank debit after the partner is paid.</p>
       {error && <p role="alert">{error}</p>}{result && <p role="status">{result}</p>}

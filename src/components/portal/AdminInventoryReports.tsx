@@ -66,7 +66,7 @@ export function InventoryCountsPanel({ row, canUpdate, onChanged }: { row: Stock
     {canUpdate && <>
       <form onSubmit={event => { event.preventDefault(); void apply("threshold"); }}>
         <label>Low-stock threshold<input required type="number" min="0" max="1000000" step="1" value={threshold} onChange={event => setThreshold(event.target.value)} disabled={busy} /></label>
-        <button className="secondary" type="submit" disabled={busy || row.version === undefined}>Save threshold</button>
+        <button className="primary" type="submit" disabled={busy || row.version === undefined}>Save threshold</button>
       </form>
       <form onSubmit={event => { event.preventDefault(); void apply("count"); }}>
         <label>Units counted<input required type="number" min={row.reserved} max="1000000" step="1" value={quantity} onChange={event => { retry.current = undefined; setQuantity(event.target.value); }} disabled={busy} /></label>

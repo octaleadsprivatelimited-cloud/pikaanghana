@@ -46,7 +46,7 @@ export function AdminBlogComments({ canPublish }: { canPublish: boolean }) {
       <p>{row.body}</p>
       <time dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleDateString()}</time>
       {canPublish && <div className="local-content-controls">
-        {row.status !== "APPROVED" && <button type="button" className="secondary" disabled={busy} onClick={() => void moderate(row, "APPROVED")}>Publish comment</button>}
+        {row.status !== "APPROVED" && <button type="button" className="primary" disabled={busy} onClick={() => void moderate(row, "APPROVED")}>Publish comment</button>}
         {row.status !== "REJECTED" && <button type="button" className="secondary" disabled={busy} onClick={() => void moderate(row, "REJECTED")}>Reject comment</button>}
       </div>}
     </article>)}</div>

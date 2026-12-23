@@ -1,3 +1,4 @@
+import { AdminPanelSummary } from "./AdminPanelSummary";
 import { useEffect, useState, type FormEvent } from "react";
 import { commerceApi } from "@/lib/commerce-api";
 import { localCampaignHost } from "@/lib/local-campaign-tracking";
@@ -59,7 +60,7 @@ export function AdminMembershipPlans({ canRunBilling = false }: { canRunBilling?
   };
   if (!local) return null;
   return <details className="panel trade-workspace trade-block" onToggle={event => { setOpen(event.currentTarget.open); if (event.currentTarget.open) void load(); }}>
-    <summary>Retail membership plans</summary>
+    <AdminPanelSummary kind="membership" hint="Manage plan prices, renewal periods and member benefits.">Retail membership plans</AdminPanelSummary>
     {open && <div className="trade-workspace">
       <p>Set up complimentary or recurring test plans with a lower loyalty redemption minimum. Existing members retain their accepted price, interval, and benefit.</p>
       {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}

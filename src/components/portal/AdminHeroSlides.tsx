@@ -108,7 +108,7 @@ export function AdminHeroSlides({ editable }: { editable: boolean }) {
               void update(`${endpoint}/${slide.id}`, { method: "PATCH", body: JSON.stringify({ alt: value }) }, "Image description saved.");
             }}>
               <label>Image description<input name="alt" key={slide.alt} defaultValue={slide.alt} maxLength={150} required readOnly={!editable} /></label>
-              {editable && <button className="secondary" type="submit" disabled={pending || Boolean(removing)}>Save description</button>}
+              {editable && <button className="primary" type="submit" disabled={pending || Boolean(removing)}>Save description</button>}
             </form>
             {editable && <div className="hero-slide-admin-actions">
               <label className="secondary hero-slide-replace">

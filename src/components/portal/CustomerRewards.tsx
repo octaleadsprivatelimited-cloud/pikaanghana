@@ -1,3 +1,4 @@
+import { AdminPanelSummary } from "./AdminPanelSummary";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { commerceApi } from "@/lib/commerce-api";
@@ -89,7 +90,7 @@ export function AdminRewardsPanel() {
     if (localCampaignHost()) void commerceApi<Config>(adminPath).then(setConfig).catch(() => {});
   }, []);
   if (!config) return null;
-  return <details className="panel admin-commerce-evidence"><summary>Store rewards settings</summary>
+  return <details className="panel admin-commerce-evidence admin-rewards"><AdminPanelSummary kind="rewards" hint="Set how customers earn and redeem points.">Store rewards settings</AdminPanelSummary>
     <form onSubmit={async event => {
       event.preventDefault(); setBusy(true);
       try {
@@ -99,7 +100,7 @@ export function AdminRewardsPanel() {
     }}>
       <label><input type="checkbox" checked={config.policy.enabled} onChange={event => setConfig({ ...config, policy: { ...config.policy, enabled: event.target.checked } })} /> Enable the local rewards program</label>
       {policyFields.map(([field, label, min, max]) => <label key={field}>{label}<input value={config.policy[field]} min={min} max={max} type="number" required onChange={event => setConfig({ ...config, policy: { ...config.policy, [field]: Number(event.target.value) } })} /></label>)}
-      <button className="secondary" disabled={busy}>Save rewards settings</button>
+      <button className="primary" disabled={busy}>Save rewards settings</button>
     </form>
   </details>;
 }

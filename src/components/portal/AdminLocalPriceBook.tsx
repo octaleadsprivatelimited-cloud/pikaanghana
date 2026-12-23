@@ -38,7 +38,7 @@ export function AdminLocalPriceBook() {
     <label>Default display currency<select value={defaultCurrency} onChange={event => setDefaultCurrency(event.target.value as DisplayCurrency)}>
       {displayCurrencies.map(option => <option key={option}>{option}</option>)}
     </select></label>
-    <button type="button" className="secondary" disabled={busy || defaultCurrency === book.defaultCurrency} onClick={() => void save()}>Save default</button>
+    <button type="button" className="primary" disabled={busy || defaultCurrency === book.defaultCurrency} onClick={() => void save()}>Save default</button>
     <form onSubmit={async event => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -49,7 +49,7 @@ export function AdminLocalPriceBook() {
       <label>Variant SKU<input name="sku" maxLength={100} required /></label>
       <label>Currency<select name="currency">{displayCurrencies.slice(1).map(option => <option key={option}>{option}</option>)}</select></label>
       <label>Display amount<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required /></label>
-      <button className="secondary" disabled={busy}>Save price</button>
+      <button className="primary" disabled={busy}>Save price</button>
     </form>
     <ul>{book.quotes.map(row => <li key={row.variantId + row.currency}>{row.sku} · {formatDisplayPrice(row.currency, row.amountMinor)}
       {" "}<button className="secondary" disabled={busy} onClick={() => void save({ variantId: row.variantId, currency: row.currency, amountMinor: null })}>Remove</button></li>)}</ul>
