@@ -138,7 +138,18 @@ it("rejects expired, future, paused and exhausted coupons and cannot trust clien
   expect((await call("/api/v1/coupons/validate", "POST", { code: "SELECT20", subtotal: 99999 })).status).toBe(400);
   expect((await call("/api/v1/coupons/validate", "POST", { code: "SELECT20", lines: mixed(), subtotal: 99999 })).status).toBe(400);
   expect((await call("/api/v1/coupons/validate", "POST", { code: "SELECT20", lines: [{ variantId: selectedVariant, quantity: 1, unitPrice: 99999 }] })).body.data.discount).toBe(20);
-  expect((await validate([{ variantId: selectedVariant, quantity: 15 }, { variantId: selectedVariant, quantity: 10 }])).status).toBe(422);
+});
+it("combines duplicate coupon lines when enforcing stock and the variant quantity limit", async () => {
+  await save();
+  const split = (first: number, second: number) => validate([
+    { variantId: selectedVariant, quantity: first },
+    { variantId: selectedVariant, quantity: second },
+  ]);
+  expect((await split(15, 10)).body.data.discount).toBe(500);
+  expect((await split(100, 1)).body.error.code).toBe("INSUFFICIENT_STOCK");
+  store.getVariant(selectedVariant).variant.stock = 100_001;
+  expect((await split(99_999, 1)).status).toBe(200);
+  expect(await split(100_000, 1)).toMatchObject({ status: 422, body: { error: { code: "VARIANT_QUANTITY_LIMIT" } } });
 });
 it.each([
   ["SELECTED_PRODUCTS", 20, 669],
