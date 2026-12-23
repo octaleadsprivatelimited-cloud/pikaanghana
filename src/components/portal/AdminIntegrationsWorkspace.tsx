@@ -764,6 +764,7 @@ export function AdminIntegrationsWorkspace() {
               </div>
               <button
                 type="button"
+                className="primary"
                 onClick={(event) => openItem(item, event.currentTarget)}
               >
                 {item.configured ? isBrowserAnalytics(item) ? "Manage tracking" : "Manage connection" : "Set up provider"}

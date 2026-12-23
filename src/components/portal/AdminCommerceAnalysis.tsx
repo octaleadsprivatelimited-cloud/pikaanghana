@@ -145,7 +145,7 @@ function ReportSchedules({ groups }: { groups: ReportGroup[] }) {
       <label>Group<select name="group">{groups.map(group => <option key={group} value={group}>{reportGroups[group]}</option>)}</select></label>
       <label>Cadence<select name="cadence"><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option></select></label>
       <label>Format<select name="format">{Object.entries(reportFormats).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      <button type="submit" className="secondary" disabled={busy}>Schedule report</button>
+      <button type="submit" className="primary" disabled={busy}>Schedule report</button>
     </form>
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}

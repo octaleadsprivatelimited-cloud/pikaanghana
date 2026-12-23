@@ -134,7 +134,7 @@ export function AdminPaymentSimulator({ canUpdate }: { canUpdate: boolean }) {
           const fields = new FormData(event.currentTarget);
           void action(() => request(admin, "PUT", { enabled: fields.has("enabled"), mode: fields.get("mode"), revision: data.settings.revision }), "Simulator settings saved.");
         }}><label><input type="checkbox" name="enabled" defaultChecked={data.settings.enabled} /> Enable test payment methods</label>
-          <label>Capture mode<select name="mode" defaultValue={data.settings.mode}><option value="AUTO">Automatically capture after authorization</option><option value="MANUAL">Authorize and capture separately</option></select></label>
+          <label>Capture mode<select name="mode" defaultValue={data.settings.mode}><option value="AUTO">Automatic capture</option><option value="MANUAL">Manual capture</option></select></label>
           <button className="trade-primary" disabled={busy}>Save simulator settings</button></form>}
         <h3>Recent sample payments</h3>
         {!data.orders.length && <p>No sample orders yet.</p>}

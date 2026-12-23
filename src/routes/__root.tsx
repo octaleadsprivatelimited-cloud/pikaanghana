@@ -40,6 +40,7 @@ import notFoundCss from "../not-found.css?url";
 import storeThemeCss from "../components/store/store-theme.css?url";
 import primaryButtonsCss from "../primary-buttons.css?url";
 import dashboardCss from "../components/portal/dashboard.css?url";
+import adminPublishingCss from "../components/portal/admin-publishing.css?url";
 import customerDashboardCss from "../components/portal/customer-dashboard.css?url";
 
 function NotFoundComponent() {
@@ -125,6 +126,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; host
       { rel: "stylesheet", href: notFoundCss },
       { rel: "stylesheet", href: storeThemeCss },
       { rel: "stylesheet", href: dashboardCss },
+      { rel: "stylesheet", href: adminPublishingCss },
       { rel: "stylesheet", href: customerDashboardCss },
       { rel: "stylesheet", href: primaryButtonsCss },
       { rel: "icon", href: import.meta.env.DEV || storefrontPreview ? "/favicon.svg" : "/api/v1/storefront/favicon" },

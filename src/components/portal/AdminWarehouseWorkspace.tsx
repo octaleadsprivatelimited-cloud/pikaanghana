@@ -66,7 +66,7 @@ function LocationSetup({ data, busy, submit }: { data: WarehouseWorkspaceDto; bu
         <label>Type<select name="kind"><option value="WAREHOUSE">Warehouse</option><option value="STORE">Store</option></select></label>
         <label>Address<input name="address" minLength={3} maxLength={300} required /></label>
       </div>
-      <button className="secondary" disabled={busy}>Add location</button>
+      <button className="primary" disabled={busy}>Add location</button>
     </form>
     {site && <>
       <h3>Assigned staff at {site.label}</h3>

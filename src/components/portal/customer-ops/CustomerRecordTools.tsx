@@ -85,7 +85,7 @@ export function CustomerRecordTools({ onCreated, onChanged, groups, groupFilters
         <label>Name<input name="name" minLength={2} maxLength={100} required /></label>
         <label>Email<input name="email" type="email" maxLength={254} required /></label>
         <label>Delivery phone<input name="phone" type="tel" maxLength={16} /></label>
-        <button className="secondary" disabled={Boolean(busy)}>Add customer</button>
+        <button className="primary" disabled={Boolean(busy)}>Add customer</button>
       </form>
     </details>
     <details>
@@ -93,7 +93,7 @@ export function CustomerRecordTools({ onCreated, onChanged, groups, groupFilters
       <p>Save the search and filters currently applied to the customer list.</p>
       <form className="ops-form-grid" onSubmit={saveGroup}>
         <label>Group name<input name="name" minLength={2} maxLength={80} required /></label>
-        <button className="secondary" disabled={Boolean(busy) || !Object.values(groupFilters).some(Boolean)}>Save group</button>
+        <button className="primary" disabled={Boolean(busy) || !Object.values(groupFilters).some(Boolean)}>Save group</button>
       </form>
       <ul>{groups.map(group => <li key={group.id}>
         <button type="button" className="secondary" onClick={() => onGroupLoad(group.filters)}>{group.name}</button>

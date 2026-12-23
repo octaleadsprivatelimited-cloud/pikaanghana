@@ -42,7 +42,7 @@ export function AdminFinanceSummary({ canExport, canEdit }: { canExport: boolean
       <form onSubmit={event => { event.preventDefault(); void action("load", () => load()); }}>
         <label>From<input type="date" value={from} max={to} onChange={event => setFrom(event.target.value)} required /></label>
         <label>Through<input type="date" value={to} max={today()} onChange={event => setTo(event.target.value)} required /></label>
-        <button className="secondary" disabled={!!busy}>Run report</button>
+        <button className="primary" disabled={!!busy}>Run report</button>
       </form>
       {error && <p role="alert">{error}</p>}
       {data && <section>

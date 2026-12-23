@@ -76,7 +76,7 @@ function Registers({ data, busy, submit, register }: { data: PosDashboard; busy:
             <Amount name="amount" text="Amount (₹)" minimum={0.01} />
             <label>Reason<input name="note" minLength={3} maxLength={200} required /></label>
           </div>
-          <button className="secondary" disabled={busy}>Record cash movement</button>
+          <button className="primary" disabled={busy}>Record cash movement</button>
         </form></details>
         <details><summary>Close shift</summary><form onSubmit={event => {
           event.preventDefault();
@@ -285,7 +285,7 @@ function Report() {
     }}>
       <div className="pos-fields"><label>From (IST)<input name="from" type="date" required defaultValue={today()} /></label>
         <label>Through (IST)<input name="through" type="date" required defaultValue={today()} /></label></div>
-      <button className="secondary" disabled={busy}>Run report</button>
+      <button className="primary" disabled={busy}>Run report</button>
     </form>
     {report && <>
       <button className="secondary" type="button" onClick={() => void saveCommerceDownload(

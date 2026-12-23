@@ -656,7 +656,9 @@ html:has(.portal-workspace) {
 
 /* Size staff tools against the content area remaining beside the navigation. */
 .portal-workspace main:is([data-admin-section="Payments"], [data-admin-section="Inventory"],
-  [data-admin-section="Customers"], [data-admin-section="Orders"]) {
+  [data-admin-section="Customers"], [data-admin-section="Orders"], [data-admin-section="Shipping"],
+  [data-admin-section="Returns"], [data-admin-section="Support"], [data-admin-section="Analytics"],
+  [data-admin-section="Point of sale"], [data-admin-section="Integrations"]) {
   container: operations / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -837,7 +839,7 @@ html:has(.portal-workspace) {
 
 .portal-workspace main[data-admin-section="Customers"] {
   & .ops-panel { max-width: 100%; }
-  & .ops-table-wrap { position: relative; width: 100%; }
+
   & .ops-workspace > .ops-detail-stack {
     margin-bottom: 16px;
     padding: 0 16px;
@@ -860,4 +862,115 @@ html:has(.portal-workspace) {
 .portal-workspace main[data-admin-section] :is(.inventory-toolbar, .admin-order-toolbar) {
   & > label, & > select { min-height: 44px; }
   & input, & select { font-size: 14px; }
+}
+
+/* Keep controls usable inside narrow panels as well as on narrow screens. */
+.portal-workspace main[data-admin-section] {
+  & .ops-table-wrap { position: relative; width: 100%; }
+  & :is(.panel, .ops-panel, .pos-panel, .admin-commerce-report-body, .admin-commerce-report-filters, .pos-sale) {
+    min-width: 0;
+  }
+  & :is(.admin-commerce-report-filters, .pos-fields, .pos-actions, .integration-heading-actions, .ops-return-heading-actions) {
+    gap: 12px;
+    align-items: end;
+  }
+  & :is(.admin-commerce-report-filters, .pos-fields, .pos-actions, .integration-form-grid) > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  & :is(.admin-commerce-report-filters, .pos-fields, .pos-register, .integration-form-grid)
+    :is(input:not([type=checkbox],[type=radio],[type=hidden]), select, textarea) {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    font-size: 14px;
+    border-radius: 9px;
+  }
+  & :is(.admin-commerce-report-filters, .pos-actions, .pos-panel, .integration-heading-actions, .theme-editor-buttons, .ops-return-heading-actions) .secondary {
+    min-height: 42px;
+    height: auto;
+    padding: 9px 13px;
+    max-width: 100%;
+    white-space: normal;
+    font-size: 13px;
+  }
+  & :is(.admin-commerce-report-filters, .pos-fields, .pos-actions, .integration-provider, .theme-editor-buttons) > button.primary {
+    min-height: 44px;
+  }
+  & .pos-workspace { padding: 0; gap: 16px; }
+  & :is(.pos-panel, .pos-sale) { border: 1px solid var(--p-line); border-radius: 14px; background: var(--dashboard-paper); }
+  & .pos-panel summary { padding-block: 8px; line-height: 1.45; }
+  & .pos-table-wrap { min-width: 0; max-width: 100%; }
+  & .ops-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+  & .ops-metrics article { overflow-wrap: anywhere; }
+  & .ops-segments button { min-width: 0; white-space: normal; min-height: 42px; }
+}
+
+.portal-workspace main[data-admin-section="Integrations"] {
+  & .integration-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); }
+  & .integration-provider-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 16px; }
+  & .integration-provider {
+    grid-template-rows: auto auto 1fr auto;
+    overflow-wrap: anywhere;
+  }
+  & .integration-provider > button.primary { width: 100%; align-self: end; }
+  & .integration-provider-copy p, & .integration-provider-meta { font-size: 13px; line-height: 1.5; }
+  & :is(.integration-tabs, .integration-heading-actions, .theme-editor-buttons, .integration-provider-meta) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  & .integration-tabs button { padding: 8px 12px; min-height: 42px; font-size: 13px; }
+  & > section.panel { padding: clamp(12px, 2vw, 20px); overflow-wrap: anywhere; }
+  & > section.panel > .panel-head { padding: 0 0 12px; margin-bottom: 14px; }
+  & :is(.campaign-form, fieldset, .form-row, label) { min-width: 0; max-width: 100%; }
+  & .campaign-form { padding: 14px 0 0; }
+  & .campaign-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0; padding: 0; border: 0; }
+  & .campaign-form fieldset fieldset { border: 1px solid var(--p-line); border-radius: 12px; padding: 12px; }
+  & legend { font-weight: 650; padding: 6px 0; }
+  & .form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+    gap: 12px;
+    align-items: end;
+  }
+  & .campaign-form label { display: grid; padding: 0; margin: 0; gap: 6px; font-size: 13px; }
+  & .campaign-form label:has(input[type=checkbox]) { display: flex; flex-direction: row; align-items: center; min-height: 44px; }
+  & .campaign-form input[type=checkbox] { flex: none; width: 18px; height: 18px; min-height: 0; accent-color: var(--dashboard-accent); }
+  & .campaign-form :is(input:not([type=checkbox]), textarea, select) {
+    width: 100%; min-width: 0; min-height: 44px; padding: 9px 12px;
+    border: 1px solid var(--p-line); border-radius: 9px; font-size: 14px; background: white;
+  }
+}
+
+@container operations (max-width: 800px) {
+  .portal-workspace .ops-ticket-row {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 12px;
+  }
+  .portal-workspace .ops-ticket-row > :is(.ops-ticket-person, .ops-ticket-subject) {
+    display: grid;
+    grid-column: 2 / -1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .portal-workspace .ops-ticket-row > .ops-status { display: inline-flex; grid-column: auto; justify-self: start; }
+  .portal-workspace .ops-ticket-row > .ops-ticket-subject + .ops-status { grid-column: 2; }
+  .portal-workspace .ops-ticket-row > time { display: block; grid-column: 2; }
+}
+@container operations (max-width: 520px) {
+  .portal-workspace main[data-admin-section] :is(.admin-commerce-report-filters, .integration-heading-actions, .theme-editor-buttons) > :is(label, button) {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .portal-workspace main[data-admin-section] .integration-tabs button { flex: 1 1 120px; }
+  .portal-workspace main[data-admin-section] .ops-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* WebKit otherwise sizes the capture-mode column to the longest option. */
+.portal-workspace main[data-admin-section="Payments"] .trade-form > label:not(:has(input[type=checkbox])) {
+  grid-template-columns: minmax(0, 1fr);
+  & select { max-width: 100%; text-overflow: ellipsis; }
 }

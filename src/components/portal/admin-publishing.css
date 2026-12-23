@@ -1,0 +1,111 @@
+/* Fit editors to the available page width beside the admin navigation. */
+.portal-workspace main:is([data-admin-section="Products"], [data-admin-section="Marketing"],
+  [data-admin-section="Landing pages"], [data-admin-section="Content"]) {
+  container: publishing / inline-size;
+  --editor-gap: clamp(12px, 2vw, 18px);
+
+  & :is(.panel-head, .editor-top, .campaign-form-head, .theme-editor-buttons,
+    .newsletter-admin-pagination, .catalog-pagination, .catalog-bulk-actions,
+    .local-content-controls, .managed-collection-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    height: auto;
+    gap: 10px;
+  }
+  & :is(.editor-top, .panel-head) > div:first-child { flex: 1 1 205px; min-width: 0; }
+  & :is(.editor-top, .panel-head) :is(h2, span, p) { overflow-wrap: anywhere; }
+  & .panel-head h2 { font-size: 16px; line-height: 1.4; }
+  & .panel-head p, & .editor-top span { font-size: 13px; line-height: 1.5; }
+  & :is(.marketing-tabs, .catalog-tabs) {
+    max-width: 100%;
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  & :is(.marketing-tabs, .catalog-tabs) > button {
+    min-height: 42px;
+    height: auto;
+    white-space: normal;
+    font-size: 13px;
+    padding: 8px 12px;
+  }
+  & :is(.catalog-toolbar, .coupon-admin-grid, .catalog-summary, .product-admin-layout,
+    .product-form-grid, .campaign-form, .form-row, .local-content-layout, .managed-collection-actions) > *,
+  & :is(fieldset, .product-admin-main, .catalog-workspace, .coupon-list, .coupon-editor) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  & :is(.catalog-table-wrap, .product-variant-scroll) {
+    position: relative;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  & .catalog-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 22%) minmax(145px, 19%) 44px;
+    align-items: center;
+    gap: 10px;
+  }
+  & .catalog-toolbar > :is(label, button, select) { min-height: 44px; width: 100%; }
+  & .catalog-toolbar input { min-width: 0; }
+  & .catalog-toolbar :is(input, select) { font-size: 14px; }
+  & .catalog-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); overflow-wrap: anywhere; }
+  & .coupon-admin-grid { gap: var(--editor-gap); align-items: start; }
+  & .coupon-list article { min-width: 0; gap: 10px; }
+  & .coupon-list article > div { min-width: 0; overflow-wrap: anywhere; }
+  & .coupon-edit { white-space: normal; text-align: start; overflow-wrap: anywhere; }
+  & .campaign-form { padding: var(--editor-gap); }
+  & :is(.campaign-form, .coupon-editor, .product-admin-card, .managed-collection-editor) {
+    & .form-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    & label { min-width: 0; font-size: 13px; line-height: 1.45; }
+    & .form-row > label { padding-inline: 0; }
+    & :is(input, textarea, select) { min-width: 0; max-width: 100%; }
+    & :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=file],[type=color],[type=range]), select, textarea) {
+      font-size: 14px;
+      min-height: 44px;
+    }
+  }
+  & :is(.campaign-form-head, .editor-top, .theme-editor-buttons, .newsletter-admin-pagination, .panel-head) > .secondary {
+    min-height: 42px;
+    height: auto;
+    max-width: 100%;
+    white-space: normal;
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+  & :is(input, select, textarea, button, summary):focus-visible { outline: 2px solid var(--dashboard-accent); outline-offset: 2px; }
+}
+
+@container publishing (max-width: 850px) {
+  .portal-workspace main[data-admin-section] :is(.coupon-admin-grid, .product-admin-layout) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .portal-workspace main[data-admin-section] .product-admin-layout > aside { position: static; }
+}
+
+@container publishing (max-width: 670px) {
+  .portal-workspace main[data-admin-section] .catalog-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+    & > label { grid-column: 1 / -1; grid-row: 1; }
+    & > .catalog-refresh { grid-column: 3; grid-row: 2; }
+  }
+  .portal-workspace main[data-admin-section] .catalog-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portal-workspace main[data-admin-section] .marketing-tabs > button { flex: 1 1 135px; }
+}
+
+@container publishing (max-width: 510px) {
+  .portal-workspace main[data-admin-section] .catalog-toolbar {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    & > label { grid-column: 1; }
+    & > .catalog-refresh { grid-column: 2; grid-row: 1; }
+    & > select { grid-column: 1 / -1; }
+  }
+  .portal-workspace main[data-admin-section] .product-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .portal-workspace main[data-admin-section] :is(.campaign-form, .coupon-editor, .product-admin-card, .catalog-toolbar)
+    :is(input:not([type=checkbox],[type=radio]), select, textarea) { font-size: 16px; }
+}
