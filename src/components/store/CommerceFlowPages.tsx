@@ -172,7 +172,7 @@ export function CartPage() {
     <StorePage>
       <main className="cart-page">
         <div className="flow-title">
-          <h1>Shopping bag</h1>
+          <h1 className="sr-only">Cart</h1>
           <span>
             {cart.count} {cart.count === 1 ? "item" : "items"}
           </span>
