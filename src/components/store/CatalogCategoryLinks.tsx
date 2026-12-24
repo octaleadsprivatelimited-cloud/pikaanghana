@@ -22,6 +22,6 @@ export function CatalogCategoryLinks() {
     return () => controller.abort();
   }, []);
   const roots = categoryTree(categories);
-  if (!roots.some(root => root.children.length)) return null;
+  if (!roots.length) return null;
   return <nav className="managed-category-directory" aria-label="Browse by category"><h2>Browse by category</h2><Branch nodes={roots} /></nav>;
 }

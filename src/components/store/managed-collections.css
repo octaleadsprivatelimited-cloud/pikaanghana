@@ -27,3 +27,71 @@
 .managed-category-directory > ul { padding-inline-start: 0; }
 .managed-category-directory a { text-decoration: underline; text-underline-offset: .18em; }
 @media (max-width: 840px) { .managed-collection-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.managed-collection-page :is(h1, h2, a, span) { overflow-wrap: anywhere; }
+.managed-collection-page > .collection-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.managed-collection-page > .collection-intro {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 1.5rem 0;
+  margin-block: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: #bbaa9f24;
+}
+.collection-intro > div { align-self: end; padding: 2rem 4vw 0; }
+.managed-collection-page .collection-intro p {
+  margin: 1rem 0 0;
+  max-width: 34ch;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.collection-intro .btn { place-self: start; margin: 0 4vw 2rem; }
+.managed-collection-page .collection-intro img {
+  grid-area: 1 / 2 / 3 / 3;
+  min-height: clamp(22rem, 36vw, 34rem);
+  height: 100%;
+  contain: size;
+  max-height: none;
+  border-radius: 0;
+}
+.managed-collection-tile a { display: grid; height: 100%; align-content: end; }
+.managed-collection-tile img { display: block; }
+.managed-collection-tile h2 { min-width: 0; overflow-wrap: anywhere; }
+.managed-category-directory > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .75rem;
+  margin-top: 1rem;
+}
+.managed-category-directory > ul > li {
+  border: 1px solid var(--line);
+  border-radius: .9rem;
+  padding: .5rem 1rem;
+}
+.managed-category-directory a, .managed-category-directory span {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.managed-category-directory > ul > li > a { text-decoration: none; }
+.managed-category-directory a:hover { text-decoration: underline; }
+.managed-collection-pagination { flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .managed-collection-page { padding: 1rem 1rem 2.5rem; }
+  .managed-collection-page > header { margin-block: 1rem; }
+  .managed-collection-page > .collection-intro { grid-template-columns: 1fr; grid-template-rows: auto; gap: 1.25rem; }
+  .managed-collection-page .collection-intro img {
+    grid-area: 1 / 1;
+    min-height: 0;
+    height: clamp(12rem, 60vw, 19rem);
+  }
+  .collection-intro > div { padding: 0 1.25rem; }
+  .collection-intro .btn { margin: 0 1.25rem 1.25rem; justify-self: stretch; width: auto; }
+}

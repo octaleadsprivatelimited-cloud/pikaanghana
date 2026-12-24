@@ -9,6 +9,8 @@ import { blankStoreTheme } from '../commerce-api/dist/src/store-theme-contract.j
 process.env.PORT = '9';
 process.env.APP_URL = 'https://pikaanghana.com';
 let catalog = [];
+let collections = [];
+globalThis[Symbol.for('pikaanghana.publicCollectionsReader')] = async () => collections;
 const readerKey = Symbol.for('pikaanghana.publicCatalogReader');
 globalThis[readerKey] = () => catalog;
 const settingsReaderKey = Symbol.for('pikaanghana.publicStorefrontReader');
@@ -42,11 +44,21 @@ const request = path => new Promise((resolve, reject) => {
 try {
   const nonces = new Set();
   const pages = ['/', '/shop', '/cart', '/checkout', '/login', '/track', '/account', '/privacy', '/terms', '/shipping-returns', '/contact',
-    '/pages/local-cms-fixture', '/pages/about', '/pages/faq',
+    '/collections', '/pages/local-cms-fixture', '/pages/about', '/pages/faq',
     ...['overview', 'products', 'orders', 'customers', 'returns', 'support', 'inventory', 'payments', 'invoicing', 'shipping', 'marketing', 'content', 'analytics', 'integrations', 'settings'].map(section => `/admin/${section}`)];
   for (const path of pages) {
     const response = await request(path);
     assert.equal(response.status, 200, `${path} must render without loopback API access`);
+    if (path === '/collections') {
+      assert.match(response.body, /class="collection-intro"/);
+      assert.match(response.body, /New collections are on the way/);
+      collections = [{ slug: 'summer-edit', title: 'Summer edit' }];
+      const published = await request(path);
+      assert.equal(published.status, 200);
+      assert.match(published.body, /href="\/collections\/summer-edit"/);
+      assert.doesNotMatch(published.body, /New collections are on the way/);
+      collections = [];
+    }
     assert.ok(!response.body.includes('google-site-verification'), 'do not inherit another client’s verification metadata');
     assert.ok(!response.body.includes('Rose Cotton Kurta Set'), 'an empty live catalog must not render sample products');
     assert.ok(!response.body.includes('new Error("fetch failed")'));
