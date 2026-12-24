@@ -33,6 +33,7 @@ import { RecordedCodReimbursement, type CodReimbursementSummary } from "./Record
 import { AdminCouponsWorkspace } from "./AdminCouponsWorkspace";
 import { AdminAutomaticOffers, AdminSearchRules } from "./AdminDiscoveryAndOffers";
 import { AdminCommerceWorkflowApprovals, AdminMerchantNotifications } from "./AdminMerchantWorkflows";
+import { StoreOwnership } from "./StoreOwnership";
 import { AccountDevices, AdminIssueGiftCard } from "./AccountCommerceTools";
 import { AdminReviewModeration } from "../store/ProductReviews";
 import { AdminProductQuestions } from "../store/ProductQuestions";
@@ -509,7 +510,7 @@ export function AdminPortal() {
             canIssueCreditNotes={can("orders:read") && can("orders:refund")}
           />
         ) : active === "Settings" ? (
-          <>{can("settings:read") && <><AdminHeroSlides editable={can("settings:update")} /><AdminStyleImages editable={can("settings:update")} /></>}<WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
+          <>{can("settings:read") && <><AdminHeroSlides editable={can("settings:update")} /><AdminStyleImages editable={can("settings:update")} /></>}{session.role === "ADMIN" && can("*") && <StoreOwnership admin />}<WhiteLabelSettings /><AccountDevices />{session.role === "ADMIN" && can("*") && <><AdminStaffWorkspace /><StaffPasskeys /><AdminLocalStoreAccess /><AdminLocalRetention /><AdminLocalPriceBook /><LocalPasswordOutbox /></>}{can("settings:read", "settings:update") && <AdminApprovalPolicy />}</>
         ) : active === "Marketing" ? (
           <>{can("marketing:update") && <><AdminAutomaticOffers /><AdminMembershipPlans canRunBilling={can("payments:review")} /></>}{can("marketing:update") && can("payments:read") && <><AdminRewardsPanel /><AdminAffiliatePayouts canPay={can("settlements:update")} /></>}<MarketingWorkspace /></>
         ) : active === "Content" || active === "Landing pages" ? (

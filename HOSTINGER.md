@@ -50,7 +50,7 @@ As an alternative to a full URL, the database resolver accepts the complete set 
 
 Startup applies committed migrations using `prisma migrate deploy`; it never resets the database. `SEED_CATALOG` should remain unset for a real store. Its optional initial seed is limited to an empty product/order database and contains sample merchandise.
 
-Provider integration remains deferred at the user's request. Google and Firebase Phone login are prepared in source. Before enabling them, configure this store's Firebase web settings and authorized domains, keep `GOOGLE_AUTH_ENABLED` enabled as required, and explicitly set `MOBILE_OTP_ENABLED=true` only after Phone/SMS setup. Administrator sign-in still requires the verified `STORE_ADMIN_EMAIL` through Google. No bypass login is provided. Live payment, courier and email providers require the store's own configuration; production checks retain their normal restrictions. See [AUTH-AND-EMAIL.md](./AUTH-AND-EMAIL.md) for the exact configuration and 18 prepared email templates.
+Provider integration remains deferred at the user's request. Google and Firebase Phone login are prepared in source. Before enabling them, configure this store's Firebase web settings and authorized domains, keep `GOOGLE_AUTH_ENABLED` enabled as required, and explicitly set `MOBILE_OTP_ENABLED=true` only after Phone/SMS setup. The first owner signs in through Google with `STORE_ADMIN_EMAIL`. After a transfer the database identifies the new owner. No bypass login is provided. Live payment, courier and email providers require the store's own configuration; production checks retain their normal restrictions. See [AUTH-AND-EMAIL.md](./AUTH-AND-EMAIL.md) for the exact configuration and 18 prepared email templates.
 
 ## Uploads, backups and worker
 

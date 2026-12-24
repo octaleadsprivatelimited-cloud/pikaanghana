@@ -51,6 +51,7 @@ import { PortalRedirect } from "./PortalRedirect";
 import { CustomerContactPreferences } from "./CustomerContactPreferences";
 import { CancelCustomerOrder } from "./CancelCustomerOrder";
 import "./admin-order-workspace.css";
+import { StoreOwnership } from "./StoreOwnership";
 import { AccountDevices, AccountGiftCards } from "./AccountCommerceTools";
 import { CustomerMembership } from "./LocalMembership";
 import { LocalGiftPurchase } from "./LocalGiftPurchase";
@@ -706,6 +707,7 @@ export function ProfileSettings({ onProfileSaved }: { onProfileSaved?: (profile:
   return (
     <div className="account-settings-stack">
       <CustomerContactPreferences onSaved={onProfileSaved} />
+      <StoreOwnership />
       <AccountDevices />
       <LocalPasswordAccount />
       <section className="panel form-panel account-security">

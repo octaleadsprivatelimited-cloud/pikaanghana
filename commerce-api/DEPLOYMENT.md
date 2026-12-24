@@ -4,7 +4,7 @@
 
 From the repository root, run `pnpm install --frozen-lockfile` and `pnpm setup:backend`. Setup generates private local secrets if needed, starts the dedicated MySQL/Redis containers, builds the API, applies MySQL migrations, seeds missing sample garments and checks the database connection. Run `pnpm dev:api` to start the API on port 4020 and `pnpm dev` for the storefront on port 5190. Check `GET /health` and `GET /ready` on the API; readiness must report `mysql`.
 
-Seed data contains the catalog and role permissions without default login accounts. The sole administrator, the account configured in `STORE_ADMIN_EMAIL`, receives ADMIN access only after Google identity verification. No bootstrap password or local account credential is created.
+Seed data contains the catalog and role permissions without default login accounts. The sole administrator, initially the account configured in `STORE_ADMIN_EMAIL`, receives ADMIN access only after Google identity verification. No bootstrap password or local account credential is created.
 
 ## Firebase Google customer and staff sign-in
 
@@ -17,7 +17,7 @@ Google is the sole provider. The server verifies Firebase signatures, issuer, au
 
 Admin → Integrations → Authentication shows the current deployment status without editable credentials. Legacy Google client-ID integration records do not control sign-in. Firebase Console manages providers and authorized domains; hosting configuration selects the project.
 
-Existing Google subject mappings preserve accounts. Only verified Gmail addresses can automatically claim an existing email-only account. Workspace and other non-Gmail accounts require explicit subject provisioning; Firebase Google tokens do not supply a trusted hosted-domain assertion. Only the account configured in `STORE_ADMIN_EMAIL` receives ADMIN access after verified Google sign-in. Every other identity receives CUSTOMER access, including former staff. Authenticator enrollment and codes are no longer used.
+Existing Google subject mappings preserve accounts. Only verified Gmail addresses can automatically claim an existing email-only account. Workspace and other non-Gmail accounts require explicit subject provisioning; Firebase Google tokens do not supply a trusted hosted-domain assertion. Only initially the account configured in `STORE_ADMIN_EMAIL` receives ADMIN access after verified Google sign-in. Every other identity receives CUSTOMER access, including former staff. Authenticator enrollment and codes are no longer used.
 
 See [Firebase Google sign-in](https://firebase.google.com/docs/auth/web/google-signin) and [Firebase ID token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens).
 
@@ -52,7 +52,7 @@ node --env-file=../.env node_modules/prisma/build/index.js migrate deploy
 node --env-file=../.env --import tsx prisma/seed.ts
 ```
 
-Sign in with the account configured in `STORE_ADMIN_EMAIL` to initialize the sole administrator role. The server grants it only after verifying that Google identity, never from an ordinary access-token request, a refresh session or a supplied profile email. Other users always receive CUSTOMER access. The role-policy migration clears former role assignments and authenticator enrollment and invalidates all previous sessions. When a Google login changes an account's role, its earlier sessions are revoked again. Existing Google subject mappings are preserved; legacy email-only accounts can be linked automatically only for verified Gmail addresses.
+Sign in with initially the account configured in `STORE_ADMIN_EMAIL` to initialize the sole administrator role. The server grants it only after verifying that Google identity, never from an ordinary access-token request, a refresh session or a supplied profile email. Other users always receive CUSTOMER access. The role-policy migration clears former role assignments and authenticator enrollment and invalidates all previous sessions. When a Google login changes an account's role, its earlier sessions are revoked again. Existing Google subject mappings are preserved; legacy email-only accounts can be linked automatically only for verified Gmail addresses.
 
 ## Cashfree setup
 
@@ -88,3 +88,8 @@ Integration references: [Cashfree orders](https://www.cashfree.com/docs/api-refe
 [refunds](https://www.cashfree.com/docs/api-reference/payments/latest/refunds/create-refund),
 [signature verification](https://www.cashfree.com/docs/payments/online/webhooks/signature-verification),
 and [refund webhook data](https://github.com/cashfree/cashfree-pg/blob/main/docs/RefundWebhookDataEntity.md).
+
+
+### Changing the admin email
+
+Set `STORE_ADMIN_EMAIL` once for the first Google-verified owner. Under Admin → Settings → Admin email, enter the next Google email and verify the current account. Tell the recipient to sign in with Google and open Account → Profile settings. No email notification is sent. The invitation lasts 24 hours and can be cancelled. Acceptance requires a matching Google identity, revokes both accounts’ sessions and changes the former owner to a customer. Orders stay with their original accounts. The database takes precedence over the initial address from the first invitation onward, including after cancellation or expiry.

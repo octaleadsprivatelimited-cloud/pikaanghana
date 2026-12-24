@@ -12,7 +12,7 @@ MySQL stores garments, size/colour variants, stock, customers, orders, refresh s
 
 Checkout recalculates prices, taxes, coupons and inventory on the server. Database transactions, row locks and idempotency keys protect reservations, payments and stock changes. Online payment acceptance requires provider verification or a validated webhook; browser callbacks alone cannot mark an order paid.
 
-Customers and the administrator use Google through the client’s Firebase project. Only the verified identity matching `STORE_ADMIN_EMAIL` receives ADMIN access. Access tokens expire; refresh sessions and disabled accounts are checked against MySQL. Integration credentials are encrypted with `INTEGRATION_ENCRYPTION_KEY` and excluded from public responses.
+Customers and the administrator use Google through the client’s Firebase project. Only the verified identity matching the current database owner (initially `STORE_ADMIN_EMAIL`) receives ADMIN access. Access tokens expire; refresh sessions and disabled accounts are checked against MySQL. Integration credentials are encrypted with `INTEGRATION_ENCRYPTION_KEY` and excluded from public responses.
 
 ## Media and notifications
 

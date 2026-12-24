@@ -1978,3 +1978,12 @@ model RetailBackorder {
   @@index([variantId, status])
   @@index([status, createdAt])
 }
+
+model StoreOwnership {
+  id Int @id
+  email String? @db.VarChar(254)
+  ownerId String? @db.Char(36)
+  pendingEmail String? @db.VarChar(254)
+  invitationId String? @db.Char(36)
+  expiresAt DateTime?
+}

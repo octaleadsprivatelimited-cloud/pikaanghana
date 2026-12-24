@@ -40,7 +40,7 @@ import { assertAdminReturnOrder, getReturnReplay, type ReturnRequestActor, type 
 import { snapshotReturnReason } from "./return-reasons.js";
 import { assertPersistedCouponCustomer, couponColumns, couponTargetList, evaluateCoupon, validateCouponTargets } from "./discount-policies.js";
 import { couponClosedStatuses, couponReport, couponReportLimit, couponUnpaidStatuses, type CouponReportQuery, type CouponReportRow } from "./coupon-report.js";
-import { googleAccountRole, isStoreAdminEmail } from "./auth-policy.js";
+import { googleAccountRole, isStoreAdminEmail, lockOwnership } from "./auth-policy.js";
 import { newsletterExportLimit, newsletterPage, type NewsletterQuery } from "./newsletter.js";
 import { assertCatalogCsvPermissions, catalogCsvExportRows, catalogCsvPreview, planCatalogCsv, validateCatalogCsvApply, type CatalogCsvInput } from "./catalog-csv.js";
 import { isStorefrontProduct, storefrontProductWhere } from "./catalog-publication.js";
@@ -1498,13 +1498,16 @@ export class PrismaPersistence {
   }
 
   async reconcileGoogleRole(userId: string, verifiedEmail: string) {
-    const role = googleAccountRole(verifiedEmail);
     await this.db.$transaction(async (tx) => {
+      const ownership = await lockOwnership(tx);
+      const role = googleAccountRole(verifiedEmail, userId, ownership);
+      if (ownership.ownerId === userId && role !== "ADMIN")
+        throw new AppError(403, "OWNER_EMAIL_CHANGED", "Use the registered administrator Google account.");
       await tx.$queryRaw`SELECT id FROM User WHERE id = ${userId} FOR UPDATE`;
       const current = await tx.user.findUnique({ where: { id: userId } });
       if (!current || current.disabledAt)
         throw new AppError(403, "ACCOUNT_DISABLED", "This account is disabled. Contact store support for assistance");
-      if (role === "ADMIN" && !isStoreAdminEmail(current.email))
+      if (role === "ADMIN" && !isStoreAdminEmail(current.email, ownership))
         throw new AppError(409, "GOOGLE_ACCOUNT_LINK_REQUIRED", "The administrator Google account must match its store account.");
       const changed = current.role !== role;
       await tx.userRoleAssignment.deleteMany({ where: { userId } });

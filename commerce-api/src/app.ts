@@ -100,7 +100,8 @@ import { accountGifts, claimGiftCard, giftClaim, giftIssue, issueGiftCard, quote
 import { couponReportSchema, summarizeCouponOrders, type CouponReportQuery } from "./coupon-report.js";
 import type { StoredCoupon } from "./store.js";
 import { loadConfig, type AppConfig } from "./config.js";
-import { googleAccountRole, isStoreAdminEmail } from "./auth-policy.js";
+import { changeOwnership, ownershipStatus, transferSchema } from "./store-ownership.js";
+import { googleAccountRole, isStoreAdminEmail, ownerContext } from "./auth-policy.js";
 import { acceptLocalStaffGoogle, isLocalStaffRequest, recordStaffSignin, staffPermissionsForRequest } from "./local-staff.js";
 import { registerLocalStaffRoutes } from "./local-staff-routes.js";
 import { emailTemplateCatalog, renderEmailTemplatePreview } from "./email-templates.js";
@@ -1003,6 +1004,12 @@ export async function createApp(overrides?: {
   app.use(["/api/v1/auth/mobile/request", "/api/v1/auth/mobile/verify", "/api/v1/account/auth/mobile/request", "/api/v1/account/auth/mobile/verify"], (_req, _res, next) => {
     next(new AppError(404, "MOBILE_OTP_DISABLED", "Use the configured sign-in provider"));
   });
+  // Scope the current owner to this request, including legacy synchronous email guards.
+  app.use("/api/v1", async (req, _res, next) => {
+    if (!persistence?.db?.storeOwnership || (req.method === "GET" && !req.headers.authorization)) return next();
+    const state = await persistence.db.storeOwnership.findUniqueOrThrow({ where: { id: 1 } });
+    ownerContext.run(state, next);
+  });
   app.use(express.json({ limit: "1mb" }));
   registerLocalStoreAccess(app, { db: persistence?.db, environment: config.NODE_ENV, databaseUrl: config.DATABASE_URL,
     secret: config.JWT_SECRET, auth: (req, res, next) => auth(req, res, next), limiter });
@@ -1264,7 +1271,7 @@ export async function createApp(overrides?: {
       if (!current || current.disabledAt || current.role !== user.role ||
           (tokenAuthVersion !== undefined && tokenAuthVersion !== (current.authVersion || 0)))
         throw new AppError(401, "INVALID_TOKEN", "Session is invalid or expired");
-      if (current.role === "ADMIN" && isStoreAdminEmail(current.email)) user.permissions = current.permissions;
+      if (current.role === "ADMIN" && current.email && googleAccountRole(current.email, current.id) === "ADMIN") user.permissions = current.permissions;
       else {
         const db = req && localStaffDatabase(req);
         const permissions = current.role === "STAFF" && db ? await staffPermissionsForRequest(db, current.id, current.email, req?.socket.remoteAddress) : null;
@@ -1357,7 +1364,7 @@ export async function createApp(overrides?: {
     if (user.disabledAt) throw new AppError(403, "ACCOUNT_DISABLED", "This account is disabled. Contact store support for assistance");
   };
   const reconcileGoogleRole = async (user: StoredUser, verifiedEmail: string) => {
-    const role = googleAccountRole(verifiedEmail);
+    const role = googleAccountRole(verifiedEmail, user.id);
     if (role === "ADMIN" && !isStoreAdminEmail(user.email))
       throw new AppError(409, "GOOGLE_ACCOUNT_LINK_REQUIRED", "The administrator Google account must match its store account.");
     if (persistence) {
@@ -1825,6 +1832,19 @@ export async function createApp(overrides?: {
     ? applyLocalRetention(persistence.db, new Date()) : Promise.resolve(null);
   const accountRateLimitKey = (req: express.Request) =>
     req.principal?.sub ? `account:${req.principal.sub}` : undefined;
+  app.get("/api/v1/account/ownership", auth, async (req, res) => {
+    return ok(res, { status: persistence && googleAuthConfiguration().enabled
+      ? await ownershipStatus(persistence.db, req.principal!) : null });
+  });
+  app.post("/api/v1/account/ownership", auth, limiter(6, 60000, accountRateLimitKey), validate(transferSchema), async (req, res) => {
+    const google = googleAuthConfiguration();
+    if (!persistence || !google.enabled || req.principal?.authMethod !== "GOOGLE")
+      throw new AppError(403, "GOOGLE_REQUIRED", "Sign in with Google to change store ownership.");
+    const claims = await googleVerifier(req.body.credential, google.projectId);
+    const result = await changeOwnership(persistence.db, req.principal, req.body, claims, google.projectId);
+    for (const id of result.invalidate) store.users.delete(id);
+    return ok(res, { transferred: result.transferred });
+  });
   const optionalAuth: express.RequestHandler = (req, res, next) =>
     req.headers.authorization ? auth(req, res, next) : next();
   registerLocalStaffRoutes(app, { auth, databaseFor: localStaffDatabase, limiter });

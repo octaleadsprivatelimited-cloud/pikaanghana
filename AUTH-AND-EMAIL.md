@@ -14,7 +14,7 @@ Both browser methods use the existing Firebase SDK and exchange a verified ID to
 | `FIREBASE_APP_ID` | This store's web application identifier |
 | `GOOGLE_AUTH_ENABLED` | Google is available only with complete configuration and without this flag set to `false` |
 | `MOBILE_OTP_ENABLED` | Must explicitly be `true` before mobile OTP can be used; defaults to disabled |
-| `STORE_ADMIN_EMAIL` | The verified Google email allowed to receive store administrator access |
+| `STORE_ADMIN_EMAIL` | Initial verified Google owner. Admin → Settings → Admin email transfers ownership through a 24-hour in-app invitation. |
 
 At the later integration step, enable Google and Phone in the client's Firebase project, configure approved website domains and the SMS region/quota settings, then supply these values privately in Hostinger. The current mobile workflow accepts Indian `+91` mobile numbers. Google's reCAPTCHA verification and Firebase SMS challenge are part of the real phone flow; there is no hard-coded OTP, emulator bypass or pretend delivery mode. See the [Firebase phone authentication guide](https://firebase.google.com/docs/auth/web/phone-auth).
 

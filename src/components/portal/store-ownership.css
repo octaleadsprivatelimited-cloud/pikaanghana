@@ -1,0 +1,44 @@
+.store-ownership,
+.store-ownership form,
+.store-ownership label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.store-ownership :is(h2, p) {
+  margin: 0;
+}
+.store-ownership p {
+  line-height: 1.55;
+}
+.store-ownership input[type="email"] {
+  width: 100%;
+  max-width: 32rem;
+  min-width: 0;
+  font-size: 1rem;
+}
+.store-ownership label.owner-check {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  cursor: pointer;
+}
+.store-ownership .owner-check input {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+}
+.store-ownership button.primary {
+  justify-self: start;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  padding: 0.8rem 1.2rem;
+  line-height: 1.4;
+}
+@media (max-width: 600px) {
+  .store-ownership button.primary {
+    width: 100%;
+  }
+}
